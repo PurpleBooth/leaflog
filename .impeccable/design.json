@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-22T11:22:10.400Z",
+  "generatedAt": "2026-12-02T07:15:54.000Z",
   "title": "Design System: Leaflog",
   "extensions": {
     "colorMeta": {
@@ -322,7 +322,7 @@
       "dawn-alert": {
         "role": "error",
         "displayName": "Dawn Alert",
-        "canonical": "#ef5350",
+        "canonical": "#f26d6a",
         "tonalRamp": [
           "oklch(18% 0.05 25)",
           "oklch(28% 0.08 25)",
@@ -354,7 +354,7 @@
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Uppercase letter-spaced micro-labels (0.75rem, 0.06em) at 65% opacity for fact captions and phase labels."
+        "purpose": "Uppercase letter-spaced micro-labels (0.75rem, 0.06em) at 70% opacity for fact captions and phase labels; 70% is the contrast floor (60% measured 3.95:1 on the light paper). The chart today-label is 0.75rem/700 in the error token."
       }
     },
     "shadows": [
@@ -417,7 +417,7 @@
       "refersTo": "tile",
       "description": "The compact surface tier extracted to ui::tile(): hairline-bordered radius-boxed box at px-4 py-3 (env-strip tiles). The tinted live variants in live.rs keep full literals but share the tier padding.",
       "html": "<div class=\"ds-tile\"><span class=\"ds-tile-label\">Air</span><span class=\"ds-tile-value\">24.1 °C</span></div>",
-      "css": ".ds-tile { border: 1px solid var(--color-base-300, #dbe5da); border-radius: var(--radius-box, 0.875rem); background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); padding: 12px 16px; display: grid; gap: 0.125rem; } .ds-tile-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.025em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 60%, transparent); } .ds-tile-value { font-size: 1.125rem; font-weight: 600; }"
+      "css": ".ds-tile { border: 1px solid var(--color-base-300, #dbe5da); border-radius: var(--radius-box, 0.875rem); background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); padding: 12px 16px; display: grid; gap: 0.125rem; } .ds-tile-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.025em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-tile-value { font-size: 1.125rem; font-weight: 600; }"
     },
     {
       "name": "Fact Grid",
@@ -425,7 +425,7 @@
       "refersTo": "tile",
       "description": "Signature data pattern: uppercase micro-labelled values in an auto-fill grid (.facts).",
       "html": "<dl class=\"ds-facts\"><div><dt>Strain</dt><dd>Northern Light</dd></div><div><dt>Grow day</dt><dd>34</dd></div><div><dt>Phase</dt><dd>Vegetative</dd></div><div><dt>Photoperiod</dt><dd>Yes</dd></div></dl>",
-      "css": ".ds-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem 1rem; margin: 0.75rem 0; } .ds-facts dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 65%, transparent); } .ds-facts dd { margin: 0; }"
+      "css": ".ds-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem 1rem; margin: 0.75rem 0; } .ds-facts dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-facts dd { margin: 0; }"
     },
     {
       "name": "Ghost Badge",
@@ -441,31 +441,36 @@
       "refersTo": "input",
       "description": "Compact field: card-ground fill, 1px hairline border, field radius.",
       "html": "<input class=\"ds-input\" placeholder=\"pH 6.0\" />",
-      "css": ".ds-input { height: 2rem; padding: 0 0.75rem; border: 1px solid var(--color-base-300, #dbe5da); border-radius: 0.5rem; background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); font-size: 0.875rem; } .ds-input::placeholder { color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 55%, transparent); } .ds-input:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; }"
+      "css": ".ds-input { height: 2rem; padding: 0 0.75rem; border: 1px solid var(--color-base-300, #dbe5da); border-radius: 0.5rem; background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); font-size: 0.875rem; } .ds-input::placeholder { color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-input:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; }"
     },
     {
       "name": "Navigation",
       "kind": "nav",
-      "description": "Two-row bench bar with a brand home link and 44px section links; the active page is underlined.",
-      "html": "<header class=\"ds-header\"><div class=\"ds-brand\"><a href=\"#home\">Leaflog</a></div><nav class=\"ds-nav\" aria-label=\"Main navigation\"><a href=\"#grows\" aria-current=\"page\">Grows</a><a href=\"#schedules\">Schedules</a><a href=\"#history\">History</a></nav></header>",
-      "css": ".ds-header { padding: 0.75rem 0.25rem 0; color: var(--color-base-content, #1d2b1f); } .ds-brand { padding: 0.75rem 0; font-size: 1.25rem; font-weight: 600; letter-spacing: 0.025em; } .ds-brand a { color: inherit; text-decoration: none; } .ds-nav { display: flex; width: 100%; align-items: center; gap: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--color-base-300, #dbe5da); font-size: 0.875rem; } .ds-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-primary, #2e7d4f); font-weight: 500; text-decoration: none; } .ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; } .ds-header a:hover { filter: brightness(1.1); } .ds-header a:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; border-radius: 4px; }"
+      "description": "Two-row bench bar with a brand home link and four 44px section links (Grows · Schedules · History · Settings) that wrap as whole links when the bar is narrow; the active page is underlined via aria-current.",
+      "html": "<header class=\"ds-header\"><div class=\"ds-brand\"><a href=\"#home\">Leaflog</a></div><nav class=\"ds-nav\" aria-label=\"Main navigation\"><a href=\"#grows\" aria-current=\"page\">Grows</a><a href=\"#schedules\">Schedules</a><a href=\"#history\">History</a><a href=\"#settings\">Settings</a></nav></header>",
+      "css": ".ds-header { padding: 0.75rem 0.25rem 0; color: var(--color-base-content, #1d2b1f); } .ds-brand { padding: 0.75rem 0; font-size: 1.25rem; font-weight: 600; letter-spacing: 0.025em; } .ds-brand a { color: inherit; text-decoration: none; } .ds-nav { display: flex; flex-wrap: wrap; width: 100%; align-items: center; gap: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--color-base-300, #dbe5da); font-size: 0.875rem; } .ds-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-primary, #2e7d4f); font-weight: 500; text-decoration: none; } .ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; } .ds-header a:hover { filter: brightness(1.1); } .ds-header a:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; border-radius: 4px; }"
     }
   ],
   "narrative": {
     "northStar": "The Cultivation Bench",
     "overview": "Leaflog looks like a tidy workbench in a professional growing operation: a flat, matte surface where evidence is laid out — dates, ranges, sensor readings, phase windows — and every tool sits within reach. Nothing glows, nothing floats, nothing performs. The system is quietly utilitarian: compact controls, plain labels, small unadorned cards that stack like index cards on the bench. Precision is the aesthetic; the personality lives in exact values, uppercase micro-labels and the phase-colour vocabulary of the charts.\n\nThe register is professional horticulture, never stoner cliché, neon-leaf branding or a dark \"grow-op\" mood. It is also not an ops dashboard: density stays low, cards breathe, and one concern occupies one card. Two complete themes — `leaflog` (light, default) and `leaflogdark` (dark, via `prefers-color-scheme`) — carry the same layout and the same component recipes; both must always work.",
     "keyCharacteristics": [
-      "Flat tonal depth: card surface (`base-100`) on page ground (`base-200`),",
-      "Compact daisyUI component vocabulary (`btn-sm`, `input-sm`, `badge-sm`,",
+      "Flat tonal depth: card surface (`base-100`) on page ground (`base-200`), separated by `base-300` hairlines; `shadow-sm` is the only shadow.",
+      "Compact daisyUI component vocabulary (`btn-sm`, `input-sm`, `badge-sm`, `text-sm`) — sized for one-handed phone use.",
       "Two hand-tuned daisyUI themes carrying an incumbent botanical palette.",
-      "Uppercase letter-spaced micro-labels for data facts (the `.facts dt`",
-      "Phase accents reserved for charts: germination `#8bc34a` → seedling",
+      "Uppercase letter-spaced micro-labels for data facts (the `.facts dt` pattern).",
+      "Phase accents reserved for charts: germination `#8bc34a` → seedling `#66bb6a` → vegetative `#4caf50` → flower `#ab47bc` → drying `#ff9800` → curing `#a1887f`, fallback `#90a4ae`.",
       "System font stack; no downloaded or CDN fonts (local-first)."
     ],
     "rules": [
       {
         "name": "The Two-Theme Rule",
         "body": "Every colour decision lands in both `leaflog` and `leaflogdark` at the same moment. A choice that only works in one theme is a bug, not a style.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor",
+        "body": "Muted text is Ink/Morning Mist at `text-base-content/70`, never a separate grey token, and 70% is the floor: 60% measured 3.95:1 on the light paper, under the WCAG AA 4.5:1 the product promises. The same floor holds for input placeholders (`::placeholder` in `tailwind.css`), which daisyUI ships at 60%.",
         "section": "colors"
       },
       {
@@ -485,18 +490,18 @@
       }
     ],
     "dos": [
-      "**Do** style everything through daisyUI semantic roles and theme",
-      "**Do** check every visual choice in both themes before calling it",
-      "**Do** use the `.facts` grid for state display and `btn-sm` /",
-      "**Do** keep phase colours for phase data; reuse the exact `phase_color`",
-      "**Do** mark the active nav state with the `aria-current` underline"
+      "**Do** style everything through daisyUI semantic roles and theme variables (`bg-base-100`, `text-base-content/70`) — both themes come free; raw hex belongs only in chart geometry (phase colours, marker red).",
+      "**Do** check every visual choice in both themes before calling it done (The Two-Theme Rule).",
+      "**Do** use the `.facts` grid for state display and `btn-sm` / `text-sm` density for data-heavy surfaces.",
+      "**Do** keep phase colours for phase data; reuse the exact `phase_color` values when a new chart needs phase meaning.",
+      "**Do** mark the active nav state with the `aria-current` underline pattern and keep focus outlines at 3px/offset 2px."
     ],
     "donts": [
-      "**Don't** add shadows beyond the card-rest `shadow-sm`; if depth",
-      "**Don't** load webfonts or any CDN asset at runtime — local-first is",
-      "**Don't** let chrome borrow chart hues: no phase purple outside",
-      "**Don't** drift the palette hue-by-hue — it is owner-endorsed as-is",
-      "**Don't** build dark-only or light-only styling; a `prefers-color-scheme`"
+      "**Don't** add shadows beyond the card-rest `shadow-sm`; if depth doesn't read, fix the tonal steps (The Hairline Rule).",
+      "**Don't** load webfonts or any CDN asset at runtime — local-first is a product constraint, not a preference.",
+      "**Don't** let chrome borrow chart hues: no phase purple outside charts, no Marker Red outside the today-marker and destructive feedback.",
+      "**Don't** drift the palette hue-by-hue — it is owner-endorsed as-is (2026-11-18) precisely because it tracks the Home Assistant theme; change it as one deliberate redesign, not as accumulated exceptions.",
+      "**Don't** build dark-only or light-only styling; a `prefers-color-scheme` media query is a smell — the daisyUI `--prefersdark` theme switch is the mechanism."
     ]
   }
 }
