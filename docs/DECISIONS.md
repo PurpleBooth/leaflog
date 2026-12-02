@@ -4,6 +4,336 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-02 — a story reload clears the days before it fetches (D183)
+
+### D183: `Story`'s window-replacing load empties `pages` before it fetches, because the day rows are a `<For>` keyed by date and a kept key keeps its row's rendered entries and photos
+
+- Before: the hand-rolled revision effect emptied the days before it refetched; D180's `Loader` rewrite
+  dropped that line. A keyed `<For>` reuses a row whose date key is unchanged, so a logged, deleted or
+  re-dated entry in an already-loaded day never reached the DOM — the story looked right only when the
+  set of day dates changed.
+- Now the fetch closure starts every load from an empty `Vec`, as the first load does; the empty state
+  stays hidden because `loading` rises first. The older-window and photo-jump paths append and are
+  untouched.
+- Caught by the full e2e run: `26-entry-undo.spec.ts` (the deleted row stayed on screen) and
+  `31-quick-add-bar.spec.ts` (the second watering never appeared).
+
+Pinned by `e2e/src/26-entry-undo.spec.ts` and `e2e/src/31-quick-add-bar.spec.ts`.
+
+## 2026-12-02 — a loader above the HTTP adapter owns every page's load loop (D180)
+
+### D180: `loader::Loader<T>` is the one fetch → data / error / loading loop — `load`, `refresh` (a revision the sections fan out on), `retry`, `run` for side requests with a drop-guarded busy flag — and `loader::get` is the only GET path, so the request-timeout single retry that only the grows list had now covers every page
+
+- Before: eleven pages hand-rolled `spawn_local` → `RwSignal<Option<T>>` → `failure_text` →
+  `<ErrorIf>` → ad-hoc refresh (56 failure arms, 15 error signals, 69 spawns); the story state's
+  reload reported `failure.message.unwrap_or_default()` — an empty banner.
+- Now a page states its fetch and its view. `Loader<T>` is `Copy` (a non-Copy capture moved into a
+  view child makes the view closure `FnOnce`), so the header, the form and the retry button share
+  one value. `refresh` bumps a revision signal that `GrowDetail` hands to the story, so one save
+  reloads both. `settled()` is the first-paint gate: the grows list, the schedules and the editor
+  show their loading text until the first cycle ends, success or failure. `get` retries once
+  after a 10 s timeout (the old `GrowsPage` machinery, moved). Every GET in the frontend goes
+  through it — the feed section's secondary reads, bindings, charts, settings, light cycle,
+  onboarding, the schedule refit list and the locale report included — so no spinner can pin a
+  section on a stalled request. A load cycle that settles after a newer one started writes
+  nothing (a per-loader cycle counter), so navigating between grows on a slow backend never
+  paints the previous grow under the next one's header.
+  Multi-step saves (schedule refit, onboarding finish) stay hand-rolled and report through
+  `Loader::fail`.
+- Behaviour delta: a failed bindings read in `EnvironmentSection` now shows the banner with Retry
+  (it was silent). Error texts are unchanged: `api::failure_text` stays the one formatting place.
+- `#[allow(clippy::future_not_send)]` on `loader::get`, `grows::Detail::fetch` and the two private
+  timeout helpers: wasm futures are `!Send` and `LocalBoxFuture`/`spawn_local` are the point.
+
+Pinned by the native `loader.rs` `timeout_retry_tests` (a timeout retries once; the second timeout
+is the failure) and the wasm `grows_tests.rs` (list, empty state, banner + dismiss; `GrowDetail`
+renders grow, plants, actions and forecast from one load).
+
+## 2026-12-02 — one theme look table feeds the charts and the Gantt (D181)
+
+### D181: `theme_look::ChartLook::resolve()` is the one place the chart colours come from — each slot read off the root element's computed `--color-*` variable with the light `leaflog` literal from `tailwind.css` as its fallback, in one table — and `theme_look::phase_color` is the Gantt's phase table
+
+- Before: four probe classes with their hex fallbacks in `chart.rs` (a hidden span per class), the
+  literals repeated in three `chart_option.rs` fixtures, zrender's grammar check beside them, and
+  the six Gantt phase colours a private table in `gantt.rs`.
+- Now: `Slot { variable, fallback }` × 3 (`--color-primary`, `--color-secondary`,
+  `--color-base-content`); `muted` is the ink at half opacity. The old `text-base-content/50`
+  probe resolved to `color(srgb …)`, which the grammar check rejected, so dark mode always drew
+  the light muted literal; the derived fade fixes that. A test pins every literal to the
+  stylesheet declaration it mirrors.
+- zrender-safe rule kept (D135): only hex and `rgb()/rgba()/hsl()/hsla()` strings reach ECharts;
+  an `oklch()`/`color-mix()` variable (an adopted parent theme) falls back to its literal.
+
+Pinned by the native `theme_look.rs` tests (grammar, fade, the fallback palette, literals =
+stylesheet) and `chart_option.rs` (every colour slot threads through for a light and a dark look).
+
+## 2026-12-02 — labels keep their match arms (D182)
+
+### D182: `labels.rs` stays ten `match` functions over the enums; the catalogs are not re-keyed on the wire labels, because `leptos_i18n` checks keys at compile time only through literal keys and ADR 0003 forbids a runtime key lookup
+
+- Collapsing the 65 arms by keying `en.json`/`de.json` on `ActionType::label()` and friends would
+  need `t!(i18n, key_variable)` — a runtime-built key the macro rejects, and a runtime lookup is
+  the thing ADR 0003 rules out. A `const` key table per enum would still be one arm per variant,
+  now in two places.
+- So: no change. The arms are the compile-time-checked key table.
+
+Pinned by the native `labels.rs` tests and the compile-time key parity between the two catalogs.
+
+## 2026-12-02 — an entry-draft module owns the entry form's state (D178)
+
+### D178: `entry_draft::EntryDraft` is one `Copy` handle over the grow overview's entry form — chip, draft, staged photos, logged note and undo stack — and every entry point (quick-add bar, dialog, log-this-feed, story add) opens it through `open(kind, date, remembered)` / `open_feed(recipe)`
+
+- Before: the "open the form with a draft" recipe (load remembered → pre-fill → draft.set → chip.set →
+  close dialog → focus `#quick-add-form`) was copied four times (`quick_add.rs` pickers, `grows.rs`
+  `log_feed`, `story_add`, the phase picker form) with two focus helpers (`focus_card`,
+  `focus_soon`); `GrowDetail` owned 17 `RwSignal`s, 3 effects and 15 `spawn_local`s.
+- Now: `GrowDetail` keeps grow/plants/forecast/selected plants/timezone and the phase picker and
+  hands the entry machine to the module (11 signals, 1 effect, 11 spawns). `save(grow_id, on_saved)`
+  is the one posting path (Foto posts each staged file); `delete_entry`, `undo_delete` and
+  `dismiss_undo` are the undo stack (D126); values are pre-filled from and stored to last-used
+  (D167). One focus helper, `ui::focus_soon(id)`, on the next animation frame.
+- DOM contracts unchanged: `#quick-add-form` (focused on open, `tabindex=-1`), `#phase-picker`
+  (`grows::PHASE_PICKER_ID`), the Log it/Cancel buttons, `role="status"` note, `UndoBanner`.
+
+Pinned by the wasm `entry_draft_tests.rs` (an open pins a story day to noon and carries the
+remembered values; `open_feed` carries the recipe; opening a chip drops the note and staged
+photos; a failed delete withdraws the banner; undo replays the captured payload) and
+`quick_add_tests.rs`.
+
+## 2026-12-02 — one storage module owns every localStorage key (D179)
+
+### D179: `storage::StorageKey` names the frontend's three localStorage keys; `storage::load`/`store` (serde_json) and `load_label`/`store_label` (raw string) are the only reads and writes, and a missing, locked-down or corrupt value reads as the default
+
+- Before: the localStorage read/write pair was copied three times (`quick_add.rs` recents,
+  `last_used.rs`, `env_section.rs`'s chart window), each with its own parse and fallback.
+- Now: `last_used` parses the `BTreeMap<String, Value>` it gets from `storage::load`; the recents
+  round-trip as `Vec<String>`; `last_used::parse` still drops bad entries one by one so a corrupt
+  remembered type cannot take the others down.
+- The chart window (`leaflog.history-window`) stays a bare `day`/`week`/`month` label, not JSON:
+  `19-env-section-window.spec.ts` reads it raw through `localStorage.getItem`.
+
+Pinned by the native `storage.rs` `the_storage_keys_are_namespaced_to_leaflog` and `last_used.rs`
+`parse_drops_bad_entries_and_keeps_the_rest`, and the wasm `storage_tests.rs` (missing and corrupt
+values read as the default; JSON values and raw labels round-trip).
+
+## 2026-12-02 — one fact table per ActionType (D177)
+
+### D177: `ActionType::facts()` is the single table of the structured values an action can carry — `FactSpec` (field, unit, step, minimum) — and the entry form, the timeline's fact grid, the feed-log check and the last-used memory all iterate it
+
+- Before: the shape of `ActionDetails` was known in five frontend places (the form's per-type
+  match, the timeline's seven branches, `has_facts`, `has_feed_log`, `last_used`'s twelve-name
+  list) under two label keys per field (`form.height_cm` vs `grow.height`); five logged facts never
+  rendered (height above canopy, dim %, cloudy %, amber %, wet weight).
+- Now: core owns `FactField` (twelve, in `ActionDetails` order), `FactUnit`, `FactValue`,
+  `ActionDetails::get/set/has_facts` and `FactSpec::format` (the one formatter, built on
+  `Measure::format` and `ReadingUnit`), so the timeline shows every fact that is set and the form
+  renders exactly the type's rows. The `fact.*` catalog keys serve form and timeline alike; their
+  English texts are the former form labels, so the e2e accessible names are unchanged.
+- The label key lives in the frontend's `labels::fact_label`, not in `FactSpec`: leptos_i18n keys
+  are paths resolved at compile time, so a `&'static str` key in core would be dead data.
+  `FactUnit` has no `None` variant: every field has a unit.
+- Lint exception: `clippy::cast_sign_loss`, `clippy::cast_possible_truncation` on
+  `actions::round_to` — the whole-number fact fields (EC, the percentages) take the form's float;
+  the saturating cast plus the checked `try_from` turn out-of-range values into `None`.
+
+Pinned by `actions.rs` `tests::facts_tables_list_each_type_s_fields_in_entry_order`,
+`facts_round_trip_through_get_and_set` and `facts_format_follows_their_unit`, `labels.rs`
+`tests::fact_labels_carry_the_unit_symbol`, and the wasm `grows_tests.rs`
+`timeline_entry_shows_every_fact_of_its_type`.
+
+## 2026-12-02 — Role is a core type; the chart pipeline lives in core (D176)
+
+### D176: `leaflog_core::role::Role` is the one Role type — every tier matches on it instead of the ~190 `"temperature"`/`"humidity"`/… literals — and the history endpoint's pure half moved unchanged from `api_chart.rs` into `leaflog_core::chart_pipeline`
+
+- Before: the role was a string key in every tier — core `chart_group`/`marker_kinds`, backend
+  `api_chart.rs` (half handler, half pure engine), frontend `role_style`, `SECTION_CHARTS`,
+  `labels.rs`, the `bindings.rs` `ROLE_*` consts, the `chart.rs` formatters — about 190 literals
+  that had to agree by hand.
+- Now: `Role::ALL`, `Role::BINDABLE` (the binding form's seven) and `Role::CHARTABLE` (plus the
+  derived VPD, pH and EC charts); `Role::from_label` only at the wire edge (the `?role=` query,
+  the store's `Bindings` map, the frontend's deserialized `BindingStatus`), `Role::label()` as the
+  wire name. `Role::spec()` is the one per-role table (`RoleSpec`: source roles, log-detail
+  field, `ReadingUnit`, `BandStrategy`, marker kinds, `ChartGroup`); `ReadingUnit::format`
+  replaces the frontend's `format_pct`/`format_kpa`/`format_ppm`/`format_ph`.
+- No behaviour changed: wire labels, chart titles, chips, band geometry and the pair/compare
+  folding are identical; the engine's tests moved with it, so the e2e oracles are untouched.
+- Lint exception: `clippy::too_many_lines` on `Role::spec` — a role's row reads whole only as one
+  match. `observed.rs` took the two-token call-site change the `load_role` signature forced.
+
+Pinned by `role.rs` `tests::labels_are_the_wire_labels`, `chart_pipeline.rs`
+`tests::pairs_chart_the_input_and_ride_the_runoff_as_compare` and
+`light_stepped_corridors_solve_at_the_mean_and_step_in_the_dark`, `units.rs`
+`tests::reading_units_group_per_style`, and the frontend's role-keyed tests in `chart_option.rs`,
+`env_section.rs` and `labels.rs`.
+
+## 2026-12-02 — the HA adapter returns typed readings (D175)
+
+### D175: `ha.rs` is the only place that knows the Supervisor's wire shapes — `LiveEntity::reading()` classifies a state string as a `Reading`, `history()`/`history_between()` return `Vec<HistoryPoint>`, and every handler reads typed values
+
+- Before: `LiveEntity` exposed `state: String` and `attributes`, and each handler re-parsed them: the
+  `unavailable`/`unknown` match was written three times (env availability, chart `parse_value`, story
+  `reading_value`), `api_env` parsed humidity with `state.parse::<f64>()`, the attribute keys
+  (`unit_of_measurement`, `device_class`) were read in three handlers, and the `history/period` JSON
+  (full object, `{s, lu}` short form, `lu`/`last_changed`/`last_updated` as RFC 3339 or float epoch,
+  per-series unit carry-forward) was parsed twice (`api_chart::ha_history_points`, `api_story`).
+- Now: `Reading { Unavailable, Unknown, Number(f64), Binary(bool), Text }` from `Reading::parse`;
+  `is_dead` is the one availability rule (Dead binding), `under_stance` the one dead-light rule (D159),
+  `light_value` the one on/off → 1/0 mapping, `number` the numeric read. `HistoryPoint { at, reading,
+  unit }` comes in chronological order with `at` as RFC 3339; `ha_history_points` only maps readings
+  to the role's series values.
+- The seam is real: `mock-ha` is the second adapter on the other side of it, and `tests/ha.rs`
+  `the_dead_light_stance_shades_the_history_nights_dark` drives the stance through the mock's
+  `unavailable` stretch.
+- One wire change: `GET /api/ha/history` (no frontend caller) returns the typed points
+  `[{at, reading, unit}]` instead of the raw Supervisor body. The entity picker keeps its raw state
+  objects; only the `device_class` filter moved behind `HaBridge::list_entities`.
+- Unified on purpose: every state string is trimmed and case-folded (the story used to match `on`/`off`
+  exactly and to accept only `0`/`1` as numeric light states); a numeric light state is now its level
+  in the story too, as it already was in the charts.
+
+Pinned by `ha.rs` `tests::readings_classify_the_supervisor_state_strings`,
+`a_dead_light_reads_as_off_only_under_the_stance`, `history_points_parse_full_and_minimal_objects`,
+`history_points_carry_the_unit_of_the_full_object`, `history_points_fail_closed_on_garbage`;
+`api_chart.rs` `tests::dead_light_history_yields_dark_points_under_the_stance`,
+`temperature_history_converts_each_point_by_its_reported_unit`; `api_story.rs`
+`tests::history_samples_follow_the_role_rules_and_the_stance`; `tests/ha.rs`
+`the_dead_light_stance_shades_the_history_nights_dark`, `entity_picker_filters_by_device_class`.
+
+## 2026-12-02 — leaflog-core owns the wire types (D174)
+
+### D174: the backend serializes `leaflog-core` types and the frontend deserializes those same definitions — no crate re-declares a wire struct, and `Phase::from_label` is the one label parser
+
+- Before: `leaflog-frontend/src/api.rs` re-declared the `GrowHistory` payloads field-for-field from
+  `leaflog-core` `chart.rs`/`forecast.rs` with `phase` and `source` as `String`, so a core rename compiled
+  on both sides and failed only at runtime; `phase_from_label` re-parsed labels by scanning `Phase::all()`
+  and the gantt compared label strings (`"flower"`) behind an unreachable grey fallback.
+- The core structs already derive `Serialize` + `Deserialize` with no attribute beyond the enums'
+  `rename_all = "snake_case"`, so the JSON is byte-identical to the copies: `ChartSeries`, `SeriesPoint`,
+  `BandSegment`, `EventMarker`, `LightInterval`, `PhaseWindow` and `history::YieldAggregate` are used
+  from core and the `*Data` copies are gone. `Forecast.phase` and `CoachResponse.phase` are `Phase`.
+- `Phase::from_label(&str) -> Option<Phase>` (`lib.rs`) is the inverse of `label()`; the grow form's
+  `<select>` goes through it, the forecast chip and coach heading render the `Phase` directly.
+- `BoundaryAccuracy` stays a frontend copy: its core form carries `&'static str`, which serde cannot
+  deserialize.
+
+Pinned by `lib.rs` `tests::from_label_is_the_inverse_of_label`,
+`chart::tests::wire_enums_serialize_as_their_labels`, `gantt::open_ended_forecast_tests`,
+`component_tests::gantt_tests` (wasm, deserializes the stubbed `PhaseWindow` JSON).
+
+## 2026-12-02 — one Fitted schedule pipeline (D173)
+
+### D173: a Fitted schedule moves through one pipeline — normalize, validate, fit, store — `FeedSchedule::normalized` is the first step of every write and `store::feeds::fit_or_clear` is the only function that writes a plan
+
+- Before: `normalized()` had no backend caller, so API-created charts with fewer flower cells than
+  `flower_weeks` were stored short and the editor padded them itself; the fit prelude (forecast → actual
+  timeline → fit, or nothing) existed twice with two rules for an open-ended forecast: `fit_grow` left
+  the stored plan in place, `refit_after_edit` cleared it.
+- POST/PUT `/api/schedules` run `.normalized()` before `validate()` and store that form, so every read
+  returns full-width rows: each product's flower vector has exactly `flower_weeks` cells, no dose value
+  changed. The server thereby applies the editor's own clean-up (blank rows dropped, week count clamped,
+  surplus products cut) instead of rejecting it; `validate()` after it only rejects a blank name.
+- `fit_or_clear(tx, grow_id)` owns the plan write: no schedule → `Ok(None)`, plan untouched; open-ended
+  forecast → `clear_plan`, `Ok(None)`; otherwise `fit_and_store` → `Some(plan)`. Every re-fit path calls
+  it (create/update grow, action create/update/delete, the refit endpoint), so the D145 rule now holds
+  on the grow edit too: dropping a grow's planned veg weeks clears its plan. Consistent with ADR 0004
+  (a plan is always the fit of the assigned schedule onto a complete forecast).
+- The editor's `rows_from` no longer pads: the backend contract guarantees one cell per column.
+
+Pinned by `feed::tests::normalized_fits_flower_cells_to_the_week_count_both_ways`,
+`tests/api.rs::schedules_round_trip_at_the_flower_week_count`,
+`tests/grows.rs::update_grow_dropping_planned_veg_weeks_clears_the_feed_plan`,
+`schedules::tests::rows_from_keeps_one_cell_per_column`.
+
+## 2026-12-02 — transactions start only inside `Db::with_tx` (D172)
+
+### D172: `Db::with_tx` is the only place a transaction begins — store writes take the `Transaction` they are handed and no handler calls `unchecked_transaction`
+
+- Before: eleven sites began a transaction on the bare `&Connection` that `Db::with` hands out (the
+  four feed-plan writes, `sensors::replace`, the settings and seed loops, five grow handlers), each
+  repeating begin / commit / error mapping, and nothing kept the next multi-row write from skipping it.
+- `with_tx` mirrors `with` (same lock with poison recovery, D169; same `spawn_blocking`, `From<StoreError>`)
+  and begins with `unchecked_transaction` — the one shared connection makes the nested check unnecessary
+  (D012). It commits on `Ok`; an `Err` or a panic drops the `Transaction`, which rolls back.
+- A store function is typed `&Transaction` only where every caller already ran inside one: the feed
+  writes, `sensors::replace`, `settings::put`, `grows::set_started_on`, `actions::redate/update/delete/rephase`,
+  `photos::redate/create/rephase`, `timeline::rederive_phases`. `actions::create` keeps `&Connection`
+  (the HA light-change auto-log and the retention tests call it standalone); reads keep `&Connection`.
+- Commit boundaries are unchanged: `create_grow`/`update_grow` still commit the grow before the fit and
+  `put_bindings` the bindings before the light-off flag, now as two lock acquisitions. The photo upload
+  still stores the files outside the lock, writes the rows in one `with_tx`, and removes the files on failure.
+
+Pinned by `db::tests::a_failing_closure_leaves_no_partial_rows`,
+`tests/api.rs::sensors_replace_is_atomic_when_an_insert_fails`.
+
+## 2026-12-02 — a timeline module owns phase on day t (D171)
+
+### D171: `timeline::phase_on_day` is the one rule behind every stored phase — the forecast engine's windows — and `action_log.phase` / `photo.phase` are a cache re-derived inside the moving write's transaction
+
+- **Replaces four copies**: `create_action`, `update_action`, `upload_photo` and the HA light-change
+  auto-log each derived the phase with their own `first_event_day` + `derive_phase` recipe (the update
+  copy special-cased the row being written; none honoured Phase-change pins). A late Flip never re-dated
+  an earlier entry, and an autoflower pinned to Flowering kept Vegetative chips under a Flowering header.
+- **The rule is the forecast's (D073)**: the logged actuals re-anchor `leaflog_core::forecast`, and a
+  day's phase is the window containing it — an autoflower's entries say Flower from the age anchor
+  (day 28) with no Flip logged. Chips agree with the header chip, the Gantt and the Fitted schedule, so
+  Germination and Curing can appear on entries. `timeline::windows(conn, grow)` is the one source of
+  windows for the forecast endpoint's peers (feed fit, chart corridor, story, environment bands).
+  Core's naive `derive_phase` and the `api_phase` module are gone.
+- **Pins are read from `details.target_phase`**, no longer from the cached `phase` column: a pin the
+  forecast clamps (a Vegetative pick before the seedling window ends) would otherwise lose its own label
+  on the next re-derivation.
+- **Cache refresh**: a write that adds, moves or removes a Flip, Harvest or Phase-change row
+  (`timeline::moves_timeline`) runs `timeline::rederive_phases` over both tables in the same transaction;
+  a Germination pick re-derives after its re-date, and the update's re-fit trigger counts the row's old
+  type too. Reads stay a plain column.
+- **Grow edits and upgrades move the cache too**: editing a grow's start date re-dates every entry
+  and photo row in the update's transaction and then re-derives (photoperiod and planned veg weeks
+  re-derive the same way, since the windows depend on them); at startup every grow is re-derived
+  once, so rows written under the old rule catch up without a migration.
+
+Pinned by `tests/api.rs::a_late_flip_redates_the_cached_phases_and_its_edits_revert_them`,
+`tests/api.rs::autoflower_entries_follow_the_age_anchor_and_a_flowering_pin`,
+`tests/grows.rs::action_log_derives_phase_and_day`,
+`tests/grows.rs::editing_the_start_date_redates_entries_and_rederives_their_phases`,
+`timeline::tests::phase_at_walks_the_windows`.
+
+## 2026-12-02 — store errors reach the browser as a fixed phrase (D170)
+
+### D170: `From<StoreError> for ApiError` answers 500 with "storage failed" and logs the store's text instead of forwarding it
+
+- `StoreError`'s Display carries raw `rusqlite` messages — SQL fragments, table and column names,
+  constraint text — and `Unparsable` the stored timestamp. None of it helps the user, and all of
+  it sketches the schema for a hostile page under the same ingress. The detail goes to the log
+  with `tracing::error!`; the catalog still renders the keyed wrapper ("internal error: …", D112).
+- `From<StoreOrNotFound>` delegates to it, so the 404 path is unchanged.
+
+Pinned by `api::tests::store_errors_answer_with_a_fixed_detail`.
+
+## 2026-12-02 — photo edge 9504 px, decoder-enforced limits, WAL checkpoints, unpoisoned lock (D169)
+
+### D169: The photo limit is 9504 px on the longest edge, enforced by the decoder's own `Limits`; the database is quick-checked and WAL-checkpointed at open and weekly; a poisoned connection lock is recovered instead of failing forever
+
+- **Why 9504**: the 61 MP Sony A7R writes 9504×6336; below it sit 45 MP (8192×5464), 48 MP unbinned
+  phones (8000×6000), 33 MP (7008×4672), 24 MP (6000×4000) and the 12 MP phone default (4032×3024).
+  Only 100 MP+ phone modes (12032×9024) exceed it, and their files already exceed the 25 MiB body cap.
+  `MAX_DECODE_MIB = 256` fits a 9504×6336 8-bit RGB decode (≈181 MB); 16-bit at that size is refused on purpose.
+- **Enforced by the decoder**, not a header pre-check: `image::Limits` (edges, `max_alloc`) travels with
+  the reader on every decode path (`store`, thumbnail regeneration). The header dimensions are probed
+  with an unlimited reader first so the 400 names the measured size and the limit (`photos::too_large`).
+- **Hot backups**: `leaflog/config.yaml` copies `leaflog.db`, `-wal` and `-shm` one after another; a
+  checkpoint in between yields a mismatched set. `Db::open` and the weekly retention task run
+  `PRAGMA wal_checkpoint(TRUNCATE)` and log the `(busy, log, checkpointed)` row; `Db::open` refuses
+  to start unless `PRAGMA quick_check` answers exactly `ok` (`StoreError::Integrity`).
+- **Lock**: a panic in a `Db::with` closure poisoned the mutex and every later call answered `Poisoned`
+  (500) until restart. SQLite rolls back an uncommitted transaction on drop and the connection stays
+  valid, so `db::lock` recovers the guard (`into_inner`); the variant is gone. Grow deletion removes
+  the photo files after the closure returns (no `remove_dir_all` under the lock) and only logs a failure.
+- **Unset camera clocks** write `0000:00:00 00:00:00`; `exif_timestamp` validates the date and time
+  with the `time` crate and yields `None`, so the upload falls back to `now_rfc3339` instead of a 400.
+
+Pinned by `photos::tests::the_decoder_rejects_an_edge_over_9504_and_accepts_9504`, `photos::tests::exif_timestamp_ignores_an_unset_clock`,
+`db::tests::a_panicking_closure_does_not_break_the_next_call`, `tests/migrations.rs::a_corrupt_file_refuses_to_start`, `tests/grows.rs::photo_upload_names_the_edge_limit`.
+
 ## 2026-12-02 — quick add is a bar plus a dialog (D167)
 
 ### D167: Water, Feed, Photo and Note are one-tap bar buttons that open a pre-filled form; "More…" keeps the grouped dialog for the other thirteen actions
@@ -23,8 +353,8 @@ values still hold.
   The bar carries `role="group"` named "Quick add"; the dialog trigger is the one button with
   `aria-haspopup="dialog"`.
 - **Feed gets a recipe field.** `ActionDetails.recipe` existed but was never rendered; the Feed form
-  shows it (placeholder "What went into the can, in order") and the timeline prints it as a fact.
-  This is also where D168's numbered mix order lands.
+  shows it as a textarea (one line per product) and the timeline prints it as a fact. This is
+  also where D168's numbered mix order lands.
 - **Recents count bar taps too** — D127's recents were dialog-only; a bar tap now updates them so the
   dialog's Recent row reflects the real usage.
 
@@ -42,7 +372,8 @@ it: rows were appended in insertion order and nothing on the grow page said whic
   (`move_row(rows, index, up)` swaps one place; the edge rows are disabled). The order saves as the
   existing `position` — no schema change — and the save path already refits every grow.
 - **Grow overview:** the This-week card is an `<ol>` whose leading numbers are `aria-hidden` (the
-  list semantics already read the order), under the hint "Mix in this order."
+  list semantics already read the order). No hint or legend explains the column or the card: the
+  numbers and the chevrons are the instruction (D137's rule, now applied to everything new).
 - **Log this feed:** a button on the card (hidden in the flush week, when there is nothing to mix)
   opens the Feed form with the numbered doses as the recipe, one line per product, so the timeline
   entry records what actually went into the can.
@@ -4221,7 +4552,7 @@ packaging changes were needed.
 | Crate | Items | Lint | Reason |
 |---|---|---|---|
 | leaflog-frontend | module `api` | `clippy::future_not_send` | WASM is single-threaded; gloo-net response types are not `Send` and `spawn_local` does not require it |
-| leaflog-frontend | `GrowsPage::fetch_list`, `retry_once_after_timeout`, `race_timeout` | `clippy::future_not_send` | Same rationale as module `api`: the list fetch races a timeout future and the wasm types are not `Send` |
+| leaflog-frontend | `loader::get`, `grows::Detail::fetch`, `loader::retry_once_after_timeout`, `loader::race_timeout` | `clippy::future_not_send` | Same rationale as module `api`: the GET path races a timeout future and the wasm types are not `Send` (D180) |
 | leaflog-frontend | `EquipmentPage`, `EquipmentForm`, `StrainsPage`, `StrainForm` | `clippy::too_many_lines` | **Historical**: the pages left with the D075 strip; kept as register history (the declarative-view reason now covers the surviving pages) |
 | leaflog-backend | store `photos`, `feeds`, `actions`, `grows` serde writes | `clippy::missing_panics_doc` | Serialising plain data with serde_json cannot fail |
 | leaflog-frontend | `OnboardingState` in `onboarding.rs` | `clippy::struct_excessive_bools` | **Historical**: D078 shrank the state to three booleans, under the lint's threshold; kept as register history |
@@ -4388,7 +4719,7 @@ once per crate.
 | leaflog-core | `chart.rs` fn `parse_ha_epoch` | `clippy::cast_possible_truncation` | HA timestamps are whole seconds inside a bounded range, so the floor is exact |
 | leaflog-core | `chart.rs` fn `push_merged` | `clippy::float_cmp`, `clippy::suspicious_operation_groupings` | Range edges are preset constants copied bit-identical (D074); `end == start` is the butt-join check |
 | leaflog-frontend | modules `api`, `component_tests` | `clippy::future_not_send` | WASM is single-threaded; gloo-net response types are not `Send` and `spawn_local` does not require it |
-| leaflog-frontend | `grows.rs` fns `fetch_list`, `retry_once_after_timeout`, `race_timeout` | `clippy::future_not_send` | Same rationale as module `api`: the list fetch races a timeout future |
+| leaflog-frontend | `loader::get`, `loader::retry_once_after_timeout`, `loader::race_timeout`, `grows::Detail::fetch` | `clippy::future_not_send` | Same rationale as module `api`: every page GET races a timeout future (D180) |
 | leaflog-frontend | components in `lib.rs`, `ui.rs`, `settings.rs`, `Home`, and `EnvTile` in `dashboard.rs` | `clippy::must_use_candidate` | The Leptos `#[component]` macro drops a hand-written `#[must_use]`, so the lint fires on the generated function |
 | leaflog-frontend | components and view helpers in `grows.rs`, `story.rs`, `schedules.rs`, `dashboard.rs`, `feed.rs`, `gantt.rs`, `history.rs`, `edit.rs`, `onboarding.rs`, `quick_add.rs`, `bindings.rs`, `light_cycle.rs` | `clippy::too_many_lines` | Declarative view code, not logic; splitting would obscure the layout |
 | leaflog-frontend | component props and view helpers in `feed.rs`, `schedules.rs`, `dashboard.rs`, `gantt.rs`, `grows.rs` (`timeline_entry_in_zone`) | `clippy::needless_pass_by_value` | Leptos `#[component]` props and view closures retain state, so values move in by contract |
@@ -4400,3 +4731,4 @@ once per crate.
 | leaflog-frontend | `settings.rs` fn `whole` | `clippy::cast_possible_truncation` | The cast saturates and the checked conversion falls back to 1 (D154) |
 | leaflog-frontend | `dashboard.rs` fields `EnvSnapshot::phase`, `equipment_suggestions` | `dead_code` | Coach payload completeness; the fields surface through the coach strip, not this view |
 | leaflog-frontend | `lib.rs` `generated_i18n` module | `missing_docs`, `clippy::pedantic`, `clippy::nursery` | leptos-i18n macro output; the one codegen allow (D114) |
+| leaflog-core | `actions.rs` fn `round_to` | `clippy::cast_sign_loss`, `clippy::cast_possible_truncation` | The whole-number fact fields (EC in µS/cm, the percentages) take the form's float; the saturating cast plus the checked `try_from` turn out-of-range values into `None` (D177) |

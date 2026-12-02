@@ -75,7 +75,7 @@ All checks in §13 must pass, with evidence.
 ### 4.2 Action log
 - Quick add (D167): **Water, Feed, Photo, Note** sit on a one-tap bar — in the grow header on desktop, as a bottom dock on phones — and open the entry form pre-filled with the values logged last time (volume, pH/EC, recipe, plants); the second tap is **Log it**. **More…** opens the chip dialog for the rest: Lights on/off or schedule change, Trim/defoliate, Train (LST/top), Transplant, Flip to 12/12, Pest/IPM, Env change, Light height/dimmer change, Measurement, Trichome check, Harvest, Dry/Cure check, Set phase (D148).
 - Feed carries volume, input pH/EC/TDS, runoff pH/EC/TDS and the recipe. The This-week card of the fitted schedule numbers its doses in **mix order** (the sequence products go into the can) and **Log this feed** opens the Feed form with that numbered list as the recipe (D168). Mix order is the schedule editor's row order; rows move up and down there.
-- Each entry has: timestamp, plant(s), auto-filled phase and day number, structured fields, free text, appearance tags and photos.
+- Each entry has: timestamp, plant(s), auto-filled phase and day number, structured fields, free text, appearance tags and photos. The timeline shows every structured field its type carries (D177). That is the can's volume and input/runoff pH/EC, plus the recipe on a feed; canopy height and dim % on a light change; plant height on a measurement; cloudy/amber % on a trichome check; the wet weight on a harvest.
 - The appearance vocabulary ships fourteen canonical traits in five groups (overall health, colour, light stress, nutrient & water, growth shape). Taco and canoe merged into one "canoeing" entry; praying is marked as usually a good sign. Each trait carries a display label and a one-line meaning; free-form tags stay allowed and render as typed.
 - **Phase picks are events** (D073, D148): setting the phase — a quick-add chip since D148 — records the transition itself — Flowering writes the flip, Drying the harvest, other boundaries a Phase-change entry — optionally backdated, and the forecast, bands, coach and lamp advice re-anchor from it. Photoperiod veg has no default length: without a flip or planned veg weeks the forecast stays open-ended.
 - **Auto-capture from HA:** snapshot bound sensors (temp, RH, VPD, soil moisture, CO₂, reservoir pH/EC/TDS, light state/dim level) into each entry.
@@ -87,6 +87,7 @@ All checks in §13 must pass, with evidence.
 
 ### 4.3 Photo log
 - Capture or upload from phone or desktop. Store originals in `/data/photos` and generate WebP thumbnails.
+- Limits (D169): the longest edge may be 9504 px — a 61 MP camera (9504×6336) fits, only 100 MP+ phone modes exceed it, and those files already exceed the 25 MiB upload cap. The decoder enforces the limit; an oversized upload is rejected with a 400 naming the measured size and the limit.
 - Strip EXIF/GPS. Keep the capture timestamp as metadata.
 - Link each photo to grow, plant, phase, grow day, log entry and tags.
 - Views: gallery by plant/day, **side-by-side compare** (two dates, slider), a "same plant every N days" strip, and a **time-lapse player** (client-side slideshow with a day-number overlay).

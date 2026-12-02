@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-02T07:15:54.000Z",
+  "generatedAt": "2026-12-02T08:02:08.000Z",
   "title": "Design System: Leaflog",
   "extensions": {
     "colorMeta": {
@@ -65,7 +65,7 @@
         ]
       },
       "greenhouse-paper": {
-        "role": "neutral",
+        "role": "surface",
         "displayName": "Greenhouse Paper",
         "canonical": "#f4f7f2",
         "tonalRamp": [
@@ -80,7 +80,7 @@
         ]
       },
       "hairline": {
-        "role": "neutral",
+        "role": "border",
         "displayName": "Hairline",
         "canonical": "#dbe5da",
         "tonalRamp": [
@@ -95,7 +95,7 @@
         ]
       },
       "ink": {
-        "role": "neutral",
+        "role": "text",
         "displayName": "Ink",
         "canonical": "#1d2b1f",
         "tonalRamp": [
@@ -110,7 +110,7 @@
         ]
       },
       "loam-surface": {
-        "role": "neutral",
+        "role": "surface",
         "displayName": "Loam Surface",
         "canonical": "#182a17",
         "tonalRamp": [
@@ -125,7 +125,7 @@
         ]
       },
       "deep-loam": {
-        "role": "neutral",
+        "role": "surface",
         "displayName": "Deep Loam",
         "canonical": "#10200f",
         "tonalRamp": [
@@ -140,7 +140,7 @@
         ]
       },
       "canopy-line": {
-        "role": "neutral",
+        "role": "border",
         "displayName": "Canopy Line",
         "canonical": "#2c422a",
         "tonalRamp": [
@@ -155,7 +155,7 @@
         ]
       },
       "morning-mist": {
-        "role": "neutral",
+        "role": "text",
         "displayName": "Morning Mist",
         "canonical": "#e7f0e4",
         "tonalRamp": [
@@ -170,7 +170,7 @@
         ]
       },
       "night-canopy": {
-        "role": "primary",
+        "role": "accent",
         "displayName": "Night Canopy",
         "canonical": "#6fcf97",
         "tonalRamp": [
@@ -185,7 +185,7 @@
         ]
       },
       "sage-mist": {
-        "role": "secondary",
+        "role": "neutral",
         "displayName": "Sage Mist",
         "canonical": "#a9bda6",
         "tonalRamp": [
@@ -333,56 +333,105 @@
           "oklch(87% 0.06 25)",
           "oklch(95% 0.02 25)"
         ]
+      },
+      "gantt-grey": {
+        "role": "neutral",
+        "displayName": "Gantt Grey",
+        "canonical": "#90a4ae",
+        "tonalRamp": [
+          "oklch(15% 0.03 140)",
+          "oklch(25% 0.05 140)",
+          "oklch(35% 0.07 140)",
+          "oklch(45% 0.09 140)",
+          "oklch(55% 0.1 140)",
+          "oklch(68% 0.09 140)",
+          "oklch(80% 0.06 140)",
+          "oklch(92% 0.03 140)"
+        ]
       }
     },
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "Brand word and page h1 — the largest type in the app, deliberately modest (1.35rem/700)."
+        "purpose": "Brand word and page h1 — the largest type in the app, deliberately modest (1.35rem/700, 0.025em tracking)."
       },
       "headline": {
         "displayName": "Headline",
-        "purpose": "Page h2 section titles (1.25rem/600)."
+        "purpose": "Page section h2 at 1.25rem/600 — titles a card or a region."
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Card and group h3 titles (1.05rem/600); h4 nested subdivisions (0.95rem/600)."
+        "purpose": "Card h3 at 1.05rem/600 — names one surface (grow, schedule, week)."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "h4 at 0.95rem/600 — a card's inner heading (This week, Appearance)."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Default text at 1rem/1.55; text-sm (0.875rem) is the standard density for data rows."
+        "purpose": "1rem/1.55 Ink on Paper for prose; 0.875rem inside cards, tables and controls."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "0.8125rem/500 muted ink — the summary band's unit line beneath each figure."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Uppercase letter-spaced micro-labels (0.75rem, 0.06em) at 70% opacity for fact captions and phase labels; 70% is the contrast floor (60% measured 3.95:1 on the light paper). The chart today-label is 0.75rem/700 in the error token."
+        "purpose": "0.75rem uppercase, 0.06em tracking, 70% ink — fact labels, tile labels and form captions (the Contrast Floor)."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "0.7rem/600 — the Gantt bar's inline label, the smallest type on the bench, only inside a chart track."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "1.75rem/650 tabular numerals, line-height 1.25 — summary-band figures."
       }
     },
     "shadows": [
       {
         "name": "card-rest",
-        "value": "0 1px 2px rgba(0,0,0,0.05)",
-        "purpose": "The one permitted shadow — part of the daisyUI shadow-sm card recipe, both themes, no hover variant."
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "The one permitted shadow (Tailwind v4 shadow-sm) — every card and tile, both themes, no hover variant."
+      },
+      {
+        "name": "modal-lift",
+        "value": "oklch(0% 0 0 / 0.25) 0px 25px 50px -12px",
+        "purpose": "The modal box's lift over its scrim — the only overlay in the app."
       }
     ],
     "motion": [
       {
         "name": "state-fade",
-        "value": "150ms ease",
-        "purpose": "Functional state feedback (hover tints, daisyUI transitions) at or under 200ms; motion is never decorative."
+        "value": "0.2s ease-out",
+        "purpose": "daisyUI colour transitions on buttons and inputs; never decorative."
+      },
+      {
+        "name": "modal-in",
+        "value": "0.3s ease-out",
+        "purpose": "Modal translate/scale entrance from daisyUI."
+      },
+      {
+        "name": "entry-flash",
+        "value": "1.6s ease-out",
+        "purpose": "A freshly logged timeline entry glows from 25% primary to transparent once, so the eye finds it."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Under prefers-reduced-motion every transition and animation collapses to 0.01ms."
       }
     ],
     "breakpoints": [
       {
         "name": "sm",
-        "value": "640px"
-      },
-      {
-        "name": "md",
-        "value": "768px"
+        "value": "640px",
+        "purpose": "Dose lists and grids gain columns; phones keep one."
       },
       {
         "name": "lg",
-        "value": "1024px"
+        "value": "1024px",
+        "purpose": "The quick-add dock becomes a header bar; the bench shows its wider mosaics."
       }
     ]
   },
@@ -391,91 +440,137 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Compact primary action; the app's default button size (btn-sm) at field radius.",
-      "html": "<button class=\"ds-btn-primary\">Save entry</button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; height: 2rem; padding: 4px 12px; border: none; border-radius: 0.5rem; background: var(--color-primary, #2e7d4f); color: var(--color-primary-content, #ffffff); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: filter 150ms ease; } .ds-btn-primary:hover { filter: brightness(1.1); } .ds-btn-primary:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; }"
+      "description": "The project's default density (btn-sm): 2rem tall, 0.75rem/600 label, field radius. Hover is daisyUI's 7% darker mix; focus is the 3px primary ring. Solid Cultivar Green on white text — reserved for the one next action on a surface (Log it, Save).",
+      "html": "<button class=\"ds-btn ds-btn-primary\" type=\"button\">Log it</button>",
+      "css": ".ds-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;\n  height: 2rem; padding-inline: 0.75rem; border: 1px solid transparent;\n  border-radius: var(--radius-field, 0.5rem);\n  font: 600 0.75rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; cursor: pointer;\n  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;\n}\n.ds-btn:hover { background: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%); }\n.ds-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }\n@media (pointer: coarse) { .ds-btn { min-height: 2.75rem; } }\n\n.ds-btn-primary {\n  --btn-color: var(--color-primary, #2e7d4f);\n  background: var(--color-primary, #2e7d4f);\n  color: var(--color-primary-content, #ffffff);\n}"
     },
     {
       "name": "Outline Button",
       "kind": "button",
       "refersTo": "button-outline",
-      "description": "Secondary action: primary-coloured text and border on the card ground.",
-      "html": "<button class=\"ds-btn-outline\">Add photo</button>",
-      "css": ".ds-btn-outline { display: inline-flex; align-items: center; height: 2rem; padding: 4px 12px; border: 1px solid var(--color-primary, #2e7d4f); border-radius: 0.5rem; background: var(--color-base-100, #ffffff); color: var(--color-primary, #2e7d4f); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: filter 150ms ease; } .ds-btn-outline:hover { filter: brightness(1.1); } .ds-btn-outline:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; }"
+      "description": "The project's default density (btn-sm): 2rem tall, 0.75rem/600 label, field radius. Hover is daisyUI's 7% darker mix; focus is the 3px primary ring. Transparent ground with a Cultivar Green hairline and label; fills on hover. The quick-add header bar and secondary actions.",
+      "html": "<button class=\"ds-btn ds-btn-outline\" type=\"button\">Edit grow</button>",
+      "css": ".ds-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;\n  height: 2rem; padding-inline: 0.75rem; border: 1px solid transparent;\n  border-radius: var(--radius-field, 0.5rem);\n  font: 600 0.75rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; cursor: pointer;\n  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;\n}\n.ds-btn:hover { background: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%); }\n.ds-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }\n@media (pointer: coarse) { .ds-btn { min-height: 2.75rem; } }\n\n.ds-btn-outline {\n  --btn-color: var(--color-primary, #2e7d4f);\n  background: transparent;\n  color: var(--color-primary, #2e7d4f);\n  border-color: var(--color-primary, #2e7d4f);\n}\n.ds-btn-outline:hover { background: var(--color-primary, #2e7d4f); color: var(--color-primary-content, #ffffff); }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "The project's default density (btn-sm): 2rem tall, 0.75rem/600 label, field radius. Hover is daisyUI's 7% darker mix; focus is the 3px primary ring. Text only — cancel, undo, the arm step of a destructive pair, dock segments. Hover tints with Greenhouse Paper darkened 7%.",
+      "html": "<button class=\"ds-btn ds-btn-ghost\" type=\"button\">Cancel</button>",
+      "css": ".ds-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;\n  height: 2rem; padding-inline: 0.75rem; border: 1px solid transparent;\n  border-radius: var(--radius-field, 0.5rem);\n  font: 600 0.75rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; cursor: pointer;\n  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;\n}\n.ds-btn:hover { background: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%); }\n.ds-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }\n@media (pointer: coarse) { .ds-btn { min-height: 2.75rem; } }\n\n.ds-btn-ghost { background: transparent; color: var(--color-base-content, #1d2b1f); border-color: transparent; }"
+    },
+    {
+      "name": "Error Button",
+      "kind": "button",
+      "refersTo": "button-error",
+      "description": "The project's default density (btn-sm): 2rem tall, 0.75rem/600 label, field radius. Hover is daisyUI's 7% darker mix; focus is the 3px primary ring. Solid Rust Alert on near-white text. Only the confirm step of an armed destructive action.",
+      "html": "<button class=\"ds-btn ds-btn-error\" type=\"button\">Delete grow</button>",
+      "css": ".ds-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;\n  height: 2rem; padding-inline: 0.75rem; border: 1px solid transparent;\n  border-radius: var(--radius-field, 0.5rem);\n  font: 600 0.75rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; cursor: pointer;\n  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;\n}\n.ds-btn:hover { background: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%); }\n.ds-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }\n@media (pointer: coarse) { .ds-btn { min-height: 2.75rem; } }\n\n.ds-btn-error {\n  --btn-color: var(--color-error, #b3392f);\n  background: var(--color-error, #b3392f);\n  color: var(--color-error-content, #ffffff);\n}"
     },
     {
       "name": "Card",
-      "kind": "card",
+      "kind": "container",
       "refersTo": "card",
-      "description": "The resting surface: base-100 on the base-200 page, hairline-toned depth and one whisper of shadow; extracted as ui::card() (px-5 py-4) with my-4 rhythm margins at call sites.",
-      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Grow facts</h3><p>Card body sits at px-5 py-4 rhythm on base-100.</p></div>",
-      "css": ".ds-card { background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); border-radius: 0.875rem; padding: 16px 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); line-height: 1.55; } .ds-card-title { margin: 0 0 0.5rem; font-size: 1.05rem; font-weight: 600; }"
+      "description": "The resting surface: Paper ground, box radius, card padding (1.25rem x, 1rem y), the single card-rest shadow, Ink text. No hover elevation.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Sour Diesel</h3><p>Started 2026-11-27 · Soil · 2 plants</p><div class=\"ds-card-actions\"><button class=\"ds-btn ds-btn-primary\" type=\"button\">Log it</button><button class=\"ds-btn ds-btn-ghost\" type=\"button\">Cancel</button></div></div>",
+      "css": "\n.ds-card {\n  display: flex; flex-direction: column; gap: 0.25rem;\n  padding: 1rem 1.25rem; border-radius: var(--radius-box, 0.875rem);\n  background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f);\n  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);\n}\n.ds-card-title { margin: 0 0 0.25rem; font: 600 1.05rem/1.55 system-ui, -apple-system, \"Segoe UI\", sans-serif; }\n.ds-card p { margin: 0; font: 400 0.875rem/1.55 system-ui, -apple-system, \"Segoe UI\", sans-serif; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }"
     },
     {
       "name": "Tile",
-      "kind": "custom",
+      "kind": "container",
       "refersTo": "tile",
-      "description": "The compact surface tier extracted to ui::tile(): hairline-bordered radius-boxed box at px-4 py-3 (env-strip tiles). The tinted live variants in live.rs keep full literals but share the tier padding.",
-      "html": "<div class=\"ds-tile\"><span class=\"ds-tile-label\">Air</span><span class=\"ds-tile-value\">24.1 °C</span></div>",
-      "css": ".ds-tile { border: 1px solid var(--color-base-300, #dbe5da); border-radius: var(--radius-box, 0.875rem); background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); padding: 12px 16px; display: grid; gap: 0.125rem; } .ds-tile-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.025em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-tile-value { font-size: 1.125rem; font-weight: 600; }"
+      "description": "The dense unit inside a mosaic: a label at 70% ink over a tabular figure, tile padding (1rem x, 0.75rem y), card ground and radius.",
+      "html": "<div class=\"ds-tile\"><span class=\"ds-tile-label\">Volume</span><span class=\"ds-tile-figure\">250 ml</span></div>",
+      "css": "\n.ds-tile {\n  display: flex; flex-direction: column; gap: 0.125rem;\n  padding: 0.75rem 1rem; border-radius: var(--radius-box, 0.875rem);\n  background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f);\n  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);\n  min-width: 0;\n}\n.ds-tile-label { font: 400 0.75rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-tile-figure { font: 650 1.25rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; font-variant-numeric: tabular-nums; }"
     },
     {
       "name": "Fact Grid",
-      "kind": "custom",
-      "refersTo": "tile",
-      "description": "Signature data pattern: uppercase micro-labelled values in an auto-fill grid (.facts).",
-      "html": "<dl class=\"ds-facts\"><div><dt>Strain</dt><dd>Northern Light</dd></div><div><dt>Grow day</dt><dd>34</dd></div><div><dt>Phase</dt><dd>Vegetative</dd></div><div><dt>Photoperiod</dt><dd>Yes</dd></div></dl>",
-      "css": ".ds-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem 1rem; margin: 0.75rem 0; } .ds-facts dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-facts dd { margin: 0; }"
+      "kind": "display",
+      "refersTo": "fact-grid",
+      "description": "State display as a definition list: auto-filling 10rem columns, 70%-ink uppercase labels, tabular figures. An empty grid is not rendered.",
+      "html": "<dl class=\"ds-facts\"><div><dt>Volume</dt><dd>250 ml</dd></div><div><dt>pH in</dt><dd>6.2</dd></div><div><dt>pH out</dt><dd>6.4</dd></div><div><dt>Recipe</dt><dd>1. CalMag 1 ml/L<br>2. Bio Bloom 2–4 ml/L</dd></div></dl>",
+      "css": "\n.ds-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem 1rem; margin: 0.75rem 0; }\n.ds-facts > div { min-width: 0; }\n.ds-facts dt { font: 400 0.75rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-facts dd { margin: 0; font: 400 0.875rem/1.55 system-ui, -apple-system, \"Segoe UI\", sans-serif; font-variant-numeric: tabular-nums; }"
     },
     {
-      "name": "Ghost Badge",
-      "kind": "chip",
+      "name": "Chip",
+      "kind": "badge",
       "refersTo": "badge-ghost",
-      "description": "Transparent hairline chip for tags, traits and sensor roles.",
-      "html": "<span class=\"ds-badge-ghost\">Temperature</span> <span class=\"ds-badge-ghost\">Defoliation</span>",
-      "css": ".ds-badge-ghost { display: inline-flex; align-items: center; height: 1.5rem; padding: 0 0.6rem; border: 1px solid var(--color-base-300, #dbe5da); border-radius: 0.5rem; background: transparent; color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }"
+      "description": "Status chip (badge-ghost): Greenhouse Paper fill AND border, Ink text, selector radius, 0.875rem. badge-sm (1.25rem, 0.75rem type) inside data rows; badge-warning for caveats.",
+      "html": "<span class=\"ds-chip\">Flower</span> <span class=\"ds-chip ds-chip-sm\">Trim</span> <span class=\"ds-chip ds-chip-warning\">Flushing</span>",
+      "css": "\n.ds-chip {\n  display: inline-flex; align-items: center; gap: 0.25rem; height: 1.5rem; padding-inline: 0.375rem;\n  border: 1px solid var(--color-base-200, #f4f7f2); border-radius: var(--radius-selector, 0.5rem);\n  background: var(--color-base-200, #f4f7f2); color: var(--color-base-content, #1d2b1f);\n  font: 400 0.875rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; white-space: nowrap;\n}\n.ds-chip-sm { height: 1.25rem; font-size: 0.75rem; }\n.ds-chip-warning { background: var(--color-warning, #ff9800); border-color: var(--color-warning, #ff9800); color: var(--color-warning-content, #241300); }"
     },
     {
       "name": "Input",
-      "kind": "input",
+      "kind": "form",
       "refersTo": "input",
-      "description": "Compact field: card-ground fill, 1px hairline border, field radius.",
-      "html": "<input class=\"ds-input\" placeholder=\"pH 6.0\" />",
-      "css": ".ds-input { height: 2rem; padding: 0 0.75rem; border: 1px solid var(--color-base-300, #dbe5da); border-radius: 0.5rem; background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f); font-size: 0.875rem; } .ds-input::placeholder { color: color-mix(in srgb, var(--color-base-content, #1d2b1f) 70%, transparent); } .ds-input:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; }"
+      "description": "Field: label at 70% ink (the Contrast Floor, overriding daisyUI's 60%), 2rem input on Paper ground with a 20%-ink hairline, placeholder at 70%, 3px primary focus ring. Errors are alert-error cards with a Retry ghost button.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">pH in</span><input class=\"ds-input\" type=\"number\" step=\"0.1\" placeholder=\"6.0\"></label><div class=\"ds-alert ds-alert-error\" role=\"alert\"><span>Could not reach the backend.</span><button class=\"ds-btn ds-btn-ghost\" type=\"button\">Retry</button></div>",
+      "css": "\n.ds-field { display: flex; flex-direction: column; gap: 0.25rem; }\n.ds-field-label { font: 400 0.875rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-input {\n  height: 2rem; width: 100%; padding-inline: 0.75rem; border-radius: var(--radius-field, 0.5rem);\n  background: var(--color-base-100, #ffffff); color: var(--color-base-content, #1d2b1f);\n  border: 1px solid color-mix(in oklab, var(--color-base-content, #1d2b1f) 20%, transparent);\n  font: 400 0.875rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif;\n}\n.ds-input::placeholder { color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-input:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }\n.ds-alert {\n  display: grid; grid-auto-flow: column; align-items: center; gap: 1rem; margin-top: 0.75rem;\n  padding: 0.75rem 1rem; border: 1px solid var(--color-base-200, #f4f7f2); border-radius: var(--radius-box, 0.875rem);\n  background: var(--color-base-200, #f4f7f2); color: var(--color-base-content, #1d2b1f);\n  font: 400 0.875rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif;\n}\n.ds-alert-error { background: var(--color-error, #b3392f); border-color: var(--color-error, #b3392f); color: var(--color-error-content, #ffffff); }"
+    },
+    {
+      "name": "Alert",
+      "kind": "feedback",
+      "refersTo": "alert",
+      "description": "In-flow status card (no toasts): alert-error for failures with the failure text and Retry; alert-warning (Amber Caution fill, near-black text) for caveats; the undo banner is a card with role=status.",
+      "html": "<div class=\"ds-alert ds-alert-error\" role=\"alert\"><span>Could not reach the backend.</span><button class=\"ds-btn ds-btn-ghost\" type=\"button\">Retry</button></div><div class=\"ds-alert ds-alert-warning\" role=\"status\"><span>Forecast unavailable — phase boundaries missing.</span></div>",
+      "css": "\n.ds-alert {\n  display: grid; grid-auto-flow: column; align-items: center; gap: 1rem; margin-bottom: 0.75rem;\n  padding: 0.75rem 1rem; border: 1px solid var(--color-base-200, #f4f7f2); border-radius: var(--radius-box, 0.875rem);\n  background: var(--color-base-200, #f4f7f2); color: var(--color-base-content, #1d2b1f);\n  font: 400 0.875rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif;\n}\n.ds-alert-error { background: var(--color-error, #b3392f); border-color: var(--color-error, #b3392f); color: var(--color-error-content, #ffffff); }\n.ds-alert-warning { background: var(--color-warning, #ff9800); border-color: var(--color-warning, #ff9800); color: var(--color-warning-content, #241300); }"
     },
     {
       "name": "Navigation",
-      "kind": "nav",
-      "description": "Two-row bench bar with a brand home link and four 44px section links (Grows · Schedules · History · Settings) that wrap as whole links when the bar is narrow; the active page is underlined via aria-current.",
-      "html": "<header class=\"ds-header\"><div class=\"ds-brand\"><a href=\"#home\">Leaflog</a></div><nav class=\"ds-nav\" aria-label=\"Main navigation\"><a href=\"#grows\" aria-current=\"page\">Grows</a><a href=\"#schedules\">Schedules</a><a href=\"#history\">History</a><a href=\"#settings\">Settings</a></nav></header>",
-      "css": ".ds-header { padding: 0.75rem 0.25rem 0; color: var(--color-base-content, #1d2b1f); } .ds-brand { padding: 0.75rem 0; font-size: 1.25rem; font-weight: 600; letter-spacing: 0.025em; } .ds-brand a { color: inherit; text-decoration: none; } .ds-nav { display: flex; flex-wrap: wrap; width: 100%; align-items: center; gap: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--color-base-300, #dbe5da); font-size: 0.875rem; } .ds-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-primary, #2e7d4f); font-weight: 500; text-decoration: none; } .ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; } .ds-header a:hover { filter: brightness(1.1); } .ds-header a:focus-visible { outline: 3px solid var(--color-primary, #2e7d4f); outline-offset: 2px; border-radius: 4px; }"
+      "kind": "navigation",
+      "refersTo": "nav-link",
+      "description": "Bench bar: 1.35rem/700 word on the left, four links that wrap as whole links, 2.75rem tall, Cultivar Green at 500 weight; the active page is marked with a 2px underline offset 4px (aria-current), never a fill.",
+      "html": "<header class=\"ds-header\"><div class=\"ds-brand\">🌿 <a href=\"#home\">Leaflog</a></div><nav class=\"ds-nav\" aria-label=\"Main navigation\"><a href=\"#grows\" aria-current=\"page\">Grows</a><a href=\"#schedules\">Schedules</a><a href=\"#history\">History</a><a href=\"#settings\">Settings</a></nav></header>",
+      "css": "\n.ds-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; padding: 0.75rem 0.25rem 0; }\n.ds-brand { display: inline-flex; align-items: center; gap: 0.25rem; font: 700 1.35rem/1.1 system-ui, -apple-system, \"Segoe UI\", sans-serif; letter-spacing: 0.025em; }\n.ds-brand a { color: var(--color-base-content, #1d2b1f); text-decoration: none; }\n.ds-nav { display: flex; flex-wrap: wrap; column-gap: 1.5rem; row-gap: 0.25rem; font: 500 0.875rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; }\n.ds-nav a {\n  display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-primary, #2e7d4f);\n  text-decoration: none; transition: filter 0.2s ease-out;\n}\n.ds-nav a:hover { filter: brightness(1.1); }\n.ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }\n.ds-nav a:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }"
+    },
+    {
+      "name": "Quick-add Dock",
+      "kind": "navigation",
+      "refersTo": "dock-button",
+      "description": "The logging loop's first tap on phones: a sticky bar across the bottom edge, card ground, top hairline, five 3.5rem segments (Water · Feed · Photo · Note · More…) — an 1.375rem outline icon over a 0.75rem label. Safe-area aware. The header copy (lg and up) is a row of outline buttons instead.",
+      "html": "<nav class=\"ds-dock\" aria-label=\"Quick add\"><button class=\"ds-dock-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z\"/></svg><span>Water</span></button><button class=\"ds-dock-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2\"/><path d=\"M8.5 2h7\"/><path d=\"M7 16h10\"/></svg><span>Feed</span></button><button class=\"ds-dock-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/></svg><span>Photo</span></button><button class=\"ds-dock-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/></svg><span>Note</span></button><button class=\"ds-dock-btn\" type=\"button\" aria-haspopup=\"dialog\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"5\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/></svg><span>More…</span></button></nav>",
+      "css": "\n.ds-dock {\n  position: sticky; bottom: 0; z-index: 20; display: flex; align-items: stretch; margin-top: 1.5rem;\n  padding: 0.25rem 0.5rem max(0.375rem, env(safe-area-inset-bottom));\n  border-top: 1px solid var(--color-base-300, #dbe5da); background: var(--color-base-100, #ffffff);\n  color: var(--color-base-content, #1d2b1f);\n}\n.ds-dock-btn {\n  flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;\n  min-height: 3.5rem; padding: 0 0.25rem; border: 0; border-radius: var(--radius-field, 0.5rem);\n  background: transparent; color: inherit; font: 600 0.75rem/1 system-ui, -apple-system, \"Segoe UI\", sans-serif; cursor: pointer;\n  transition: background-color 0.2s ease-out;\n}\n.ds-dock-btn svg { width: 1.375rem; height: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n.ds-dock-btn:hover { background: color-mix(in oklab, var(--color-base-200, #f4f7f2), #000 7%); }\n.ds-dock-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }"
+    },
+    {
+      "name": "Summary Band",
+      "kind": "display",
+      "refersTo": "statband",
+      "description": "Key figures across the top of a page: auto-fitting 10rem columns, label style as the Fact Grid, 1.75rem/650 tabular figures with a 0.8125rem unit beneath at 70% ink.",
+      "html": "<dl class=\"ds-statband\"><div><dt>Runs</dt><dd>3<small>grows</small></dd></div><div><dt>Days</dt><dd>142<small>logged</small></dd></div><div><dt>Water</dt><dd>38<small>litres</small></dd></div></dl>",
+      "css": "\n.ds-statband { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1rem 2.5rem; margin: 0; }\n.ds-statband dt { font: 400 0.75rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }\n.ds-statband dd { margin: 0.125rem 0 0; font: 650 1.75rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; font-variant-numeric: tabular-nums; }\n.ds-statband dd small { display: block; font: 500 0.8125rem/1.25 system-ui, -apple-system, \"Segoe UI\", sans-serif; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }"
     }
   ],
   "narrative": {
     "northStar": "The Cultivation Bench",
-    "overview": "Leaflog looks like a tidy workbench in a professional growing operation: a flat, matte surface where evidence is laid out — dates, ranges, sensor readings, phase windows — and every tool sits within reach. Nothing glows, nothing floats, nothing performs. The system is quietly utilitarian: compact controls, plain labels, small unadorned cards that stack like index cards on the bench. Precision is the aesthetic; the personality lives in exact values, uppercase micro-labels and the phase-colour vocabulary of the charts.\n\nThe register is professional horticulture, never stoner cliché, neon-leaf branding or a dark \"grow-op\" mood. It is also not an ops dashboard: density stays low, cards breathe, and one concern occupies one card. Two complete themes — `leaflog` (light, default) and `leaflogdark` (dark, via `prefers-color-scheme`) — carry the same layout and the same component recipes; both must always work.",
+    "overview": "Leaflog looks like a tidy workbench in a professional growing operation: a flat, matte surface where evidence is laid out — dates, ranges, sensor readings, phase windows — and every tool sits within reach. Nothing glows, nothing floats, nothing performs. The system is quietly utilitarian: compact controls, plain labels, small unadorned cards that stack like index cards on the bench. Precision is the aesthetic; the personality lives in exact values, uppercase micro-labels and the phase-colour vocabulary of the charts. The register is professional horticulture, never stoner cliché, neon-leaf branding or a dark \"grow-op\" mood. It is also not an ops dashboard: density stays low, cards breathe, and one concern occupies one card. Two complete themes — leaflog (light, default) and leaflogdark (dark, via prefers-color-scheme) — carry the same layout and the same component recipes; both must always work. Inside Home Assistant the bench sits in the host's own colours: the app adopts the parent theme's palette onto its semantic roles, live (D100/D101), so the system's identity is its structure — tonal steps, density, typography, the fact register — never one particular hue.",
     "keyCharacteristics": [
-      "Flat tonal depth: card surface (`base-100`) on page ground (`base-200`), separated by `base-300` hairlines; `shadow-sm` is the only shadow.",
-      "Compact daisyUI component vocabulary (`btn-sm`, `input-sm`, `badge-sm`, `text-sm`) — sized for one-handed phone use.",
-      "Two hand-tuned daisyUI themes carrying an incumbent botanical palette.",
-      "Uppercase letter-spaced micro-labels for data facts (the `.facts dt` pattern).",
-      "Phase accents reserved for charts: germination `#8bc34a` → seedling `#66bb6a` → vegetative `#4caf50` → flower `#ab47bc` → drying `#ff9800` → curing `#a1887f`, fallback `#90a4ae`.",
+      "Flat tonal depth: card surface (base-100) on page ground (base-200),",
+      "Compact daisyUI component vocabulary (btn-sm, input-sm, badge-sm,",
+      "Two hand-tuned daisyUI themes carrying an incumbent botanical palette,",
+      "Uppercase letter-spaced micro-labels for data facts (the .facts dt",
+      "Phase accents reserved for charts: germination #8bc34a → seedling",
       "System font stack; no downloaded or CDN fonts (local-first)."
     ],
     "rules": [
       {
         "name": "The Two-Theme Rule",
-        "body": "Every colour decision lands in both `leaflog` and `leaflogdark` at the same moment. A choice that only works in one theme is a bug, not a style.",
-        "section": "colors"
-      },
-      {
-        "name": "The Contrast Floor",
-        "body": "Muted text is Ink/Morning Mist at `text-base-content/70`, never a separate grey token, and 70% is the floor: 60% measured 3.95:1 on the light paper, under the WCAG AA 4.5:1 the product promises. The same floor holds for input placeholders (`::placeholder` in `tailwind.css`), which daisyUI ships at 60%.",
+        "body": "Every colour decision lands in both leaflog and leaflogdark at the same moment. A choice that only works in one theme is a bug, not a style.",
         "section": "colors"
       },
       {
         "name": "The Phase Accent Rule",
-        "body": "Strong hue is chart data, never chrome. The six phase colours and the today-marker **Marker Red** (`#e53935`) appear in Gantt/feed/chart contexts only; UI chrome stays green-and-neutral.",
+        "body": "Strong hue is chart data, never chrome. The six phase colours and the today-marker Marker Red (#e53935) appear in Gantt/feed/chart contexts only; UI chrome stays green-and-neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Adopted Palette Rule",
+        "body": "Inside Home Assistant the palette is the host's. Only daisyUI semantic variables are adopted (theme.rs maps the parent theme onto --color-primary, --color-accent, --color-base-, the status roles and color-scheme, and re-applies on change); chrome painted with a literal hex would survive adoption as a foreign colour. Literals belong only to chart data — phase colours, Marker Red — and to the ECharts fallbacks that stand in until the live theme can be probed.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Muted text, placeholders and form captions sit at 70% ink or above, in both themes. 60% measured 3.95:1 on the light paper — under the 4.5:1 the product promises.",
         "section": "colors"
       },
       {
@@ -485,23 +580,32 @@
       },
       {
         "name": "The Hairline Rule",
-        "body": "Separation is `base-300` borders and tonal steps. If a layout needs more shadow to read, the tonal structure is wrong — fix the steps, don't add depth.",
+        "body": "Separation is base-300 borders and tonal steps. If a layout needs more shadow to read, the tonal structure is wrong — fix the steps, don't add depth.",
         "section": "elevation"
+      },
+      {
+        "name": "The Thumb Rule",
+        "body": "On coarse pointers every small control grows to 44px (min-height: 2.75rem) — the bench is worked at arm's length. Desktop keeps the dense rhythm instead; nothing shrinks below it.",
+        "section": "layout"
       }
     ],
     "dos": [
-      "**Do** style everything through daisyUI semantic roles and theme variables (`bg-base-100`, `text-base-content/70`) — both themes come free; raw hex belongs only in chart geometry (phase colours, marker red).",
-      "**Do** check every visual choice in both themes before calling it done (The Two-Theme Rule).",
-      "**Do** use the `.facts` grid for state display and `btn-sm` / `text-sm` density for data-heavy surfaces.",
-      "**Do** keep phase colours for phase data; reuse the exact `phase_color` values when a new chart needs phase meaning.",
-      "**Do** mark the active nav state with the `aria-current` underline pattern and keep focus outlines at 3px/offset 2px."
+      "Do style everything through daisyUI semantic roles and theme",
+      "Do check every visual choice in both themes before calling it",
+      "Do use the .facts grid for state display, the .statband for",
+      "Do keep phase colours for phase data; reuse the exact phase_color",
+      "Do mark the active nav state with the aria-current underline",
+      "Do keep muted text, placeholders and captions at or above 70% ink,",
+      "Do put the next logging action on the bar (Water · Feed · Photo ·"
     ],
     "donts": [
-      "**Don't** add shadows beyond the card-rest `shadow-sm`; if depth doesn't read, fix the tonal steps (The Hairline Rule).",
-      "**Don't** load webfonts or any CDN asset at runtime — local-first is a product constraint, not a preference.",
-      "**Don't** let chrome borrow chart hues: no phase purple outside charts, no Marker Red outside the today-marker and destructive feedback.",
-      "**Don't** drift the palette hue-by-hue — it is owner-endorsed as-is (2026-11-18) precisely because it tracks the Home Assistant theme; change it as one deliberate redesign, not as accumulated exceptions.",
-      "**Don't** build dark-only or light-only styling; a `prefers-color-scheme` media query is a smell — the daisyUI `--prefersdark` theme switch is the mechanism."
+      "Don't add shadows beyond the card-rest shadow-sm (and the native",
+      "Don't load webfonts or any CDN asset at runtime — local-first is a",
+      "Don't let chrome borrow chart hues: no phase purple outside",
+      "Don't paint chrome with a literal colour: it survives Home",
+      "Don't drift the palette hue-by-hue — it is owner-endorsed as-is",
+      "Don't build dark-only or light-only styling; a prefers-color-scheme",
+      "Don't add motion beyond daisyUI's colour transitions and the entry"
     ]
   }
 }

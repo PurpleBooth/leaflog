@@ -11,7 +11,7 @@ A grow's link from a sensor role to one Home Assistant entity.
 _Avoid_: Channel, sensor mapping
 
 **Role**:
-The kind of reading a binding provides (temperature, humidity, CO₂, soil moisture, light, reservoir pH, reservoir EC).
+The kind of reading a binding provides (temperature, humidity, CO₂, soil moisture, light, reservoir pH, reservoir EC). A chart can also take a role no binding provides: VPD, derived from temperature and humidity, and the pH and EC pairs that chart a log entry's input next to its runoff.
 _Avoid_: Sensor type, channel kind
 
 **Dead binding**:
@@ -83,6 +83,14 @@ _Avoid_: Dashboard, grow progress, home page
 **Phase pick**:
 Setting the grow's current phase from the interface. A pick records the same transition event a logged action would — picks and actions are one event stream, and the pick re-anchors the forecast windows. A Germination pick moves the grow's start date; other picks never touch it.
 _Avoid_: Stage, phase override
+
+**Entry draft**:
+The grow overview's open entry form as one state: the chip (the action type), its pre-filled draft (now, the selected plants and the values logged last for that type), any staged photos, the logged note and the undo stack. Every entry point — the quick-add bar, its dialog, log-this-feed, the story's add buttons — opens the same draft, and one save path posts it.
+_Avoid_: Quick-add form (the form's element only), draft form, entry state
+
+**Fact**:
+A structured value logged with an action: the watering can's volume, pH and EC, a plant or canopy height, the dimmer and trichome percentages, the wet weight, or a feed's recipe. Each action type has one fact table (which facts it can carry, in entry order); the same table drives the entry form, the timeline's fact grid and the remembered last-used values.
+_Avoid_: Detail, measurement (that is a reading), field
 
 **Photoperiod**:
 A grow whose plant flowers only when light hours drop. Its vegetative time is whatever the grower allows — there is no default length.
