@@ -2,6 +2,20 @@
 All notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.
 
 - - -
+## 0.23.2
+
+_Released 2026-12-02._
+
+#### Bug Fixes
+- (**frontend**) the RH tile takes the band colour like Temp and VPD - (9a8b768) - Billie Thompson
+#### Documentation
+- tidy up AGENTS.md - (ef4519d) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.23.1 - (fc45a6e) - github-actions[bot]
+- (**version**) 0.23.2 - (45d3214) - Billie Thompson
+
+- - -
+
 ## 0.23.1
 
 _Released 2026-12-02._

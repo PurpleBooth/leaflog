@@ -2,6 +2,17 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.23.2 - 2026-12-02
+#### Bug Fixes
+- (**frontend**) the RH tile takes the band colour like Temp and VPD - (9a8b768) - Billie Thompson
+#### Documentation
+- tidy up AGENTS.md - (ef4519d) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.23.1 - (fc45a6e) - github-actions[bot]
+- (**version**) 0.23.2 - (45d3214) - Billie Thompson
+
+- - -
+
 ## v0.23.1 - 2026-12-02
 #### Bug Fixes
 - (**backend**) one timeline rule, transactions behind Db, hardening for photos and the database (D169, D171, D172, D173, D175) - (bb93fef) - Billie Thompson
