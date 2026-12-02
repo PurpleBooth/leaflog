@@ -96,6 +96,57 @@ impl Measure {
     }
 }
 
+/// The unit a role's readings come in: a chart's axis label and
+/// value format, and the live tiles' (see [`crate::role::RoleSpec`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadingUnit {
+    /// Air temperature, shown in the user's system.
+    Celsius,
+    /// Relative humidity and substrate moisture, in %.
+    Percent,
+    /// Vapour-pressure deficit, in kPa.
+    Kilopascal,
+    /// CO₂ concentration, in ppm.
+    PartsPerMillion,
+    /// Acidity on the pH scale (dimensionless).
+    Ph,
+    /// Electrical conductivity, in µS/cm.
+    MicrosiemensPerCm,
+    /// A light's state: 1 lit, 0 dark.
+    OnOff,
+}
+
+impl ReadingUnit {
+    /// The chart axis label in the selected system.
+    #[must_use]
+    pub const fn symbol(self, system: UnitSystem) -> &'static str {
+        match self {
+            Self::Celsius => temperature_symbol(system),
+            Self::Percent => "%",
+            Self::Kilopascal => "kPa",
+            Self::PartsPerMillion => "ppm",
+            Self::Ph => "pH",
+            Self::MicrosiemensPerCm => "µS/cm",
+            Self::OnOff => "on / off",
+        }
+    }
+
+    /// Formats one reading in its unit and the locale's decimal
+    /// style (D123); the system only matters for temperature.
+    #[must_use]
+    pub fn format(self, value: f64, system: UnitSystem, style: DecimalStyle) -> String {
+        match self {
+            Self::Celsius => temp_preferred(value, system, style),
+            Self::Percent => format!("{} %", format_decimal(value, 0, style)),
+            Self::Kilopascal => format!("{} kPa", format_decimal(value, 2, style)),
+            Self::PartsPerMillion => format!("{} ppm", format_decimal(value, 0, style)),
+            Self::Ph => format_decimal(value, 1, style),
+            Self::MicrosiemensPerCm => format!("{} µS/cm", format_decimal(value, 0, style)),
+            Self::OnOff => format_decimal(value, 0, style),
+        }
+    }
+}
+
 /// Reads a sensor temperature into Celsius. A missing unit uses the
 /// caller's Celsius default. Skip historical snapshots whose unit is unknown.
 #[must_use]
@@ -221,8 +272,9 @@ pub fn cm_to_inches(cm: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        DecimalStyle, UnitSystem, cm_to_inches, inches_to_cm, length_both, length_preferred,
-        small_volume_both, temp_both, temp_preferred, volume_both, volume_preferred,
+        DecimalStyle, ReadingUnit, UnitSystem, cm_to_inches, inches_to_cm, length_both,
+        length_preferred, small_volume_both, temp_both, temp_preferred, volume_both,
+        volume_preferred,
     };
 
     #[test]
@@ -306,5 +358,53 @@ mod tests {
         assert!((cm - 30.48).abs() < 0.01);
         let back = cm_to_inches(cm);
         assert!((back - 12.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn reading_units_group_per_style() {
+        assert_eq!(
+            ReadingUnit::Ph.format(6.5, UnitSystem::Metric, DecimalStyle::Dot),
+            "6.5"
+        );
+        assert_eq!(
+            ReadingUnit::Ph.format(6.5, UnitSystem::Metric, DecimalStyle::Comma),
+            "6,5"
+        );
+        assert_eq!(
+            ReadingUnit::Percent.format(48.2, UnitSystem::Metric, DecimalStyle::Dot),
+            "48 %"
+        );
+        assert_eq!(
+            ReadingUnit::Percent.format(1234.2, UnitSystem::Metric, DecimalStyle::Comma),
+            "1.234 %"
+        );
+        assert_eq!(
+            ReadingUnit::Kilopascal.format(0.85, UnitSystem::Metric, DecimalStyle::Comma),
+            "0,85 kPa"
+        );
+        assert_eq!(
+            ReadingUnit::Kilopascal.format(0.85, UnitSystem::Metric, DecimalStyle::Dot),
+            "0.85 kPa"
+        );
+        assert_eq!(
+            ReadingUnit::PartsPerMillion.format(892.6, UnitSystem::Metric, DecimalStyle::Dot),
+            "893 ppm"
+        );
+        assert_eq!(
+            ReadingUnit::MicrosiemensPerCm.format(
+                1_234_567.4,
+                UnitSystem::Metric,
+                DecimalStyle::Comma
+            ),
+            "1.234.567 µS/cm"
+        );
+        assert_eq!(
+            ReadingUnit::MicrosiemensPerCm.format(
+                1_234_567.4,
+                UnitSystem::Metric,
+                DecimalStyle::Dot
+            ),
+            "1,234,567 µS/cm"
+        );
     }
 }

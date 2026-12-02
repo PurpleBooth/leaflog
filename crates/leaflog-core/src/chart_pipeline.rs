@@ -1,0 +1,589 @@
+//! The grow history chart pipeline: the pure half of the history
+//! endpoint (grow-overview ticket 05) — no I/O.
+//!
+//! It folds a role's fetched source series into the charted series,
+//! resolves the window's light-state timeline and builds the Target
+//! Band segments.
+//!
+//! Degradation follows the Dead binding rule: an unavailable Home
+//! Assistant leaves the chart snapshot-only with `degraded: true`
+//! instead of an error wall; a missing binding is an explicit
+//! `bound: false` no-data state.
+
+use serde::{Deserialize, Serialize};
+
+use crate::Phase;
+use crate::chart::{
+    self, BandSegment, ChartSeries, ChartWindow, EventMarker, LightInterval, PhaseSpan,
+};
+use crate::env;
+use crate::grows::Grow;
+use crate::role::{BandStrategy, Role};
+
+/// The merged chart payload for one role (`GET /api/grows/{id}/history`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrowHistory {
+    /// The requested role (echoed).
+    pub role: Role,
+    /// The requested window (echoed).
+    pub window: ChartWindow,
+    /// The merged windowed series (SI units, ascending by time).
+    pub series: ChartSeries,
+    /// The pair role's second series (pH runoff next to input), when
+    /// the role has one.
+    pub compare: Option<ChartSeries>,
+    /// Target Band segments clipped to the window (empty for roles
+    /// without a band).
+    pub bands: Vec<BandSegment>,
+    /// The role's log-event markers inside the window, ascending by
+    /// time (each renders as one tick glyph; ticket 04).
+    pub markers: Vec<EventMarker>,
+    /// The window's dark stretches — the light timeline's `on: false`
+    /// intervals, observed or schedule-derived (empty for roles
+    /// outside the Air group; env-section ticket 05).
+    pub nights: Vec<LightInterval>,
+    /// Home Assistant's history was unavailable, so the chart is
+    /// snapshot-only (the Dead binding rule).
+    pub degraded: bool,
+    /// Whether the grow binds the sensor(s) this role needs. False is
+    /// an explicit no-sensor state, never a data error.
+    pub bound: bool,
+}
+
+/// One source role's merged windowed series plus its fetch state: the
+/// input [`reduce_response`] folds, in `RoleSpec::sources` order.
+#[derive(Debug, Clone)]
+pub struct SourceSeries {
+    /// The merged windowed series (empty when the source produced
+    /// nothing).
+    pub series: ChartSeries,
+    /// Home Assistant's history was unavailable for this source.
+    pub degraded: bool,
+    /// Whether the grow binds this source (for a log-detail source:
+    /// whether it has any point).
+    pub bound: bool,
+}
+
+/// The series half of a history response: what [`reduce_response`]
+/// folds a chart role's sources into.
+#[derive(Debug, Clone)]
+pub struct ReducedSeries {
+    /// The charted series.
+    pub series: ChartSeries,
+    /// The pair role's runoff series, when the role has one.
+    pub compare: Option<ChartSeries>,
+    /// Any source the chart reads degraded (pairs never do: their
+    /// points come from the log).
+    pub degraded: bool,
+    /// Whether every source the chart reads is bound.
+    pub bound: bool,
+}
+
+/// Folds a chart role's fetched sources into the response's series
+/// half.
+///
+/// A pair role's input side decides the no-data state and the
+/// runoff side rides along as the compare; the humidity chart's own
+/// fetch decides its state (the temperature series only feeds the
+/// band); the derived VPD and every plain role are degraded when any
+/// source degraded and bound only when all are.
+#[must_use]
+pub fn reduce_response(
+    role: Role,
+    mut sources: Vec<SourceSeries>,
+    now: &str,
+    window: ChartWindow,
+) -> ReducedSeries {
+    let empty = || empty_series(now, window);
+    if role.is_pair() {
+        let bound = sources.first().is_some_and(|source| source.bound);
+        let compare = sources.pop().map(|source| source.series);
+        let series = sources.pop().map_or_else(empty, |source| source.series);
+        return ReducedSeries {
+            series,
+            compare,
+            degraded: false,
+            bound,
+        };
+    }
+    if role == Role::Humidity {
+        let humidity = sources.into_iter().next();
+        return ReducedSeries {
+            series: humidity
+                .as_ref()
+                .map_or_else(empty, |source| source.series.clone()),
+            compare: None,
+            degraded: humidity.as_ref().is_some_and(|source| source.degraded),
+            bound: humidity.as_ref().is_some_and(|source| source.bound),
+        };
+    }
+    let mut degraded = false;
+    let mut bound = true;
+    for source in &sources {
+        degraded |= source.degraded;
+        bound &= source.bound;
+    }
+    let series = if role == Role::Vpd {
+        let mut sources = sources.into_iter();
+        let temperature = sources.next().map_or_else(empty, |source| source.series);
+        let humidity = sources.next().map_or_else(empty, |source| source.series);
+        chart::derive_vpd_series(&temperature, &humidity, env::DEFAULT_LEAF_OFFSET_C)
+    } else {
+        sources
+            .into_iter()
+            .last()
+            .map_or_else(empty, |source| source.series)
+    };
+    ReducedSeries {
+        series,
+        compare: None,
+        degraded,
+        bound,
+    }
+}
+
+/// Resolves the window's light-state timeline; `None` when neither
+/// source yields one.
+///
+/// The bound light entity's real staircase wins wherever it has
+/// readings; the Light Cycle schedule fills the gaps (and the whole
+/// window when unbound).
+#[must_use]
+pub fn resolve_light_timeline(
+    staircase: &[(i64, f64)],
+    grow: &Grow,
+    tz: &str,
+    spans: &[PhaseSpan],
+    from: &str,
+    to: &str,
+) -> Option<Vec<LightInterval>> {
+    let schedule = chart::schedule_light_periods(
+        from,
+        to,
+        tz,
+        spans,
+        &grow.light_cycle.unwrap_or_default(),
+        grow.photoperiod,
+    );
+    let sensor = chart::sensor_light_periods(from, to, staircase);
+    chart::resolve_light_periods(from, &schedule, &sensor)
+}
+
+/// Builds the history response's Target Band segments for one role,
+/// per its [`BandStrategy`]: the band input anchors the segments and
+/// the light-stepped strategies solve at each piece's mean.
+#[must_use]
+pub fn build_role_bands(
+    role: Role,
+    series: &ChartSeries,
+    band_points: &[(i64, f64)],
+    spans: &[PhaseSpan],
+    light_periods: Option<&[LightInterval]>,
+    grow: &Grow,
+    soil_band: Option<(f64, f64)>,
+) -> Vec<BandSegment> {
+    match role.spec().band {
+        BandStrategy::Bare => Vec::new(),
+        BandStrategy::TemperatureTolerance => {
+            // The same thresholds the env snapshot's temp_ok checks;
+            // one segment per phase span, no light state.
+            let band = env::temperature_target_band(grow.heat_tolerance, grow.cold_tolerance);
+            chart::build_bands(&series.from, &series.to, band_points, spans, |_, _| {
+                Some(band)
+            })
+        }
+        BandStrategy::SoilCorridor => {
+            let default = env::SOIL_MOISTURE_BAND;
+            let band = soil_band.unwrap_or((default.min, default.max));
+            chart::build_bands(&series.from, &series.to, band_points, spans, |_, _| {
+                Some(band)
+            })
+        }
+        BandStrategy::HumidityWindow => chart::build_light_bands(
+            &series.from,
+            &series.to,
+            band_points,
+            spans,
+            light_periods,
+            humidity_corridor,
+        ),
+        BandStrategy::VpdCorridor => chart::build_light_bands(
+            &series.from,
+            &series.to,
+            band_points,
+            spans,
+            light_periods,
+            |phase, light_on, mean| Some(vpd_corridor(phase, light_on, mean)),
+        ),
+    }
+}
+
+/// The RH window holding the phase's VPD band, solved at the piece's
+/// mean temperature with the matching leaf offset (the sourced night
+/// band in the dark); no points, no honest window.
+fn humidity_corridor(
+    phase: Phase,
+    light_on: Option<bool>,
+    mean: Option<f64>,
+) -> Option<(f64, f64)> {
+    let dark = light_on == Some(false);
+    let band = if dark {
+        env::night_vpd_band(phase).map_or_else(
+            || env::vpd_band(phase),
+            |night| (night.min_kpa, night.max_kpa),
+        )
+    } else {
+        env::vpd_band(phase)
+    };
+    let offset = if dark {
+        env::NIGHT_LEAF_OFFSET_C
+    } else {
+        env::DEFAULT_LEAF_OFFSET_C
+    };
+    mean.map(|mean| env::rh_window(mean, offset, band))
+}
+
+/// The phase's VPD corridor: the day presets while lit (and when the
+/// light state is unknown — today's behaviour), the sourced night
+/// presets in the dark.
+fn vpd_corridor(phase: Phase, light_on: Option<bool>, _mean: Option<f64>) -> (f64, f64) {
+    let day = env::vpd_band(phase);
+    let night = (light_on == Some(false))
+        .then(|| env::night_vpd_band(phase))
+        .flatten();
+    night.map_or(day, |band| (band.min_kpa, band.max_kpa))
+}
+
+/// An empty series covering the requested window (a source whose
+/// storage or fetch produced nothing).
+fn empty_series(now: &str, window: ChartWindow) -> ChartSeries {
+    chart::merge_series(now, window, &[], &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SourceSeries, build_role_bands, reduce_response, resolve_light_timeline};
+    use crate::Phase;
+    use crate::chart::{self, ChartWindow, LightInterval, PhaseSpan, RawPoint};
+    use crate::env;
+    use crate::grows::Grow;
+    use crate::role::{BandStrategy, Role};
+
+    const NOW: &str = "2026-11-16T12:00:00Z";
+    const DAY: ChartWindow = ChartWindow::Day;
+    const FROM: &str = "2026-11-15T12:00:00Z";
+
+    fn source(value: Option<f64>, degraded: bool, bound: bool) -> SourceSeries {
+        let points = value
+            .map(|value| RawPoint {
+                at: "2026-11-16T08:00:00Z".to_owned(),
+                value,
+            })
+            .into_iter()
+            .collect::<Vec<_>>();
+        SourceSeries {
+            series: chart::merge_series(NOW, DAY, &points, &[]),
+            degraded,
+            bound,
+        }
+    }
+
+    fn only_value(series: &chart::ChartSeries) -> Option<f64> {
+        series.points.first().map(|point| point.value)
+    }
+
+    #[test]
+    fn pairs_chart_the_input_and_ride_the_runoff_as_compare() {
+        let reduced = reduce_response(
+            Role::Ph,
+            vec![
+                source(Some(6.2), true, true),
+                source(Some(5.8), false, false),
+            ],
+            NOW,
+            DAY,
+        );
+        assert_eq!(only_value(&reduced.series), Some(6.2));
+        assert_eq!(reduced.compare.as_ref().and_then(only_value), Some(5.8));
+        assert!(!reduced.degraded);
+        assert!(reduced.bound);
+        // No sources: an empty windowed series, never degraded, unbound.
+        let reduced = reduce_response(Role::Ph, vec![], NOW, DAY);
+        assert_eq!(
+            (reduced.series.from.as_str(), reduced.series.to.as_str()),
+            (FROM, NOW)
+        );
+        assert!(!reduced.bound);
+    }
+
+    #[test]
+    fn humidity_rides_its_own_fetch_not_its_band_input() {
+        let reduced = reduce_response(
+            Role::Humidity,
+            vec![
+                source(Some(50.0), true, true),
+                source(Some(25.0), false, false),
+            ],
+            NOW,
+            DAY,
+        );
+        assert_eq!(only_value(&reduced.series), Some(50.0));
+        assert!(reduced.degraded);
+        assert!(reduced.bound);
+        let reduced = reduce_response(
+            Role::Humidity,
+            vec![source(None, false, false), source(Some(25.0), true, true)],
+            NOW,
+            DAY,
+        );
+        assert!(!reduced.degraded);
+        assert!(!reduced.bound);
+    }
+
+    #[test]
+    fn plain_roles_fold_their_sources_and_vpd_derives_from_both() {
+        let reduced = reduce_response(Role::Light, vec![source(Some(1.0), true, false)], NOW, DAY);
+        assert_eq!(only_value(&reduced.series), Some(1.0));
+        assert!(reduced.degraded);
+        assert!(!reduced.bound);
+        let reduced = reduce_response(Role::Temperature, vec![source(None, false, true)], NOW, DAY);
+        assert!(!reduced.degraded);
+        assert!(reduced.bound);
+
+        let temperature = source(Some(25.0), false, true);
+        let humidity = source(Some(50.0), true, true);
+        let derived = chart::derive_vpd_series(
+            &temperature.series,
+            &humidity.series,
+            env::DEFAULT_LEAF_OFFSET_C,
+        );
+        let reduced = reduce_response(Role::Vpd, vec![temperature, humidity], NOW, DAY);
+        assert_eq!(only_value(&reduced.series), only_value(&derived));
+        assert!(reduced.degraded);
+        assert!(reduced.bound);
+        let reduced = reduce_response(Role::Vpd, vec![], NOW, DAY);
+        assert_eq!(reduced.series.points, []);
+        assert!(!reduced.degraded);
+        assert!(reduced.bound);
+    }
+
+    fn sample_grow(tolerances: &str) -> Grow {
+        let heat = if tolerances == "heat" {
+            "sensitive"
+        } else {
+            "average"
+        };
+        let cold = if tolerances == "cold" {
+            "sensitive"
+        } else {
+            "average"
+        };
+        serde_json::from_value(serde_json::json!({
+            "id": "g1", "name": "Grow", "substrate": "coco", "started_on": "2026-11-01",
+            "status": "active", "created_at": "2026-11-01T00:00:00Z",
+            "updated_at": "2026-11-01T00:00:00Z",
+            "heat_tolerance": heat, "cold_tolerance": cold
+        }))
+        .unwrap()
+    }
+
+    fn spans(phase: Phase) -> Vec<PhaseSpan> {
+        vec![PhaseSpan {
+            start: "2026-11-01T00:00:00Z".to_owned(),
+            phase,
+        }]
+    }
+
+    fn band_edges(bands: &[chart::BandSegment]) -> Vec<(f64, f64, Option<bool>)> {
+        bands
+            .iter()
+            .map(|band| (band.min, band.max, band.light_on))
+            .collect()
+    }
+
+    #[test]
+    fn bare_roles_shade_nothing_and_temperature_shades_its_tolerance_band() {
+        let series = source(Some(24.0), false, true).series;
+        let points = [(chart::parse_epoch("2026-11-16T08:00:00Z").unwrap(), 24.0)];
+        let grow = sample_grow("average");
+        for role in [
+            Role::Co2,
+            Role::Ph,
+            Role::Ec,
+            Role::Light,
+            Role::ReservoirPh,
+        ] {
+            assert_eq!(role.spec().band, BandStrategy::Bare);
+            assert!(
+                build_role_bands(
+                    role,
+                    &series,
+                    &points,
+                    &spans(Phase::Flower),
+                    None,
+                    &grow,
+                    None
+                )
+                .is_empty(),
+                "{}",
+                role.label()
+            );
+        }
+        let bands = build_role_bands(
+            Role::Temperature,
+            &series,
+            &points,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        let expected = env::temperature_target_band(
+            crate::grows::Tolerance::Average,
+            crate::grows::Tolerance::Average,
+        );
+        assert_eq!(band_edges(&bands), vec![(expected.0, expected.1, None)]);
+        let shifted = build_role_bands(
+            Role::Temperature,
+            &series,
+            &points,
+            &spans(Phase::Flower),
+            None,
+            &sample_grow("cold"),
+            None,
+        );
+        assert_ne!(band_edges(&shifted), band_edges(&bands));
+    }
+
+    #[test]
+    fn soil_shades_the_override_or_the_sourced_default() {
+        let series = source(Some(50.0), false, true).series;
+        let points = [(chart::parse_epoch("2026-11-16T08:00:00Z").unwrap(), 50.0)];
+        let grow = sample_grow("average");
+        let default = build_role_bands(
+            Role::SoilMoisture,
+            &series,
+            &points,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        assert_eq!(
+            band_edges(&default),
+            vec![(
+                env::SOIL_MOISTURE_BAND.min,
+                env::SOIL_MOISTURE_BAND.max,
+                None
+            )]
+        );
+        let overridden = build_role_bands(
+            Role::SoilMoisture,
+            &series,
+            &points,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            Some((25.0, 45.0)),
+        );
+        assert_eq!(band_edges(&overridden), vec![(25.0, 45.0, None)]);
+    }
+
+    #[test]
+    fn light_stepped_corridors_solve_at_the_mean_and_step_in_the_dark() {
+        let grow = sample_grow("average");
+        let at = chart::parse_epoch("2026-11-16T08:00:00Z").unwrap();
+        let vpd_series = source(Some(1.2), false, true).series;
+        let day = env::vpd_band(Phase::Flower);
+        let lit = [(at, 1.2)];
+        let bands = build_role_bands(
+            Role::Vpd,
+            &vpd_series,
+            &lit,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        assert_eq!(band_edges(&bands), vec![(day.0, day.1, None)]);
+        let dark = [LightInterval {
+            start: FROM.to_owned(),
+            end: NOW.to_owned(),
+            on: false,
+        }];
+        let bands = build_role_bands(
+            Role::Vpd,
+            &vpd_series,
+            &lit,
+            &spans(Phase::Flower),
+            Some(&dark),
+            &grow,
+            None,
+        );
+        let night = env::night_vpd_band(Phase::Flower).expect("flower has a night band");
+        assert_eq!(
+            band_edges(&bands),
+            vec![(night.min_kpa, night.max_kpa, Some(false))]
+        );
+
+        let humidity_series = source(Some(60.0), false, true).series;
+        let warm = [(at, 24.0)];
+        let bands = build_role_bands(
+            Role::Humidity,
+            &humidity_series,
+            &warm,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        let window = env::rh_window(24.0, env::DEFAULT_LEAF_OFFSET_C, day);
+        assert_eq!(band_edges(&bands), vec![(window.0, window.1, None)]);
+        let cold = [(at, 10.0)];
+        let bands = build_role_bands(
+            Role::Humidity,
+            &humidity_series,
+            &cold,
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        let cold_window = env::rh_window(10.0, env::DEFAULT_LEAF_OFFSET_C, day);
+        assert_eq!(
+            band_edges(&bands),
+            vec![(cold_window.0, cold_window.1, None)]
+        );
+        let bands = build_role_bands(
+            Role::Humidity,
+            &humidity_series,
+            &[],
+            &spans(Phase::Flower),
+            None,
+            &grow,
+            None,
+        );
+        assert!(bands.is_empty(), "no points, no honest window");
+    }
+
+    #[test]
+    fn the_light_timeline_fills_from_the_schedule_where_the_sensor_is_silent() {
+        let grow = sample_grow("average");
+        let spans = spans(Phase::Flower);
+        let at = chart::parse_epoch("2026-11-16T08:00:00Z").unwrap();
+        let timeline = resolve_light_timeline(&[(at, 1.0)], &grow, "UTC", &spans, FROM, NOW)
+            .expect("schedule");
+        assert!(timeline.iter().any(|interval| interval.on));
+        assert!(
+            timeline
+                .iter()
+                .all(|interval| interval.start.as_str() >= FROM && interval.end.as_str() <= NOW)
+        );
+        let sensor_first = timeline.first().expect("non-empty");
+        assert!(
+            chart::parse_epoch(&sensor_first.start).unwrap() <= at && sensor_first.on,
+            "the lit reading wins where it has data"
+        );
+        assert!(resolve_light_timeline(&[], &grow, "UTC", &spans, "not-a-time", NOW).is_none());
+    }
+}

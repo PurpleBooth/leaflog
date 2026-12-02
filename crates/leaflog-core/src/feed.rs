@@ -191,8 +191,9 @@ pub struct ProductDoses {
     /// The VEG column dose (repeated across the whole veg segment).
     #[serde(default)]
     pub veg: Option<Dose>,
-    /// One dose per flowering week, 0-based (index 0 = WK 1). Missing
-    /// weeks read as "no dose"; the editor pads to the week count.
+    /// One dose per flowering week, 0-based (index 0 = WK 1). A stored
+    /// schedule carries exactly `flower_weeks` cells (D173); a shorter
+    /// vector reads as "no dose" for the missing weeks.
     #[serde(default)]
     pub flower: Vec<Option<Dose>>,
     /// The WATER tail dose (usually none: the tail is plain water).
@@ -295,9 +296,11 @@ impl FeedSchedule {
         Ok(())
     }
 
-    /// Returns an edit-ready copy: trimmed texts, blank-name products
-    /// dropped, the flower cells padded/truncated to the week count.
-    /// Call after [`Self::validate`] on the write path.
+    /// The first step of every write path (D173): trimmed texts, the
+    /// week count clamped to its valid range, blank-name products
+    /// dropped, and every product's flower cells padded with blank
+    /// doses or truncated to the week count. No dose value changes;
+    /// what this returns is what gets validated, fitted and stored.
     #[must_use]
     pub fn normalized(&self) -> Self {
         let flower_weeks = self.flower_weeks.clamp(1, Self::MAX_FLOWER_WEEKS);
@@ -1167,6 +1170,33 @@ mod tests {
             normalized.units(),
             vec![DoseUnit::Milliliters, DoseUnit::Grams]
         );
+    }
+
+    #[test]
+    fn normalized_fits_flower_cells_to_the_week_count_both_ways() {
+        let mut schedule = two_product_schedule(8);
+        schedule.products[0].doses.flower.truncate(3);
+        schedule.products[1].doses.flower = (0..11)
+            .map(|week| Some(Dose::symmetric(u32::try_from(week).expect("small"))))
+            .collect();
+        let expected: Vec<_> = schedule.products[1].doses.flower[..8].to_vec();
+
+        let normalized = schedule.normalized();
+
+        let short = &normalized.products[0].doses.flower;
+        assert_eq!(short.len(), 8);
+        assert_eq!(
+            short[..3],
+            [
+                Some(Dose::symmetric(2)),
+                Some(Dose::symmetric(2)),
+                Some(Dose::symmetric(3))
+            ]
+        );
+        assert!(short[3..].iter().all(Option::is_none));
+        let long = &normalized.products[1].doses.flower;
+        assert_eq!(long.len(), 8);
+        assert_eq!(long.as_slice(), expected.as_slice());
     }
 
     /// Compile-time check that plans round-trip through the JSON form
