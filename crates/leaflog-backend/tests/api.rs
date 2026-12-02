@@ -390,35 +390,57 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
                     ]),
                     light_unavailable_as_off: None,
                 };
-                replace(conn, &grow.id, &input)?;
                 Ok((grow.id, input.bindings))
             },
         )
         .await
         .unwrap();
+    let bindings = seeded.clone();
+    let seeded_grow_id = grow_id.clone();
+    db.with_tx(move |tx| {
+        replace(
+            tx,
+            &seeded_grow_id,
+            &BindingsInput {
+                bindings,
+                light_unavailable_as_off: None,
+            },
+        )
+    })
+    .await
+    .unwrap();
 
     // Make every INSERT into sensor_binding abort mid-replacement, then
     // remove the trigger again so later reads are unaffected.
     let trigger_grow_id = grow_id.clone();
+    db.with(move |conn| -> Result<(), StoreError> {
+        conn.execute_batch(
+            "CREATE TRIGGER abort_binding BEFORE INSERT ON sensor_binding
+             BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
     let replace_failed = db
-        .with(move |conn| -> Result<bool, StoreError> {
-            conn.execute_batch(
-                "CREATE TRIGGER abort_binding BEFORE INSERT ON sensor_binding
-                 BEGIN SELECT RAISE(ABORT, 'boom'); END",
-            )?;
-            let result = replace(
-                conn,
+        .with_tx(move |tx| {
+            replace(
+                tx,
                 &trigger_grow_id,
                 &BindingsInput {
                     bindings: BTreeMap::from([("co2".to_owned(), "sensor.grow_co2".to_owned())]),
                     light_unavailable_as_off: None,
                 },
-            );
-            conn.execute_batch("DROP TRIGGER abort_binding")?;
-            Ok(result.is_err())
+            )
         })
         .await
-        .unwrap();
+        .is_err();
+    db.with(move |conn| -> Result<(), StoreError> {
+        conn.execute_batch("DROP TRIGGER abort_binding")?;
+        Ok(())
+    })
+    .await
+    .unwrap();
     assert!(replace_failed, "replace must fail while INSERTs abort");
 
     // The failed replacement must not have destroyed the previous
@@ -773,6 +795,91 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
         .unwrap()
         .status();
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
+}
+
+/// Every schedule crossing the API is stored at full width: a short
+/// flower array is padded with blank weeks and a long one trimmed, on
+/// create and on update alike, and every read returns that stored
+/// form (D173).
+#[tokio::test]
+async fn schedules_round_trip_at_the_flower_week_count() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let url = format!("{base}/api/schedules");
+    let flower = |schedule: &Value| -> Vec<Value> {
+        schedule["products"][0]["doses"]["flower"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+
+    let mut payload = json!({
+        "name": "Full width",
+        "source": null,
+        "flower_weeks": 6,
+        "products": [{
+            "id": "",
+            "name": "Bloom",
+            "unit": "ml_per_l",
+            "group": "Feeds",
+            "note": null,
+            "doses": {
+                "propagation": null,
+                "veg": null,
+                "flower": [{ "min": 2000, "max": 4000 }, null],
+                "water": null
+            }
+        }],
+        "created_at": "",
+        "updated_at": ""
+    });
+    let created: Value = client
+        .post(&url)
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        flower(&created),
+        vec![
+            json!({ "min": 2000, "max": 4000 }),
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ]
+    );
+    let id = created["id"].as_str().unwrap().to_owned();
+
+    let steps = |range: std::ops::RangeInclusive<u32>| -> Vec<Value> {
+        range
+            .map(|step| json!({ "min": step, "max": step }))
+            .collect()
+    };
+    payload["products"][0]["doses"]["flower"] = json!(steps(1..=10));
+    let response = client
+        .put(format!("{url}/{id}"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let updated: Value = response.json().await.unwrap();
+    assert_eq!(flower(&updated), steps(1..=6));
+
+    let fetched: Value = client
+        .get(format!("{url}/{id}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(flower(&fetched), steps(1..=6));
 }
 
 #[tokio::test]
@@ -1640,4 +1747,211 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
         .await
         .unwrap();
     assert_eq!(fourth["light_unavailable_as_off"], json!(false));
+}
+
+/// A photoperiod or autoflower grow started 2026-10-01, for the
+/// cached-phase tests (D171).
+async fn timeline_grow(base: &str, client: &reqwest::Client, photoperiod: &str) -> String {
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&json!({
+            "name": "Phase cache run",
+            "photoperiod": photoperiod,
+            "substrate": "soil",
+            "started_on": "2026-10-01",
+            "status": "active",
+            "notes": null,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    grow["id"].as_str().unwrap().to_owned()
+}
+
+/// The stored `phase` of the grow's entry at `occurred_at`, read back
+/// through the list so the test sees the cache, not the write's
+/// response.
+async fn stored_phase(base: &str, client: &reqwest::Client, id: &str, occurred_at: &str) -> Value {
+    let entries: Vec<Value> = client
+        .get(format!("{base}/api/grows/{id}/actions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    entries
+        .iter()
+        .find(|entry| entry["occurred_at"] == occurred_at)
+        .unwrap_or_else(|| panic!("no entry at {occurred_at}"))["phase"]
+        .clone()
+}
+
+/// Logs one entry of `kind` at `occurred_at` and returns its id.
+async fn log_entry(
+    base: &str,
+    client: &reqwest::Client,
+    id: &str,
+    kind: &str,
+    occurred_at: &str,
+    details: Value,
+) -> String {
+    let entry: Value = client
+        .post(format!("{base}/api/grows/{id}/actions"))
+        .json(&json!({
+            "plant_ids": [],
+            "occurred_at": occurred_at,
+            "action_type": kind,
+            "details": details,
+            "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    entry["id"].as_str().unwrap().to_owned()
+}
+
+/// D171: the stored phase is a cache of the timeline's rule. A flip
+/// logged after the fact re-dates the entries around it, moving it
+/// past a watering reverts that watering, and deleting it reverts
+/// everything — none of which the write-time snapshot did.
+#[tokio::test]
+async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let id = timeline_grow(&base, &client, "photoperiod").await;
+    let watered = "2026-11-05T10:00:00Z";
+
+    // Day 35 with no flip in the log.
+    log_entry(&base, &client, &id, "water", watered, json!({})).await;
+    assert_eq!(
+        stored_phase(&base, &client, &id, watered).await,
+        "vegetative"
+    );
+
+    // The flip that happened on day 32 is logged a few days later.
+    let flip = log_entry(
+        &base,
+        &client,
+        &id,
+        "flip",
+        "2026-11-02T12:00:00Z",
+        json!({}),
+    )
+    .await;
+    assert_eq!(stored_phase(&base, &client, &id, watered).await, "flower");
+
+    // Edited onto day 40 (after the watering), the flip lets the
+    // watering fall back to vegetative.
+    let response = client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&json!({
+            "plant_ids": [],
+            "occurred_at": "2026-11-10T12:00:00Z",
+            "action_type": "flip",
+            "details": {},
+            "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        stored_phase(&base, &client, &id, watered).await,
+        "vegetative"
+    );
+
+    // Back onto day 32, then deleted: the watering follows each time.
+    client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&json!({
+            "plant_ids": [],
+            "occurred_at": "2026-11-02T12:00:00Z",
+            "action_type": "flip",
+            "details": {},
+            "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stored_phase(&base, &client, &id, watered).await, "flower");
+    let response = client
+        .delete(format!("{base}/api/actions/{flip}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+    assert_eq!(
+        stored_phase(&base, &client, &id, watered).await,
+        "vegetative"
+    );
+}
+
+/// D171: an autoflower's entries follow the forecast like the header
+/// does — Flower from the age anchor with no flip logged, and from a
+/// Flowering pin once the grower sets one.
+#[tokio::test]
+async fn autoflower_entries_follow_the_age_anchor_and_a_flowering_pin() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let id = timeline_grow(&base, &client, "auto").await;
+    let early = "2026-10-26T10:00:00Z";
+    let late = "2026-11-10T10:00:00Z";
+
+    // Days 25 and 30: before the age anchor (day 28) vegetative, after
+    // it flower, with nothing but the photoperiod toggle logged.
+    log_entry(&base, &client, &id, "water", early, json!({})).await;
+    log_entry(&base, &client, &id, "water", late, json!({})).await;
+    assert_eq!(stored_phase(&base, &client, &id, early).await, "vegetative");
+    assert_eq!(stored_phase(&base, &client, &id, late).await, "flower");
+
+    // A Phase change into Flowering on day 35 replaces the age anchor:
+    // the day-30 watering is vegetative again, later entries flower.
+    let pin = "2026-11-05T12:00:00Z";
+    log_entry(
+        &base,
+        &client,
+        &id,
+        "phase_change",
+        pin,
+        json!({ "target_phase": "flower" }),
+    )
+    .await;
+    assert_eq!(stored_phase(&base, &client, &id, pin).await, "flower");
+    assert_eq!(stored_phase(&base, &client, &id, early).await, "vegetative");
+    assert_eq!(stored_phase(&base, &client, &id, late).await, "flower");
+    let before_pin = "2026-11-04T10:00:00Z";
+    log_entry(&base, &client, &id, "water", before_pin, json!({})).await;
+    assert_eq!(
+        stored_phase(&base, &client, &id, before_pin).await,
+        "vegetative"
+    );
+
+    // The forecast reads the same pin from the row's details, so it
+    // survives the cache rewrite.
+    let forecast: Value = client
+        .get(format!("{base}/api/grows/{id}/forecast"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let flower = forecast["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|window| window["phase"] == "flower")
+        .unwrap();
+    assert_eq!(flower["likely_start"], 35);
+    assert_eq!(flower["actual_start"], true);
 }

@@ -4,7 +4,7 @@ use leaflog_core::feed::{
     ActualTimeline, DoseUnit, EcBands, FeedPlan, FeedPlanDay, FeedSchedule, FittedPhase,
     ProductDoses, ScheduleProduct, SubstrateProfile,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::StoreOrNotFound;
 use crate::db::{StoreError, new_id, now_rfc3339};
@@ -196,14 +196,14 @@ pub fn try_get_schedule(conn: &Connection, id: &str) -> Result<Option<FeedSchedu
     }
 }
 
-/// Inserts or updates a schedule (products replaced wholesale).
+/// Inserts or updates a schedule (products replaced wholesale) in
+/// the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 #[allow(clippy::missing_panics_doc)] // JSON of plain values cannot fail
-pub fn put_schedule(conn: &Connection, schedule: &FeedSchedule) -> Result<(), StoreError> {
-    let tx = conn.unchecked_transaction()?;
+pub fn put_schedule(tx: &Transaction<'_>, schedule: &FeedSchedule) -> Result<(), StoreError> {
     tx.execute(
         "INSERT INTO feed_schedule (id, name, source, flower_weeks, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -243,17 +243,16 @@ pub fn put_schedule(conn: &Connection, schedule: &FeedSchedule) -> Result<(), St
             ],
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 
-/// Deletes a schedule, nulling the grow references first.
+/// Deletes a schedule, nulling the grow references first, in the
+/// caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns [`super::NotFound`] when the id does not exist.
-pub fn delete_schedule(conn: &Connection, id: &str) -> Result<(), StoreOrNotFound> {
-    let tx = conn.unchecked_transaction()?;
+pub fn delete_schedule(tx: &Transaction<'_>, id: &str) -> Result<(), StoreOrNotFound> {
     tx.execute(
         "UPDATE grow SET feed_schedule_id = NULL WHERE feed_schedule_id = ?1",
         params![id],
@@ -263,20 +262,20 @@ pub fn delete_schedule(conn: &Connection, id: &str) -> Result<(), StoreOrNotFoun
         params![id],
     )?;
     let affected = tx.execute("DELETE FROM feed_schedule WHERE id = ?1", params![id])?;
-    tx.commit()?;
     if affected == 0 {
         return Err(super::StoreOrNotFound::NotFound(super::NotFound));
     }
     Ok(())
 }
 
-/// Duplicates a schedule under a fresh id with ` (copy)` appended.
+/// Duplicates a schedule under a fresh id with ` (copy)` appended, in
+/// the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns [`super::NotFound`] when the id does not exist.
-pub fn duplicate_schedule(conn: &Connection, id: &str) -> Result<FeedSchedule, StoreOrNotFound> {
-    let mut schedule = get_schedule(conn, id)?;
+pub fn duplicate_schedule(tx: &Transaction<'_>, id: &str) -> Result<FeedSchedule, StoreOrNotFound> {
+    let mut schedule = get_schedule(tx, id)?;
     schedule.id = new_id();
     schedule.name = format!("{} (copy)", schedule.name);
     schedule.created_at = now_rfc3339();
@@ -284,7 +283,7 @@ pub fn duplicate_schedule(conn: &Connection, id: &str) -> Result<FeedSchedule, S
     for product in &mut schedule.products {
         product.id = new_id();
     }
-    put_schedule(conn, &schedule)?;
+    put_schedule(tx, &schedule)?;
     Ok(schedule)
 }
 
@@ -302,14 +301,14 @@ pub fn schedule_grow_ids(conn: &Connection, schedule_id: &str) -> Result<Vec<Str
 }
 
 /// Fits a schedule onto a grow's actual timeline and stores the frozen
-/// plan. Returns the stored plan.
+/// plan in the caller's transaction. Returns the stored plan.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreOrNotFound`] on SQLite failures.
 #[allow(clippy::missing_panics_doc)] // JSON of plain values cannot fail
 pub fn fit_and_store(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     grow_id: &str,
     schedule: &FeedSchedule,
     actual: ActualTimeline,
@@ -324,10 +323,8 @@ pub fn fit_and_store(
         days: result.days,
     };
 
-    // One transaction: a failed INSERT must roll back the DELETE so the
-    // grow keeps its previously stored plan (D012 single-connection
-    // design, hence `unchecked_transaction` on the shared `&Connection`).
-    let tx = conn.unchecked_transaction()?;
+    // A failed INSERT must take the DELETE down with it, so the grow
+    // keeps its previously stored plan (D172).
     tx.execute(
         "DELETE FROM feed_plan_day WHERE grow_id = ?1",
         params![grow_id],
@@ -360,28 +357,51 @@ pub fn fit_and_store(
             plan.fitted_at,
         ],
     )?;
-    tx.commit()?;
     Ok(plan)
+}
+
+/// The one re-fit pipeline behind every plan write (D173).
+///
+/// The grow's assigned schedule fitted onto its forecast and stored;
+/// the stored plan cleared instead when the forecast is open-ended. A
+/// grow without a schedule keeps whatever plan it has. `Ok(None)` when
+/// nothing was fitted. Runs in the caller's transaction.
+///
+/// # Errors
+///
+/// Returns a [`StoreOrNotFound`] on SQLite failures.
+pub fn fit_or_clear(
+    tx: &Transaction<'_>,
+    grow_id: &str,
+) -> Result<Option<FeedPlan>, StoreOrNotFound> {
+    let grow = super::grows::get(tx, grow_id)?;
+    let Some(schedule_id) = grow.feed_schedule_id.as_deref() else {
+        return Ok(None);
+    };
+    let Some(actual) = actual_from_forecast(&crate::timeline::windows(tx, &grow)?) else {
+        clear_plan(tx, grow_id)?;
+        return Ok(None);
+    };
+    let schedule = get_schedule(tx, schedule_id)?;
+    fit_and_store(tx, grow_id, &schedule, actual).map(Some)
 }
 
 /// Drops a grow's stored plan (header + day rows).
 ///
-/// Used when the timeline moves in a way the fit can no longer
-/// represent (D145): without a flip the forecast is open-ended, so no
-/// plan exists, and a deleted flip must not leave a stale
-/// flower-shaped plan.
+/// Used by [`fit_or_clear`] when the timeline moves in a way the fit
+/// can no longer represent (D145): without a flip the forecast is
+/// open-ended, so no plan exists, and a deleted flip must not leave a
+/// stale flower-shaped plan. Runs in the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
-pub fn clear_plan(conn: &Connection, grow_id: &str) -> Result<(), StoreError> {
-    let tx = conn.unchecked_transaction()?;
+pub fn clear_plan(tx: &Transaction<'_>, grow_id: &str) -> Result<(), StoreError> {
     tx.execute("DELETE FROM feed_plan WHERE grow_id = ?1", params![grow_id])?;
     tx.execute(
         "DELETE FROM feed_plan_day WHERE grow_id = ?1",
         params![grow_id],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -436,14 +456,14 @@ pub fn plan(conn: &Connection, grow_id: &str) -> Result<Option<FeedPlan>, StoreE
     }))
 }
 
-/// Upserts a substrate profile.
+/// Upserts a substrate profile in the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 #[allow(clippy::missing_panics_doc)] // JSON of plain values cannot fail
-pub fn upsert_profile(conn: &Connection, profile: &SubstrateProfile) -> Result<(), StoreError> {
-    conn.execute(
+pub fn upsert_profile(tx: &Transaction<'_>, profile: &SubstrateProfile) -> Result<(), StoreError> {
+    tx.execute(
         "INSERT INTO substrate_profile
              (id, label, ph_min, ph_max, watering_style, flush_days_min, flush_days_max,
               runoff_check, ec_bands, source, created_at, updated_at)

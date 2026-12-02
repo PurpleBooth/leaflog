@@ -2779,3 +2779,97 @@ async fn the_dead_light_stance_drives_the_coach_dark() {
     assert_eq!(after["light_on"], false, "dead reads as off: {after}");
     drop(db);
 }
+
+/// The same stance rules the history-derived night shading: the mock's
+/// flaky plug light went `unavailable` 28 h ago and came back on 4 h
+/// ago. Without the stance that stretch is a gap holding the last lit
+/// state; with it the dead stretch is shaded dark (D159), as the
+/// coach reads it.
+#[tokio::test]
+async fn the_dead_light_stance_shades_the_history_nights_dark() {
+    let (mock_url, _mock) = spawn_mock().await;
+    let (base, _db, bridge) = spawn_api(&mock_url).await;
+    wait_connected(&bridge).await;
+    let client = reqwest::Client::new();
+    let grow_id = create_grow(&base).await;
+
+    let put = client
+        .put(format!("{base}/api/grows/{grow_id}/light-cycle"))
+        .json(&json!({
+            "hours_on": {
+                "germination": 24,
+                "seedling": 24,
+                "vegetative": 24,
+                "flower": 24
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), 200);
+
+    let bind = |stance: bool| {
+        let client = &client;
+        let base = &base;
+        let grow_id = grow_id.as_str();
+        async move {
+            let response = client
+                .put(format!("{base}/api/grows/{grow_id}/bindings"))
+                .json(&json!({
+                    "bindings": { "light": "light.flaky_led" },
+                    "light_unavailable_as_off": stance
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200, "bindings with stance {stance}");
+        }
+    };
+    let nights = |window: &'static str| {
+        let client = &client;
+        let base = &base;
+        let grow_id = grow_id.as_str();
+        async move {
+            let body: Value = client
+                .get(format!(
+                    "{base}/api/grows/{grow_id}/history?role=temperature&window={window}"
+                ))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(body["degraded"], false, "the mock Supervisor is reachable");
+            (
+                leaflog_core::chart::parse_epoch(body["series"]["to"].as_str().unwrap()).unwrap(),
+                body["nights"].as_array().expect("nights present").to_vec(),
+            )
+        }
+    };
+
+    // The mock stamps its history off its own now; two minutes of
+    // slack absorb the clock drift against the response's `to`.
+    let slack = 120;
+    let near = |bounds: (i64, i64), expected: (i64, i64)| {
+        (bounds.0 - expected.0).abs() <= slack && (bounds.1 - expected.1).abs() <= slack
+    };
+
+    bind(false).await;
+    let (to, held) = nights("week").await;
+    assert_eq!(
+        held.len(),
+        1,
+        "the dead stretch holds the last lit state: {held:?}"
+    );
+    assert!(near(night_bounds(&held[0]), (to - 2 * 3600, to)));
+
+    bind(true).await;
+    let (to, dark) = nights("week").await;
+    assert_eq!(dark.len(), 2, "the dead stretch is shaded dark: {dark:?}");
+    assert!(near(
+        night_bounds(&dark[0]),
+        (to - 28 * 3600, to - 4 * 3600)
+    ));
+    assert!(near(night_bounds(&dark[1]), (to - 2 * 3600, to)));
+}

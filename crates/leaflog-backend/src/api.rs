@@ -83,14 +83,17 @@ impl From<StoreOrNotFound> for ApiError {
     fn from(error: StoreOrNotFound) -> Self {
         match error {
             StoreOrNotFound::NotFound(_) => Self::NotFound,
-            StoreOrNotFound::Store(store_error) => Self::Internal(store_error.to_string()),
+            StoreOrNotFound::Store(store_error) => store_error.into(),
         }
     }
 }
 
 impl From<StoreError> for ApiError {
+    // The store's text names SQL and tables (D170); the browser gets a
+    // fixed phrase.
     fn from(error: StoreError) -> Self {
-        Self::Internal(error.to_string())
+        tracing::error!("store failure answered with a 500: {error}");
+        Self::Internal("storage failed".to_owned())
     }
 }
 
@@ -166,17 +169,13 @@ async fn put_settings(
             "setting {key:?} does not accept the value {value}"
         )));
     }
-    // One transaction: a write either lands whole or not at all.
     let settings = state
         .db
-        .with(move |conn| -> Result<Value, StoreError> {
-            let tx = conn.unchecked_transaction()?;
+        .with_tx(move |tx| -> Result<Value, StoreError> {
             for (key, value) in &map {
-                store::settings::put(&tx, key, value)?;
+                store::settings::put(tx, key, value)?;
             }
-            let settings = store::settings::list(&tx)?;
-            tx.commit()?;
-            Ok(settings)
+            store::settings::list(tx)
         })
         .await?;
     Ok(Json(settings))
@@ -203,4 +202,29 @@ async fn onboarding_state(State(state): State<AppState>) -> Result<Json<Value>, 
         })
         .await?;
     Ok(Json(report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ApiError, StoreOrNotFound};
+    use crate::db::StoreError;
+    use crate::store::NotFound;
+
+    #[test]
+    fn store_errors_answer_with_a_fixed_detail() {
+        let raw = || StoreError::Unparsable("2026-13-45T00:00:00Z".to_owned());
+        for error in [
+            ApiError::from(StoreOrNotFound::Store(raw())),
+            ApiError::from(raw()),
+        ] {
+            assert!(
+                matches!(&error, ApiError::Internal(detail) if detail == "storage failed"),
+                "a store error must not reach the browser, got {error:?}"
+            );
+        }
+        assert!(matches!(
+            ApiError::from(StoreOrNotFound::NotFound(NotFound)),
+            ApiError::NotFound
+        ));
+    }
 }

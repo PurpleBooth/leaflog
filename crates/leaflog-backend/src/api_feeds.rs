@@ -50,12 +50,13 @@ async fn create_schedule(
     State(state): State<AppState>,
     Json(schedule): Json<FeedSchedule>,
 ) -> Result<(StatusCode, Json<FeedSchedule>), ApiError> {
+    let schedule = schedule.normalized();
     schedule
         .validate()
         .map_err(|error| ApiError::BadRequest(validation_message(error)))?;
     let created = state
         .db
-        .with(move |conn| -> Result<FeedSchedule, crate::db::StoreError> {
+        .with_tx(move |tx| -> Result<FeedSchedule, crate::db::StoreError> {
             let mut schedule = schedule;
             schedule.id = crate::db::new_id();
             schedule.created_at = crate::db::now_rfc3339();
@@ -65,7 +66,7 @@ async fn create_schedule(
                     product.id = crate::db::new_id();
                 }
             }
-            store::feeds::put_schedule(conn, &schedule)?;
+            store::feeds::put_schedule(tx, &schedule)?;
             Ok(schedule)
         })
         .await?;
@@ -104,14 +105,15 @@ async fn update_schedule(
     Path(id): Path<String>,
     Json(schedule): Json<FeedSchedule>,
 ) -> Result<Json<FeedSchedule>, ApiError> {
+    let schedule = schedule.normalized();
     schedule
         .validate()
         .map_err(|error| ApiError::BadRequest(validation_message(error)))?;
     let updated = state
         .db
-        .with(move |conn| -> Result<FeedSchedule, crate::api::ApiError> {
+        .with_tx(move |tx| -> Result<FeedSchedule, crate::api::ApiError> {
             let mut schedule = schedule;
-            let existing = store::feeds::get_schedule(conn, &id)?;
+            let existing = store::feeds::get_schedule(tx, &id)?;
             schedule.id = id;
             schedule.created_at = existing.created_at;
             schedule.updated_at = crate::db::now_rfc3339();
@@ -120,7 +122,7 @@ async fn update_schedule(
                     product.id = crate::db::new_id();
                 }
             }
-            store::feeds::put_schedule(conn, &schedule)?;
+            store::feeds::put_schedule(tx, &schedule)?;
             Ok(schedule)
         })
         .await?;
@@ -134,7 +136,7 @@ async fn delete_schedule(
 ) -> Result<StatusCode, ApiError> {
     state
         .db
-        .with(move |conn| store::feeds::delete_schedule(conn, &id))
+        .with_tx(move |tx| store::feeds::delete_schedule(tx, &id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -146,7 +148,7 @@ async fn duplicate_schedule(
 ) -> Result<(StatusCode, Json<FeedSchedule>), ApiError> {
     let copy = state
         .db
-        .with(move |conn| store::feeds::duplicate_schedule(conn, &id))
+        .with_tx(move |tx| store::feeds::duplicate_schedule(tx, &id))
         .await?;
     Ok((StatusCode::CREATED, Json(copy)))
 }
@@ -164,41 +166,14 @@ async fn get_plan(
 }
 
 #[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
-/// Fits the grow's assigned schedule to its timeline and stores the
-/// plan. `Ok(None)` when the grow has no schedule or its forecast is
-/// incomplete (the stored plan stays untouched); `Err` on store
-/// failures. The shared engine behind the assign-time fit and the
-/// explicit refit endpoint.
-pub(crate) fn fit_grow(
-    conn: &rusqlite::Connection,
-    grow_id: &str,
-) -> Result<Option<leaflog_core::feed::FeedPlan>, crate::api::ApiError> {
-    let grow = store::grows::get(conn, grow_id)?;
-    let Some(schedule_id) = grow.feed_schedule_id.clone() else {
-        return Ok(None);
-    };
-    let actuals = crate::api_phase::forecast_actuals(conn, grow_id)?;
-    let input =
-        leaflog_core::forecast::input_for(grow.photoperiod, grow.planned_veg_weeks, actuals);
-    let windows = leaflog_core::forecast::forecast(&input);
-    let Some(actual) = store::feeds::actual_from_forecast(&windows) else {
-        return Ok(None);
-    };
-    let schedule = store::feeds::get_schedule(conn, &schedule_id)?;
-    Ok(Some(store::feeds::fit_and_store(
-        conn, grow_id, &schedule, actual,
-    )?))
-}
-
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
 async fn refit_feed(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<FeedPlan>, ApiError> {
     let plan = state
         .db
-        .with(move |conn| -> Result<FeedPlan, crate::api::ApiError> {
-            let plan = fit_grow(conn, &id)?
+        .with_tx(move |tx| -> Result<FeedPlan, crate::api::ApiError> {
+            let plan = store::feeds::fit_or_clear(tx, &id)?
                 .ok_or_else(|| ApiError::BadRequest("the grow has no schedule".to_owned()))?;
             Ok(plan)
         })

@@ -4,20 +4,21 @@ use axum::extract::{Path, Query, State};
 use axum::{Json, Router, routing::get};
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use leaflog_core::grows::{ActionEntry, Photo};
+use leaflog_core::role::Role;
 use leaflog_core::story::{Period, StoryDay, StoryPage};
 use leaflog_core::{
     actions::{ActionDetails, ActionType},
     env,
 };
 use serde::Deserialize;
-use serde_json::Value;
 
+use crate::ha::{HistoryPoint, Reading};
 use crate::{api::ApiError, app::AppState, store};
 
 const PAGE_DAYS: i64 = 7;
 // Do not carry a numeric sensor value through a long reporting gap.
 const MAX_READING_GAP: i64 = 3600;
-const ROLES: [&str; 3] = ["temperature", "humidity", "light"];
+const ROLES: [Role; 3] = [Role::Temperature, Role::Humidity, Role::Light];
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/grows/{id}/story", get(story))
@@ -51,21 +52,22 @@ async fn story(
         .db
         .with(move |conn| -> Result<_, ApiError> {
             let (from_s, to_s) = (from.to_string(), to.to_string());
+            let labels = ROLES.map(Role::label);
             let grow = store::grows::get(conn, &id)?;
-            let windows = crate::api_chart::load_windows(conn, &grow)?;
+            let windows = crate::timeline::windows(conn, &grow)?;
             let local = LocalHistory {
                 actions: store::actions::list_for_story(conn, &id, from, to)?,
                 photos: store::photos::list_in_window(conn, &id, from, to)?,
                 bindings: store::sensors::list(conn, &id)?,
                 snapshots: [
                     store::sensors::snapshots_for_role_between(
-                        conn, &id, ROLES[0], &from_s, &to_s,
+                        conn, &id, labels[0], &from_s, &to_s,
                     )?,
                     store::sensors::snapshots_for_role_between(
-                        conn, &id, ROLES[1], &from_s, &to_s,
+                        conn, &id, labels[1], &from_s, &to_s,
                     )?,
                     store::sensors::snapshots_for_role_between(
-                        conn, &id, ROLES[2], &from_s, &to_s,
+                        conn, &id, labels[2], &from_s, &to_s,
                     )?,
                 ],
             };
@@ -128,7 +130,7 @@ async fn story(
         days.push(StoryDay {
             date: date.to_string(),
             grow_day: u16::try_from(day_number).unwrap_or(u16::MAX),
-            phase: crate::api_phase::phase_at(&windows, i64::from(day_number)),
+            phase: crate::timeline::phase_at(&windows, i64::from(day_number)),
             actions,
             photos,
             automatic,
@@ -260,12 +262,14 @@ fn day_actions(entries: &[ActionEntry], lo: Timestamp, hi: Timestamp) -> (Vec<Ac
 
 #[derive(Debug, Default)]
 struct History {
-    recorded: [Vec<Reading>; 3],
-    snapshots: [Vec<Reading>; 3],
+    recorded: [Vec<Sample>; 3],
+    snapshots: [Vec<Sample>; 3],
 }
 
+/// One recorded or captured value of a role at a second: `None` when
+/// the entity was dead or the role could not read its state.
 #[derive(Debug, Clone, Copy)]
-struct Reading {
+struct Sample {
     at: i64,
     value: Option<f64>,
 }
@@ -277,8 +281,8 @@ async fn fetch_window(
     to: Timestamp,
     dead_light_as_off: bool,
 ) -> History {
-    let fetch = |role: &'static str| async move {
-        let Some(entity) = local.bindings.get(role).filter(|_| from < to) else {
+    let fetch = |role: Role| async move {
+        let Some(entity) = local.bindings.get(role.label()).filter(|_| from < to) else {
             return Vec::new();
         };
         let from = from.to_string();
@@ -292,7 +296,7 @@ async fn fetch_window(
             .ok()
             .and_then(Result::ok)
             .map_or_else(Vec::new, |history| {
-                history_readings(role, &history, dead_light_as_off)
+                samples(role, history, dead_light_as_off)
             })
     };
     let (temperature, humidity, light) =
@@ -307,12 +311,17 @@ async fn fetch_window(
                     .then_some(())?;
                 // A sensor's current unit may differ from its unit at capture time.
                 let unit = snap.unit.as_deref();
-                if ROLES[i] == "temperature" && unit.is_none() {
+                if ROLES[i] == Role::Temperature && unit.is_none() {
                     return None;
                 }
-                Some(Reading {
+                Some(Sample {
                     at,
-                    value: reading_value(ROLES[i], &snap.state, unit, dead_light_as_off),
+                    value: reading_value(
+                        ROLES[i],
+                        Reading::parse(&snap.state),
+                        unit,
+                        dead_light_as_off,
+                    ),
                 })
             })
             .collect()
@@ -323,67 +332,37 @@ async fn fetch_window(
     }
 }
 
-fn history_readings(role: &str, history: &Value, dead_light_as_off: bool) -> Vec<Reading> {
-    let mut readings = Vec::new();
-    for states in history
-        .as_array()
+fn samples(role: Role, history: Vec<HistoryPoint>, dead_light_as_off: bool) -> Vec<Sample> {
+    history
         .into_iter()
-        .flatten()
-        .filter_map(Value::as_array)
-    {
-        let mut unit = None;
-        for state in states {
-            unit = state
-                .pointer("/attributes/unit_of_measurement")
-                .and_then(Value::as_str)
-                .or(unit);
-            let at = ["lu", "last_changed", "last_updated"]
-                .iter()
-                .find_map(|key| {
-                    state.get(*key).and_then(|value| {
-                        value
-                            .as_str()
-                            .and_then(leaflog_core::chart::parse_epoch)
-                            .or_else(|| {
-                                value.as_f64().and_then(leaflog_core::chart::parse_ha_epoch)
-                            })
-                    })
-                });
-            if let Some(at) = at {
-                let value = state
-                    .get("state")
-                    .or_else(|| state.get("s"))
-                    .and_then(Value::as_str)
-                    .and_then(|text| reading_value(role, text, unit, dead_light_as_off));
-                readings.push(Reading { at, value });
-            }
-        }
-    }
-    readings.sort_by_key(|reading| reading.at);
-    readings
+        .filter_map(|point| {
+            let at = leaflog_core::chart::parse_epoch(&point.at)?;
+            Some(Sample {
+                at,
+                value: reading_value(
+                    role,
+                    point.reading,
+                    point.unit.as_deref(),
+                    dead_light_as_off,
+                ),
+            })
+        })
+        .collect()
 }
 
 fn reading_value(
-    role: &str,
-    text: &str,
+    role: Role,
+    reading: Reading,
     unit: Option<&str>,
     dead_light_as_off: bool,
 ) -> Option<f64> {
-    if role == "light" {
-        return match text {
-            "on" | "1" => Some(1.0),
-            "off" | "0" => Some(0.0),
-            // The states a plug-driven light shows while off; the
-            // grow's stance (D159) decides whether they are dark or
-            // unknown.
-            "unavailable" | "unknown" if dead_light_as_off => Some(0.0),
-            _ => None,
-        };
+    if role == Role::Light {
+        return reading.light_value(dead_light_as_off);
     }
-    let value = text.parse::<f64>().ok().filter(|value| value.is_finite())?;
-    match (role, unit) {
-        ("temperature", _) => leaflog_core::units::sensor_celsius(value, unit),
-        ("humidity", _) if (0.0..=100.0).contains(&value) => Some(value),
+    let value = reading.number().filter(|value| value.is_finite())?;
+    match role {
+        Role::Temperature => leaflog_core::units::sensor_celsius(value, unit),
+        Role::Humidity if (0.0..=100.0).contains(&value) => Some(value),
         _ => None,
     }
 }
@@ -403,7 +382,7 @@ struct Summary {
 /// round to zero at the one-decimal display anyway.
 const MIN_GAP_SECONDS: i64 = 180;
 
-fn current(readings: &[Reading], at: i64, max_age: i64) -> Option<f64> {
+fn current(readings: &[Sample], at: i64, max_age: i64) -> Option<f64> {
     let index = readings
         .partition_point(|reading| reading.at <= at)
         .checked_sub(1)?;
@@ -568,67 +547,76 @@ fn gap_hours(covered: [i64; 3], reported: [bool; 3], span: i64) -> [Option<f64>;
 mod tests {
     use super::*;
 
-    fn at(second: i64, value: f64) -> Reading {
-        Reading {
+    fn at(second: i64, value: f64) -> Sample {
+        Sample {
             at: second,
             value: Some(value),
         }
     }
 
-    fn light(second: i64, on: bool) -> Reading {
+    fn light(second: i64, on: bool) -> Sample {
         at(second, if on { 1.0 } else { 0.0 })
     }
 
-    #[test]
-    fn history_parses_unavailable_and_converts_fahrenheit() {
-        let readings = history_readings(
-            "temperature",
-            &serde_json::json!([[{
-                "last_updated": "1970-01-01T00:00:00+00:00", "state": "68",
-                "attributes": {"unit_of_measurement": "°F"}
-            }, {
-                "last_updated": "1970-01-01T01:00:00+00:00", "state": "unavailable"
-            }, {
-                "last_updated": "1970-01-01T02:00:00+00:00", "state": "70"
-            }]]),
-            false,
-        );
-        assert_eq!(readings[0].value, Some(20.0));
-        assert_eq!(readings[1].value, None);
-        assert!((readings[2].value.unwrap_or_default() - 21.111).abs() < 0.01);
+    fn point(at: &str, reading: Reading, unit: Option<&str>) -> HistoryPoint {
+        HistoryPoint {
+            at: at.to_owned(),
+            reading,
+            unit: unit.map(str::to_owned),
+        }
     }
 
     #[test]
-    fn history_parses_last_changed_and_light_states() {
-        let history = serde_json::json!([[{
-            "last_changed": "1970-01-01T00:00:00+00:00", "state": "on"
-        }, {
-            "last_changed": "1970-01-01T01:00:00+00:00", "state": "unknown"
-        }, {
-            "last_changed": "1970-01-01T02:00:00+00:00", "state": "unavailable"
-        }]]);
+    fn history_samples_follow_the_role_rules_and_the_stance() {
+        let temperature = vec![
+            point("1970-01-01T00:00:00Z", Reading::Number(68.0), Some("°F")),
+            point("1970-01-01T01:00:00Z", Reading::Unavailable, Some("°F")),
+            point("1970-01-01T02:00:00Z", Reading::Number(70.0), Some("°F")),
+            point("", Reading::Number(21.0), None),
+        ];
+        let celsius = samples(Role::Temperature, temperature, false);
+        assert_eq!(celsius.len(), 3);
+        assert_eq!(celsius[0].at, 0);
+        assert_eq!(celsius[0].value, Some(20.0));
+        assert_eq!(celsius[1].value, None);
+        assert!((celsius[2].value.unwrap_or_default() - 21.111).abs() < 0.01);
+
+        let history = || {
+            vec![
+                point("1970-01-01T00:00:00Z", Reading::Binary(true), None),
+                point("1970-01-01T01:00:00Z", Reading::Unknown, None),
+                point("1970-01-01T02:00:00Z", Reading::Unavailable, None),
+            ]
+        };
         // Stance off (D159's default): a dead state is unknown.
-        let readings = history_readings("light", &history, false);
-        assert_eq!(readings[0].value, Some(1.0));
-        assert_eq!(readings[1].value, None);
-        assert_eq!(readings[2].value, None);
+        let off = samples(Role::Light, history(), false);
+        assert_eq!(off[0].value, Some(1.0));
+        assert_eq!(off[1].value, None);
+        assert_eq!(off[2].value, None);
         // Stance on: dead hours read as off, like the charts do.
-        let readings = history_readings("light", &history, true);
-        assert_eq!(readings[1].value, Some(0.0));
-        assert_eq!(readings[2].value, Some(0.0));
+        let stance = samples(Role::Light, history(), true);
+        assert_eq!(stance[1].value, Some(0.0));
+        assert_eq!(stance[2].value, Some(0.0));
     }
 
     #[test]
-    fn minimal_response_numeric_timestamps_are_unix_seconds() {
-        let readings = history_readings(
-            "temperature",
-            &serde_json::json!([[{"lu": 3600, "s": "20.0",
-                "attributes": {"unit_of_measurement": "°C"}}]]),
-            false,
+    fn reading_values_keep_roles_numeric_and_in_range() {
+        let value = |role: Role, reading: Reading, unit: Option<&str>| {
+            reading_value(role, reading, unit, false)
+        };
+        assert_eq!(
+            value(Role::Temperature, Reading::parse("20.5"), None),
+            Some(20.5)
         );
-        assert_eq!(readings.len(), 1);
-        assert_eq!(readings[0].at, 3600);
-        assert_eq!(readings[0].value, Some(20.0));
+        assert_eq!(value(Role::Temperature, Reading::parse("NaN"), None), None);
+        assert_eq!(
+            value(Role::Humidity, Reading::parse("55"), Some("%")),
+            Some(55.0)
+        );
+        assert_eq!(value(Role::Humidity, Reading::parse("120"), None), None);
+        assert_eq!(value(Role::Humidity, Reading::parse("on"), None), None);
+        assert_eq!(value(Role::Light, Reading::parse("1"), None), Some(1.0));
+        assert_eq!(value(Role::Light, Reading::parse("0"), None), Some(0.0));
     }
 
     #[test]
@@ -654,7 +642,7 @@ mod tests {
             recorded: [
                 vec![
                     at(0, 20.0),
-                    Reading {
+                    Sample {
                         at: 1800,
                         value: None,
                     },
@@ -677,14 +665,14 @@ mod tests {
             recorded: [
                 vec![
                     at(0, 20.0),
-                    Reading {
+                    Sample {
                         at: 1800,
                         value: None,
                     },
                 ],
                 vec![
                     at(0, 50.0),
-                    Reading {
+                    Sample {
                         at: 1800,
                         value: None,
                     },
@@ -726,7 +714,7 @@ mod tests {
                 Vec::new(),
                 vec![
                     light(0, true),
-                    Reading {
+                    Sample {
                         at: 1800,
                         value: None,
                     },
@@ -744,9 +732,9 @@ mod tests {
     #[test]
     fn an_unavailable_sensor_does_not_count_as_an_observation() {
         let history = History {
-            recorded: [Vec::new(), Vec::new(), vec![Reading { at: 0, value: None }]],
+            recorded: [Vec::new(), Vec::new(), vec![Sample { at: 0, value: None }]],
             snapshots: [
-                vec![Reading {
+                vec![Sample {
                     at: 60,
                     value: None,
                 }],
@@ -782,7 +770,7 @@ mod tests {
                 every(0, 288, 50.0),
                 vec![
                     light(0, true),
-                    Reading {
+                    Sample {
                         at: 3600,
                         value: None,
                     },

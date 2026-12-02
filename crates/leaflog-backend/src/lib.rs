@@ -52,7 +52,6 @@ pub mod api_grows;
 pub mod api_ha;
 pub mod api_history;
 pub mod api_locale;
-pub mod api_phase;
 mod api_story;
 pub mod app;
 pub mod assets;
@@ -65,6 +64,7 @@ pub mod photos;
 pub mod seed;
 pub mod store;
 pub mod theme_harness;
+pub mod timeline;
 
 use std::path::PathBuf;
 
@@ -307,7 +307,19 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) = seed::seed_feed_presets(&db).await {
         warn!("feed/substrate seeding skipped: {error}");
     }
-    // Snapshot retention (spec §4.2): prune at startup and weekly.
+    if let Err(error) = db
+        .with_tx(|tx| -> Result<(), crate::db::StoreError> {
+            for grow in crate::store::grows::list(tx)? {
+                crate::timeline::rederive_phases(tx, &grow)?;
+            }
+            Ok(())
+        })
+        .await
+    {
+        warn!("phase cache re-derivation skipped: {error}");
+    }
+    // Snapshot retention (spec §4.2): prune and checkpoint the WAL at
+    // startup and weekly (D169).
     {
         let retention_db = db.clone();
         tokio::spawn(async move {
@@ -333,6 +345,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
                     Ok(count) => info!("Pruned {count} old sensor snapshots"),
                     Err(error) => warn!("snapshot retention skipped: {error}"),
                 }
+                retention_db.checkpoint_wal();
             }
         });
     }

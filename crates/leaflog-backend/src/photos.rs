@@ -16,10 +16,13 @@ use image::{DynamicImage, ImageEncoder as _, ImageFormat};
 const THUMBNAIL_EDGE: u32 = 512;
 
 /// The longest accepted edge on either axis of an uploaded photo
-/// (audit D145 / threat-model R1): anything larger is rejected before
-/// decoding, so a crafted file cannot make the decoder reserve
-/// hundreds of megabytes from a small download.
-const MAX_PHOTO_EDGE: u32 = 8000;
+/// (threat-model R1, D169), enforced by the decoder's limits on every
+/// decode path — upload and thumbnail regeneration alike.
+const MAX_PHOTO_EDGE: u32 = 9504;
+
+/// The decoded pixel budget in MiB (D169): a 9504x6336 8-bit RGB
+/// decode is ~181 MB; 16-bit input at that size is rejected on purpose.
+const MAX_DECODE_MIB: u64 = 256;
 
 /// JPEG re-encode quality for stripped originals.
 const ORIGINAL_QUALITY: u8 = 95;
@@ -158,6 +161,7 @@ impl PhotoStore {
         let edge = |pixels: u32| {
             u32::try_from((u64::from(pixels) * u64::from(THUMBNAIL_EDGE) + longest / 2) / longest)
                 .expect("a scaled edge is never longer than the thumbnail edge")
+                .max(1)
         };
         let thumb = image::imageops::thumbnail(image, edge(image.width()), edge(image.height()));
         let mut out = Vec::new();
@@ -213,10 +217,23 @@ impl PhotoStore {
         }
     }
 
-    /// Removes a grow's whole photo tree (grow deletion).
-    pub fn remove_grow(&self, grow_id: &str) {
-        let _ = std::fs::remove_dir_all(self.originals_dir(grow_id));
-        let _ = std::fs::remove_dir_all(self.thumbnails_dir(grow_id));
+    /// Removes a grow's whole photo tree (grow deletion). A tree that
+    /// was never created counts as removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PhotoError::Io`] when a directory exists but cannot
+    /// be removed.
+    pub fn remove_grow(&self, grow_id: &str) -> Result<(), PhotoError> {
+        remove_dir(&self.originals_dir(grow_id))?;
+        remove_dir(&self.thumbnails_dir(grow_id))
+    }
+}
+
+fn remove_dir(path: &Path) -> Result<(), PhotoError> {
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
     }
 }
 
@@ -279,19 +296,37 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage, PhotoError> {
             "unsupported format {format:?}; use JPEG, PNG or WebP"
         )));
     }
-    // Decode-bomb guard (threat-model R1): check the header-declared
-    // dimensions before the decoder allocates anything.
-    let (width, height) = image::ImageReader::with_format(Cursor::new(bytes), format)
-        .into_dimensions()
-        .map_err(|error| PhotoError::Decode(error.to_string()))?;
-    if width > MAX_PHOTO_EDGE || height > MAX_PHOTO_EDGE {
-        return Err(PhotoError::Decode(format!(
-            "image too large ({width}x{height}); the longest edge must be \
-             {MAX_PHOTO_EDGE} pixels or less"
-        )));
-    }
-    image::load_from_memory_with_format(bytes, format)
-        .map_err(|error| PhotoError::Decode(error.to_string()))
+    // (D169) The decoder enforces the limits; the header dimensions are
+    // read with an unlimited reader first so a rejection can name them.
+    let mut probe = image::ImageReader::with_format(Cursor::new(bytes), format);
+    probe.limits(image::Limits::no_limits());
+    let dimensions = probe.into_dimensions();
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(decode_limits());
+    reader.decode().map_err(|error| match dimensions {
+        Ok((width, height)) if matches!(error, image::ImageError::Limits(_)) => {
+            too_large(width, height)
+        }
+        _ => PhotoError::Decode(error.to_string()),
+    })
+}
+
+/// The decoder limits for every decode path (D169).
+fn decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_PHOTO_EDGE);
+    limits.max_image_height = Some(MAX_PHOTO_EDGE);
+    limits.max_alloc = Some(MAX_DECODE_MIB << 20);
+    limits
+}
+
+fn too_large(width: u32, height: u32) -> PhotoError {
+    let limit = if width > MAX_PHOTO_EDGE || height > MAX_PHOTO_EDGE {
+        format!("the longest edge must be {MAX_PHOTO_EDGE} pixels or less")
+    } else {
+        format!("the decoded pixels must stay under {MAX_DECODE_MIB} MiB")
+    };
+    PhotoError::Decode(format!("image too large ({width}x{height}); {limit}"))
 }
 
 /// Decodes the image, rotates it upright when the EXIF orientation tag
@@ -333,14 +368,31 @@ fn exif_timestamp(bytes: &[u8]) -> Option<String> {
     // EXIF format: "YYYY:MM:DD HH:MM:SS" (local camera time; no zone
     // in DateTimeOriginal - stored as naive UTC, documented in D018).
     let mut parts = value.split_whitespace();
-    let date = parts.next()?;
-    let time = parts.next()?;
-    let mut date = date.split(':');
-    let mut time = time.split(':');
+    let mut date = parts.next()?.split(':');
+    let mut clock = parts.next()?.split(':');
     let (year, month, day) = (date.next()?, date.next()?, date.next()?);
-    let (hour, minute, second) = (time.next()?, time.next()?, time.next()?);
-    Some(format!("{year}-{month}-{day}T{hour}:{minute}:{second}Z"))
+    let (hour, minute, second) = (clock.next()?, clock.next()?, clock.next()?);
+    // (D169): an unset camera clock writes zeros.
+    let date = time::Date::from_calendar_date(
+        year.parse().ok()?,
+        time::Month::try_from(month.parse::<u8>().ok()?).ok()?,
+        day.parse().ok()?,
+    )
+    .ok()?;
+    let clock = time::Time::from_hms(
+        hour.parse().ok()?,
+        minute.parse().ok()?,
+        second.parse().ok()?,
+    )
+    .ok()?;
+    time::PrimitiveDateTime::new(date, clock)
+        .format(EXIF_TIMESTAMP)
+        .ok()
 }
+
+/// The shape `exif_timestamp` emits: whole seconds and a literal `Z`.
+const EXIF_TIMESTAMP: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
 
 #[cfg(test)]
 mod tests {
@@ -409,6 +461,72 @@ mod tests {
             .encode(img.to_rgb8().as_raw(), 4, 4, image::ExtendedColorType::Rgb8)
             .expect("encoding cannot fail");
         assert_eq!(exif_timestamp(&plain), None);
+    }
+
+    #[test]
+    fn exif_timestamp_ignores_an_unset_clock() {
+        let unset = jpeg_with_tags(
+            8,
+            8,
+            &[exif::Field {
+                tag: exif::Tag::DateTimeOriginal,
+                ifd_num: exif::In::PRIMARY,
+                value: exif::Value::Ascii(vec![b"0000:00:00 00:00:00".to_vec()]),
+            }],
+        );
+        assert_eq!(exif_timestamp(&unset), None);
+
+        let real = jpeg_with_tags(
+            8,
+            8,
+            &[exif::Field {
+                tag: exif::Tag::DateTimeOriginal,
+                ifd_num: exif::In::PRIMARY,
+                value: exif::Value::Ascii(vec![b"2026:11:30 10:15:00".to_vec()]),
+            }],
+        );
+        assert_eq!(
+            exif_timestamp(&real).as_deref(),
+            Some("2026-11-30T10:15:00Z")
+        );
+    }
+
+    #[test]
+    fn the_decoder_rejects_an_edge_over_9504_and_accepts_9504() {
+        let dir = std::env::temp_dir().join(format!("leaflog-photos-{}", crate::db::new_id()));
+        let store = PhotoStore::new(dir.clone());
+
+        let error = store
+            .store("grow1", &solid_png(9505, 1))
+            .expect_err("an edge over the limit must not store");
+        assert_eq!(
+            error.to_string(),
+            "unsupported or corrupt image: image too large (9505x1); \
+             the longest edge must be 9504 pixels or less"
+        );
+
+        let stored = store
+            .store("grow1", &solid_png(9504, 1))
+            .expect("the limit itself is accepted");
+        assert!(stored.bytes_stored > 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A solid `width`x`height` RGB PNG; a one-pixel-tall row keeps even
+    /// a 9505-wide image at a few kilobytes.
+    fn solid_png(width: u32, height: u32) -> Vec<u8> {
+        use image::ImageEncoder as _;
+        let img = image::DynamicImage::new_rgb8(width, height);
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(
+                img.to_rgb8().as_raw(),
+                width,
+                height,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("encoding cannot fail");
+        out
     }
 
     #[test]

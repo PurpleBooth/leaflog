@@ -10,7 +10,9 @@ use leaflog_core::env::{
     CoachTip, LampAdvice, LampInput, TempThresholds, advise_lamp, advisor_watts, coach_tips,
     rh_window, vpd_band, vpd_kpa,
 };
+use leaflog_core::role::Role;
 use serde::Serialize;
+use tracing::warn;
 
 use crate::api::ApiError;
 use crate::app::AppState;
@@ -56,7 +58,7 @@ pub struct EnvSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BindingStatus {
     /// Binding role (`temperature`, `humidity`, ...).
-    pub role: String,
+    pub role: Role,
     /// The bound HA entity id.
     pub entity_id: String,
     /// Whether the entity currently reports a usable value. A dead or
@@ -66,10 +68,10 @@ pub struct BindingStatus {
     pub available: bool,
 }
 
-/// An entity counts as available when it is tracked and its state is
-/// neither HA's `unavailable` nor `unknown`.
+/// An entity counts as available when it is tracked and HA does not
+/// report it dead (`crate::ha::Reading::is_dead`).
 fn entity_available(entity: Option<&crate::ha::LiveEntity>) -> bool {
-    entity.is_some_and(|live| live.state != "unavailable" && live.state != "unknown")
+    entity.is_some_and(|live| !live.reading().is_dead())
 }
 
 #[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
@@ -98,20 +100,26 @@ pub(crate) fn snapshot(
 
     // The phase the grow is in today, from the re-anchored forecast (D073).
     let today =
-        crate::app::day_number_in(&grow.started_on, &crate::db::now_rfc3339(), tz).unwrap_or(0);
-    let phase = crate::api_phase::current_phase(conn, &grow, today)?;
+        crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), tz).unwrap_or(0);
+    let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
     // Temperature and humidity from the bound sensors, with
     // each binding's drift status beside them (spec §4.1).
     let bindings = store::sensors::list(conn, id)?;
-    let temp_entity = bindings.get("temperature");
-    let humidity_entity = bindings.get("humidity");
+    let temp_entity = bindings.get(Role::Temperature.label());
+    let humidity_entity = bindings.get(Role::Humidity.label());
     let drift = bindings
         .iter()
-        .map(|(role, entity_id)| BindingStatus {
-            role: role.clone(),
-            entity_id: entity_id.clone(),
-            available: entity_available(live.entities.get(entity_id)),
+        .filter_map(|(role, entity_id)| {
+            let parsed = Role::from_label(role);
+            if parsed.is_none() {
+                warn!("ignoring stored binding with unknown role {role}");
+            }
+            parsed.map(|role| BindingStatus {
+                role,
+                entity_id: entity_id.clone(),
+                available: entity_available(live.entities.get(entity_id)),
+            })
         })
         .collect::<Vec<_>>();
     let temperature_c = temp_entity
@@ -119,7 +127,7 @@ pub(crate) fn snapshot(
         .and_then(crate::ha::LiveEntity::temperature_c);
     let humidity_pct = humidity_entity
         .and_then(|e| live.entities.get(e))
-        .and_then(|e| e.state.parse::<f64>().ok());
+        .and_then(|e| e.reading().number());
 
     // VPD (needs both temp and RH).
     let vpd = match (temperature_c, humidity_pct) {
@@ -168,14 +176,14 @@ async fn grow_lamp(
             let grow = store::grows::get(conn, &id)?;
 
             // Phase from the re-anchored forecast (D073).
-            let today = crate::app::day_number_in(&grow.started_on, &crate::db::now_rfc3339(), &tz)
+            let today = crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), &tz)
                 .unwrap_or(0);
-            let phase = crate::api_phase::current_phase(conn, &grow, today)?;
+            let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
             // Canopy temp from the bound temperature sensor.
             let bindings = store::sensors::list(conn, &id)?;
             let canopy_temp = bindings
-                .get("temperature")
+                .get(Role::Temperature.label())
                 .and_then(|e| live.entities.get(e))
                 .and_then(crate::ha::LiveEntity::temperature_c);
 
@@ -205,7 +213,7 @@ async fn grow_lamp(
             // brightness; unknown (no binding, or the light reports
             // no brightness) means full.
             let dim_pct = bindings
-                .get("light")
+                .get(Role::Light.label())
                 .and_then(|e| live.entities.get(e))
                 .and_then(crate::ha::LiveEntity::brightness_pct)
                 .unwrap_or(100);
@@ -247,16 +255,9 @@ pub struct CoachResponse {
 /// (`unavailable`/`unknown`) under the grow's dead-light stance,
 /// which reads as dark (D159).
 fn light_state_is_on(state: &str, dead_light_as_off: bool) -> Option<bool> {
-    match state.trim().to_ascii_lowercase().as_str() {
-        "on" => Some(true),
-        "off" => Some(false),
-        "unavailable" | "unknown" if dead_light_as_off => Some(false),
-        _ => state
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .map(leaflog_core::chart::light_value_is_on),
-    }
+    crate::ha::Reading::parse(state)
+        .light_value(dead_light_as_off)
+        .map(leaflog_core::chart::light_value_is_on)
 }
 
 /// Resolves the coach's light state at call time (spec §4.9, D096):
@@ -287,20 +288,21 @@ fn resolve_coach_light_on(
 ) -> Result<bool, ApiError> {
     let stance = grow.light_unavailable_as_off;
     let bindings = store::sensors::list(conn, &grow.id)?;
-    if let Some(entity_id) = bindings.get("light") {
+    if let Some(entity_id) = bindings.get(Role::Light.label()) {
         let live = ha.live_now();
         if let Some(entity) = live.entities.get(entity_id)
             && let Some(on) = light_state_is_on(&entity.state, stance)
         {
             return Ok(on);
         }
-        if let Some(on) = store::sensors::latest_snapshot_for_role(conn, &grow.id, "light")?
-            .and_then(|snapshot| light_state_is_on(&snapshot.state, stance))
+        if let Some(on) =
+            store::sensors::latest_snapshot_for_role(conn, &grow.id, Role::Light.label())?
+                .and_then(|snapshot| light_state_is_on(&snapshot.state, stance))
         {
             return Ok(on);
         }
     }
-    let windows = crate::api_chart::load_windows(conn, grow)?;
+    let windows = crate::timeline::windows(conn, grow)?;
     let spans = leaflog_core::chart::phase_spans(&grow.started_on, tz, &windows);
     // The grow's own photoperiod behaviour (D075) replaces the
     // removed strain lookup.
@@ -329,9 +331,9 @@ async fn grow_coach(
             let grow = store::grows::get(conn, &id)?;
 
             // Phase from the re-anchored forecast (D073).
-            let today = crate::app::day_number_in(&grow.started_on, &crate::db::now_rfc3339(), &tz)
+            let today = crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), &tz)
                 .unwrap_or(0);
-            let phase = crate::api_phase::current_phase(conn, &grow, today)?;
+            let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
             // The real light state at call time (spec §4.9, D096) —
             // not the hardcoded lights-on assumption.
