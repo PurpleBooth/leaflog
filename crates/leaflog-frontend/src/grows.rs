@@ -1,9 +1,9 @@
 //! Grows UI (spec §4.2, §4.3): grow list/creation and the grow detail
-//! page with quick-add action chips, the timeline, plant management and
+//! page with the quick-add bar (D167), the timeline, plant management and
 //! the photo gallery (uploads ride the quick-add Foto form, D144).
 
 use crate::phase_pick::{self, phase_from_label, picker_phases};
-use crate::quick_add::QuickAddMenu;
+use crate::quick_add::{QuickAddBar, QuickAddDialog, pickers, prefilled};
 use futures::future::Either;
 use gloo_timers::callback::Timeout;
 use gloo_timers::future::TimeoutFuture;
@@ -30,6 +30,7 @@ use crate::feed::FeedSection;
 use crate::gantt::GanttTimeline;
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
+use crate::last_used;
 use crate::non_empty;
 use crate::onboarding::OnboardingWizard;
 use crate::route_href;
@@ -292,6 +293,11 @@ pub fn timeline_entry_in_zone(
                                 {move || Measure::Length.format(height, units.get(), crate::decimal_style(locale))}
                             </Fact>
                         })}
+                        {facts.recipe.clone().filter(|recipe| !recipe.trim().is_empty()).map(|recipe| view! {
+                            <Fact label=Signal::derive(move || td_string!(locale, grow.recipe).into_owned()) class="col-span-full whitespace-pre-line">
+                                {recipe}
+                            </Fact>
+                        })}
                     </FactGrid>
                 }
             })}
@@ -453,6 +459,36 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             .unwrap_or_default()
     });
 
+    // The quick-add bar and the dialog behind "More…" share one pair
+    // of pick handlers (D167): both open the form pre-filled with the
+    // values logged last time, the dialog also closes itself.
+    let dialog_open = RwSignal::new(false);
+    let (pick, pick_phase_action) = pickers(
+        chip,
+        draft,
+        pick_phase,
+        pick_date,
+        selected_plants,
+        timezone.into(),
+        dialog_open,
+    );
+
+    // "Log this feed" (D167) opens the Feed form with the week's mix
+    // order (D168) as the recipe.
+    let log_feed = move |recipe: String| {
+        let remembered = last_used::load(ActionType::Feed);
+        let mut input = prefilled(
+            ActionType::Feed,
+            &timezone.get_untracked(),
+            &selected_plants.get_untracked(),
+            remembered,
+        );
+        input.details.recipe = Some(recipe);
+        draft.set(input);
+        chip.set(Some(ActionType::Feed));
+        focus_card("quick-add-form");
+    };
+
     // Every successful grow mutation refreshes the story too. The
     // resource skips an unchanged revision to avoid repeated history calls.
     let refresh = move || {
@@ -591,24 +627,19 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     // its error surfaced) — the photo can be re-uploaded from the
     // gallery, not silently lost with the entry.
     let story_add = move |(date, kind): (String, ActionType)| {
-        let mut input = empty_action(&timezone.get_untracked());
-        input.action_type = kind;
-        input.plant_ids = selected_plants.get_untracked();
+        let remembered = last_used::load(kind);
+        let mut input = prefilled(
+            kind,
+            &timezone.get_untracked(),
+            &selected_plants.get_untracked(),
+            remembered,
+        );
         if !date.is_empty() {
             input.occurred_at = format!("{date}T12:00");
         }
         draft.set(input);
         chip.set(Some(kind));
-        request_animation_frame(move || {
-            if let Some(card) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id("quick-add-form"))
-                && let Some(element) = card.dyn_ref::<web_sys::HtmlElement>()
-            {
-                let _ = element.focus();
-                element.scroll_into_view();
-            }
-        });
+        focus_card("quick-add-form");
     };
 
     let save_action = move |ev: leptos::ev::SubmitEvent| {
@@ -660,6 +691,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                     photo_files.set(Vec::new());
                     error.set(None);
                     just_logged.set(true);
+                    last_used::store(input.action_type, &input.details);
                     flash_new_entry(&entry.id);
                     story_revision.update(|revision| *revision += 1);
                     refresh();
@@ -787,12 +819,12 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                                 view! { <Chip>{status}</Chip> }
                                             })}
                                     </div>
-                                    // The logging picker lives in the header
+                                    // The quick-add bar lives in the header
                                     // (the loop's first tap); the chosen
                                     // form opens right below it. Set phase
-                                    // rides the same dialog (D148).
+                                    // rides the dialog behind "More…" (D148).
                                     <div class="flex items-center gap-2 ml-auto">
-                                        <QuickAddMenu chip draft pick_phase pick_date selected_plants timezone=timezone.into() />
+                                        <QuickAddBar pick open=dialog_open dock=false />
                                         <A href=route_href(&format!("/grows/{}/edit", current.id))
                                             attr:class="btn btn-sm"
                                         >
@@ -814,6 +846,8 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             }}
 
             <ErrorIf error />
+
+            <QuickAddDialog pick pick_phase=pick_phase_action open=dialog_open />
 
             // The chosen entry form opens directly under the header —
             // the loop is pick, fill, log, without a scroll (PRODUCT
@@ -896,13 +930,17 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             <h3>{t!(i18n, grow.forecast)}</h3>
             <GanttTimeline grow_id=grow_id.get() />
 
-            <FeedSection grow_id=grow_id.get() />
+            <FeedSection grow_id=grow_id.get() on_log_feed=Callback::new(log_feed) />
 
             <UndoBanner message=undo_message.into() on_undo=undo_delete on_dismiss=dismiss_undo />
             <crate::story::Story grow_id plants=plants.into() selected_plants timezone revision=story_revision.into() on_add=Callback::new(story_add) on_delete=Callback::new(delete_entry) />
             <button class="btn btn-sm mt-4" type="button" on:click=add_plant>{t!(i18n, grow.add_plant)}</button>
 
             <p><A href=route_href("/grows")>{t!(i18n, grow.all_grows)}</A></p>
+
+            // The phone dock (D167): the same bar pinned to the bottom
+            // edge, so the first tap is in thumb reach anywhere on the page.
+            <QuickAddBar pick open=dialog_open dock=true />
         </section>
     }
 }
@@ -1140,12 +1178,19 @@ fn ActionForm(
                 let d = draft;
                 let kind = kind.get()?;
                 Some(match kind {
-                    ActionType::Water | ActionType::Feed => view! {
-                        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.volume_ml, unit = Measure::Volume.symbol(units.get())).into_owned()), Measure::Volume, d, |a| a.details.volume_ml, |a, v| a.details.volume_ml = v)}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_in).into_owned()), "0.1", d, |a| a.details.input_ph, |a, v| a.details.input_ph = v)}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_out).into_owned()), "0.1", d, |a| a.details.runoff_ph, |a, v| a.details.runoff_ph = v)}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_in_us).into_owned()), "10", d, |a| a.details.input_ec_us.map(f64::from), |a, v| a.details.input_ec_us = clamp_int(v))}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_out_us).into_owned()), "10", d, |a| a.details.runoff_ec_us.map(f64::from), |a, v| a.details.runoff_ec_us = clamp_int(v))}
+                    ActionType::Water => view! {
+                        {can_fields(i18n, units, d)}
+                    }
+                        .into_any(),
+                    ActionType::Feed => view! {
+                        {can_fields(i18n, units, d)}
+                        {text_field(
+                            Signal::derive(move || t_string!(i18n, form.recipe).into_owned()),
+                            Signal::derive(move || t_string!(i18n, form.recipe_placeholder).into_owned()),
+                            d,
+                            |a| a.details.recipe.clone().unwrap_or_default(),
+                            |a, v| a.details.recipe = non_empty(v),
+                        )}
                     }
                         .into_any(),
                     ActionType::Measurement => view! {
@@ -1365,6 +1410,65 @@ fn clamp_int<T: TryFrom<i64>>(value: Option<f64>) -> Option<T> {
 }
 
 /// One labelled numeric input bound to a spot in the draft's details.
+/// Hands focus to the card that just opened on the next frame, so
+/// the tap that started the flow continues in the form.
+fn focus_card(id: &'static str) {
+    request_animation_frame(move || {
+        if let Some(card) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id(id))
+            && let Some(element) = card.dyn_ref::<web_sys::HtmlElement>()
+        {
+            let _ = element.focus();
+            element.scroll_into_view();
+        }
+    });
+}
+
+/// The watering-can fields Water and Feed share (spec §4.2): volume,
+/// then pH and EC in and out.
+fn can_fields(
+    i18n: leptos_i18n::I18nContext<Locale>,
+    units: Signal<leaflog_core::units::UnitSystem>,
+    draft: RwSignal<ActionInput>,
+) -> impl IntoView {
+    let d = draft;
+    view! {
+        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.volume_ml, unit = Measure::Volume.symbol(units.get())).into_owned()), Measure::Volume, d, |a| a.details.volume_ml, |a, v| a.details.volume_ml = v)}
+        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_in).into_owned()), "0.1", d, |a| a.details.input_ph, |a, v| a.details.input_ph = v)}
+        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_out).into_owned()), "0.1", d, |a| a.details.runoff_ph, |a, v| a.details.runoff_ph = v)}
+        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_in_us).into_owned()), "10", d, |a| a.details.input_ec_us.map(f64::from), |a, v| a.details.input_ec_us = clamp_int(v))}
+        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_out_us).into_owned()), "10", d, |a| a.details.runoff_ec_us.map(f64::from), |a, v| a.details.runoff_ec_us = clamp_int(v))}
+    }
+}
+
+/// A free-text field bound to a `String` slot of the action draft.
+fn text_field(
+    label: Signal<String>,
+    placeholder: Signal<String>,
+    draft: RwSignal<ActionInput>,
+    read: impl Fn(&ActionInput) -> String + Clone + Send + 'static,
+    write: impl Fn(&mut ActionInput, String) + Clone + Send + 'static,
+) -> impl IntoView {
+    view! {
+        <ui::Field label=label>
+            // A textarea, not a text input: the recipe is one line
+            // per product (the numbered mix order, D168) and a text
+            // input would strip the line breaks.
+            <textarea
+                class="textarea"
+                rows="3"
+                placeholder=move || placeholder.get()
+                prop:value=move || read(&draft.get())
+                on:input=move |ev| {
+                    let value = event_target_value(&ev);
+                    draft.update(|d| write(d, value));
+                }
+            />
+        </ui::Field>
+    }
+}
+
 fn num_field(
     label: Signal<String>,
     step: &'static str,
@@ -1546,14 +1650,19 @@ pub fn empty_action(timezone: &str) -> ActionInput {
 }
 
 /// Whether any structured fact is set — an empty `<dl class="facts">`
-/// renders as dead margins, so it is omitted entirely.
-const fn has_facts(details: &ActionDetails) -> bool {
+/// renders as dead margins, so it is omitted entirely. The recipe
+/// counts once it holds more than whitespace (D168).
+fn has_facts(details: &ActionDetails) -> bool {
     details.volume_ml.is_some()
         || details.input_ph.is_some()
         || details.runoff_ph.is_some()
         || details.input_ec_us.is_some()
         || details.runoff_ec_us.is_some()
         || details.plant_height_cm.is_some()
+        || details
+            .recipe
+            .as_deref()
+            .is_some_and(|recipe| !recipe.trim().is_empty())
 }
 
 /// `iso` as a short local stamp in `timezone` and the app locale;
@@ -1734,6 +1843,16 @@ mod timeline_helpers {
             ..ActionDetails::default()
         };
         assert!(has_facts(&watered));
+        let fed = ActionDetails {
+            recipe: Some("1. Bio Bloom 4 ml/L".into()),
+            ..ActionDetails::default()
+        };
+        assert!(has_facts(&fed));
+        let blank_recipe = ActionDetails {
+            recipe: Some("  ".into()),
+            ..ActionDetails::default()
+        };
+        assert!(!has_facts(&blank_recipe));
     }
 }
 

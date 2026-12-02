@@ -9,6 +9,7 @@ use leaflog_core::feed::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::td_string;
+use leptos_icons::Icon;
 use leptos_router::hooks::use_params_map;
 use serde::Deserialize;
 
@@ -86,6 +87,11 @@ fn rows_from(schedule: &FeedSchedule, locale: Locale) -> Vec<RowDraft> {
                     .take(weeks)
                     .map(|dose| cell_text(*dose, locale)),
             );
+            // A stored chart may carry fewer flower cells than its
+            // week count (the API validates, it does not pad): every
+            // row still gets one cell per column, or the table's rows
+            // slide under the wrong headers.
+            cells.resize(2 + weeks, String::new());
             cells.push(cell_text(product.doses.water, locale));
             RowDraft {
                 id: product.id.clone(),
@@ -654,6 +660,9 @@ pub fn ScheduleEditorPage(
                     <p class="text-base-content/70 text-sm mt-1 mb-3">
                         {t_string!(i18n, schedules.range_hint)}
                     </p>
+                    <p class="text-base-content/70 text-sm mt-0 mb-3">
+                        {t_string!(i18n, schedules.order_hint)}
+                    </p>
                     <div class="overflow-x-auto">
                         <EditorGrid rows weeks />
                     </div>
@@ -710,6 +719,10 @@ pub fn ScheduleEditorPage(
     }
 }
 
+/// The up/down chevrons of the Order column: `btn-xs` text is
+/// 11 px, too small for a glyph that is the whole button face.
+const CHEVRON: &str = "1.125rem";
+
 /// An empty draft row with `cells` blank cells.
 #[must_use]
 fn empty_row(cells: usize) -> RowDraft {
@@ -723,9 +736,29 @@ fn empty_row(cells: usize) -> RowDraft {
     }
 }
 
+/// Moves the product row at `index` one step up (`up`) or down in the
+/// mix order (D168). A row already at the edge stays put and returns
+/// `false`; the grid renders by position, so the inputs follow the
+/// drafts.
+fn move_row(rows: &mut [RowDraft], index: usize, up: bool) -> bool {
+    if index >= rows.len() {
+        return false;
+    }
+    let target = if up {
+        index.checked_sub(1)
+    } else {
+        index.checked_add(1).filter(|next| *next < rows.len())
+    };
+    target.is_some_and(|target| {
+        rows.swap(index, target);
+        true
+    })
+}
+
 /// The editable grid: one product row per row, dose inputs per
 /// chart column. The group input lives in the product cell (the
-/// grid keeps the chart's product order).
+/// grid keeps the chart's product order); the leading column sets
+/// that order (D168).
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoView {
@@ -763,6 +796,12 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
         });
     };
 
+    let shift_row = move |index: usize, up: bool| {
+        rows.update(|rows| {
+            move_row(rows, index, up);
+        });
+    };
+
     let set_unit = move |index: usize| {
         move |ev| {
             let value = event_target_value(&ev);
@@ -778,6 +817,7 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
         <table class="table table-sm min-w-full">
             <thead>
                 <tr>
+                    <th class="min-w-12 text-center">{t_string!(i18n, schedules.col_order)}</th>
                     <th class="min-w-44">{t_string!(i18n, schedules.col_product)}</th>
                     <th class="text-center min-w-[4.5rem]">
                         {t_string!(i18n, schedules.col_propagation)}
@@ -807,7 +847,9 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
             <tbody>
                 {move || {
                     let locale = i18n.get_locale();
-                    rows.get()
+                    let current = rows.get();
+                    let total = current.len();
+                    current
                         .into_iter()
                         .enumerate()
                         .map(|(index, row)| {
@@ -821,8 +863,51 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
                             let note_set = set_text(index, "note");
                             let unit_set = set_unit(index);
                             let remove = move |_: leptos::ev::MouseEvent| remove_row(index);
+                            // The mix-order cell (D168): the row's place,
+                            // then a step up or down. A blank name reads
+                            // as its row number in the button labels.
+                            let product = if name_value.is_empty() {
+                                format!("#{}", index + 1)
+                            } else {
+                                name_value.clone()
+                            };
+                            let up_label =
+                                td_string!(locale, schedules.move_up, product = product.clone()).into_owned();
+                            let down_label =
+                                td_string!(locale, schedules.move_down, product = product).into_owned();
+                            let up = move |_: leptos::ev::MouseEvent| shift_row(index, true);
+                            let down = move |_: leptos::ev::MouseEvent| shift_row(index, false);
+                            let number = index + 1;
+                            let last = index + 1 == total;
                             view! {
                                 <tr>
+                                    <td class="align-top">
+                                        <div class="flex flex-col items-center gap-0.5">
+                                            <span class="text-xs tabular-nums text-base-content/70" aria-hidden="true">
+                                                {number}
+                                            </span>
+                                            <button
+                                                class="btn btn-ghost btn-xs px-0 min-h-11 min-w-11"
+                                                type="button"
+                                                aria-label=up_label.clone()
+                                                title=up_label
+                                                disabled=index == 0
+                                                on:click=up
+                                            >
+                                                {view! { <Icon icon=icondata_lu::LuChevronUp width=CHEVRON height=CHEVRON /> }}
+                                            </button>
+                                            <button
+                                                class="btn btn-ghost btn-xs px-0 min-h-11 min-w-11"
+                                                type="button"
+                                                aria-label=down_label.clone()
+                                                title=down_label
+                                                disabled=last
+                                                on:click=down
+                                            >
+                                                {view! { <Icon icon=icondata_lu::LuChevronDown width=CHEVRON height=CHEVRON /> }}
+                                            </button>
+                                        </div>
+                                    </td>
                                     <td class="align-top">
                                         <input
                                             class="input input-sm w-full bg-transparent"
@@ -900,8 +985,64 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
 
 #[cfg(test)]
 mod tests {
-    use super::dose_unit_display;
+    use super::{RowDraft, cell_count, dose_unit_display, empty_row, move_row, rows_from};
     use crate::i18n::Locale;
+    use leaflog_core::feed::{DoseUnit, FeedSchedule, ProductDoses, ScheduleProduct};
+
+    /// A chart saved through the API may hold fewer flower cells
+    /// than its week count; the editor still lays out one cell per
+    /// column so rows stay under their headers.
+    #[test]
+    fn rows_from_pads_short_flower_arrays_to_the_week_count() {
+        let schedule = FeedSchedule {
+            id: "s1".to_owned(),
+            name: "Padded".to_owned(),
+            source: None,
+            flower_weeks: 6,
+            products: vec![ScheduleProduct {
+                id: "p1".to_owned(),
+                name: "CalMag".to_owned(),
+                unit: DoseUnit::Milliliters,
+                group: String::new(),
+                note: None,
+                doses: ProductDoses {
+                    propagation: None,
+                    veg: None,
+                    flower: Vec::new(),
+                    water: None,
+                },
+            }],
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let rows = rows_from(&schedule, Locale::en);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cells.len(), cell_count(6));
+    }
+
+    fn names(rows: &[RowDraft]) -> Vec<String> {
+        rows.iter().map(|row| row.name.clone()).collect()
+    }
+
+    /// The mix order follows the up/down steps (D168): a swap moves
+    /// the row one place, the edge rows stay put and report it.
+    #[test]
+    fn move_row_swaps_one_place_and_stops_at_the_edges() {
+        let mut rows: Vec<RowDraft> = ["a", "b", "c"]
+            .into_iter()
+            .map(|name| RowDraft {
+                name: name.to_owned(),
+                ..empty_row(0)
+            })
+            .collect();
+        assert!(move_row(&mut rows, 2, true));
+        assert_eq!(names(&rows), ["a", "c", "b"]);
+        assert!(!move_row(&mut rows, 0, true));
+        assert!(!move_row(&mut rows, 2, false));
+        assert!(!move_row(&mut rows, 3, false));
+        assert!(move_row(&mut rows, 0, false));
+        assert_eq!(names(&rows), ["c", "a", "b"]);
+    }
 
     /// The library meta line renders the same unit strings the
     /// editor's select offers; unknown stored labels echo through.

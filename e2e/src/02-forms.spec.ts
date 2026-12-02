@@ -203,12 +203,21 @@ test('quick add dialog: trigger, grouped actions, keyboard access', async ({
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
 
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  // The bar (D167) offers the everyday four as direct taps and
+  // "More…" as the one trigger into the dialog; the group is named
+  // after the old button so the control still reads "Quick add".
+  const bar = page.getByRole('group', { name: 'Quick add', exact: true });
+  const barButtons = bar.getByRole('button');
+  await expect(barButtons).toHaveText(['Water', 'Feed', 'Photo', 'Note', 'More…']);
+  for (let i = 0; i < 5; i += 1) {
+    await expect(barButtons.nth(i).locator('svg')).toHaveCount(1);
+  }
+  const trigger = bar.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   const actions = dialog.locator('.modal-box').getByRole('button');
 
-  // The trigger keeps its accessible name, carries one plus SVG and
-  // announces dialog semantics; the dialog starts closed.
+  // The trigger carries one SVG and announces dialog semantics; the
+  // dialog starts closed.
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(trigger.locator('svg')).toHaveCount(1);
@@ -280,13 +289,11 @@ test('quick add: log a watering from the grow page', async ({ page, request }) =
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
 
-  // The sixteen-button row is a grouped dialog picker now (ticket 06,
-  // D122); picking Water closes it, focuses the form card and opens
-  // the same inline form the chip did.
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  // Water is a direct bar tap (D167): the dialog never opens, the
+  // form card takes focus and the second tap is Log it.
+  const bar = page.getByRole('group', { name: 'Quick add', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
-  await trigger.click();
-  await dialog.getByRole('button', { name: 'Water', exact: true }).click();
+  await bar.getByRole('button', { name: 'Water', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#quick-add-form')).toBeFocused();
   await page.getByLabel('Volume (ml)').fill('250');
@@ -315,7 +322,7 @@ test('quick add recents: last picks resurface at the top', async ({ page, reques
   // group is skipped entirely.
   await page.evaluate(() => window.localStorage.clear());
 
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  const trigger = page.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   const recentsGroup = dialog.locator('.modal-box section').first();
   await trigger.click();

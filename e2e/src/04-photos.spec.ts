@@ -24,10 +24,10 @@ test('photo upload via the Foto chip lands in the gallery and survives a reload'
   const growId = await createGrow(request, uniqueName('E2E Photo Grow'));
   await page.goto(url(`/grows/${growId}`));
 
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  // Photo is a direct bar tap (D167); the dialog stays closed.
+  const bar = page.getByRole('group', { name: 'Quick add', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
-  await trigger.click();
-  await dialog.getByRole('button', { name: 'Photo', exact: true }).click();
+  await bar.getByRole('button', { name: 'Photo', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#quick-add-form')).toBeFocused();
 
