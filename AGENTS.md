@@ -67,6 +67,11 @@ Automation lives in a `justfile` (or `xtask` crate) — no bash-only scripts.
 
 ## Working agreements
 
+- **Self-explanatory UI and code**: a control teaches its own use through its affordances (label,
+  numbers, chevrons, pre-filled values); explainer sentences, legends and descriptive placeholders
+  are removed, not written (D137). Code carries no comments restating what it does — a non-obvious
+  *why* belongs in `docs/DECISIONS.md`, referenced from the code as `(Dnnn)`. Comments go stale;
+  the UI and the code have to stand on their own.
 - **No vendoring**: manage third-party code as real dependencies (crates.io / git), not
   copies in the repo. Vendoring is not preferred — avoid it, and remove existing vendored
   code when a proper dependency can replace it.
