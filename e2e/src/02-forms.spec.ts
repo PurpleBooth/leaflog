@@ -203,9 +203,6 @@ test('quick add dialog: trigger, grouped actions, keyboard access', async ({
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
 
-  // The bar (D167) offers the everyday four as direct taps and
-  // "More…" as the one trigger into the dialog; the group is named
-  // after the old button so the control still reads "Quick add".
   const bar = page.getByRole('group', { name: 'Quick add', exact: true });
   const barButtons = bar.getByRole('button');
   await expect(barButtons).toHaveText(['Water', 'Feed', 'Photo', 'Note', 'More…']);
@@ -216,8 +213,6 @@ test('quick add dialog: trigger, grouped actions, keyboard access', async ({
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   const actions = dialog.locator('.modal-box').getByRole('button');
 
-  // The trigger carries one SVG and announces dialog semantics; the
-  // dialog starts closed.
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(trigger.locator('svg')).toHaveCount(1);
@@ -289,8 +284,6 @@ test('quick add: log a watering from the grow page', async ({ page, request }) =
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
 
-  // Water is a direct bar tap (D167): the dialog never opens, the
-  // form card takes focus and the second tap is Log it.
   const bar = page.getByRole('group', { name: 'Quick add', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   await bar.getByRole('button', { name: 'Water', exact: true }).click();
