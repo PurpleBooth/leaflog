@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.23.1 - 2026-12-02
+#### Bug Fixes
+- (**backend**) one timeline rule, transactions behind Db, hardening for photos and the database (D169, D171, D172, D173, D175) - (bb93fef) - Billie Thompson
+#### Documentation
+- decisions D169–D183, module map, design map and the self-explanatory principle - (6987e30) - Billie Thompson
+#### Tests
+- (**e2e**) quick-add bar, feed mix order and theme probes at the interface - (03d579e) - Billie Thompson
+#### Build
+- (**deps**) update pin-project-lite to 0.2.19 - (5a781f6) - Billie Thompson
+#### Refactoring
+- (**core**) Role, the chart pipeline, the wire types and the fact descriptor move into leaflog-core (D174, D176, D177) - (086823f) - Billie Thompson
+- (**frontend**) loader, entry draft, fact table, typed storage and one theme look (D137, D177, D178, D179, D180, D181, D182, D183) - (40b4974) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.23.0 - (e970ff3) - github-actions[bot]
+- (**version**) 0.23.1 - (4f6013f) - Billie Thompson
+
+- - -
+
 ## v0.23.0 - 2026-12-02
 #### Features
 - (**frontend**) quick-add bar with last-value pre-fill and feed mix order (D167, D168) - (f8bbac2) - Billie Thompson
