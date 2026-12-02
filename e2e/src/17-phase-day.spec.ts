@@ -72,7 +72,7 @@ test('phase day badge: a backdated pick re-anchors it without a reload', async (
 
   // Set phase lives in the quick-add dialog now (D148); the card
   // opens with today's date preseeded, which the backdate overwrites.
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  const trigger = page.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   await trigger.click();
   await expect(dialog).toBeVisible();

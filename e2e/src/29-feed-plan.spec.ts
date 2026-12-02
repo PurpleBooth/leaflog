@@ -167,7 +167,7 @@ test('this-week list keeps dose and name inside one cell', async ({
   // The prototype metrics: 1.5rem column gap and a dashed rule per
   // product row (computed styles, not class names — the pin is on the
   // rendered association, not the spelling).
-  const metrics = await week.locator('ul li').first().evaluate((li) => {
+  const metrics = await week.locator('ol li').first().evaluate((li) => {
     const style = getComputedStyle(li);
     const list = getComputedStyle(li.parentElement!);
     return {
@@ -198,7 +198,7 @@ test('this-week metrics hold at tablet width', async ({ page, request }) => {
   // Multi-column layout: the horizontal space between the first
   // column's dose cell and the second column's product name must be
   // the prototype's column gap, not a cramped few pixels.
-  const gap = await week.locator('ul').evaluate((ul) => {
+  const gap = await week.locator('ol').evaluate((ul) => {
     const columns = [...ul.querySelectorAll('li')].reduce(
       (acc: Array<{ x: number; right: number }>, li) => {
         const box = li.getBoundingClientRect();

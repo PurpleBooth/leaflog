@@ -4,6 +4,52 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-02 — quick add is a bar plus a dialog (D167)
+
+### D167: Water, Feed, Photo and Note are one-tap bar buttons that open a pre-filled form; "More…" keeps the grouped dialog for the other thirteen actions
+
+The grow overview's logging loop was trigger → pick → form → Log it: three taps before the first
+field, every time, and the form came up blank every time. The everyday four now sit directly in the
+grow header (`QuickAddBar`), and on phones the same bar is pinned to the bottom edge as a dock
+(`dock=true`, `lg:hidden`), so the loop is tap, adjust, **Log it** — two taps when the last-logged
+values still hold.
+
+- **Pre-fill from the last log.** `last_used` keeps the last logged `ActionDetails` per action in
+  localStorage under `leaflog.quick-add-last`; a bar tap, a dialog pick and the Story's add-note /
+  add-photo all start from it (plants included). Only fields that were set are remembered, so a
+  blank history still yields a blank form.
+- **"More…"** is the only path to the dialog (`QuickAddDialog`, still D122's native modal with D127's
+  recents); the dialog is opened by an effect on an `open` signal rather than by the trigger element.
+  The bar carries `role="group"` named "Quick add"; the dialog trigger is the one button with
+  `aria-haspopup="dialog"`.
+- **Feed gets a recipe field.** `ActionDetails.recipe` existed but was never rendered; the Feed form
+  shows it (placeholder "What went into the can, in order") and the timeline prints it as a fact.
+  This is also where D168's numbered mix order lands.
+- **Recents count bar taps too** — D127's recents were dialog-only; a bar tap now updates them so the
+  dialog's Recent row reflects the real usage.
+
+Pinned by `component_tests/quick_add_tests.rs` (bar labels in tap order, pre-fill without the dialog,
+dialog taxonomy unchanged) and `e2e/src/02-forms.spec.ts`, `e2e/src/31-quick-add-bar.spec.ts`.
+
+## 2026-12-02 — the feeding schedule has a mix order (D168)
+
+### D168: the schedule editor's row order is the mix order; it is editable, numbered on the This-week card and copied into a logged feed's recipe
+
+Some nutrients have to go into the can in a specific order, and the schedule had no way to express
+it: rows were appended in insertion order and nothing on the grow page said which came first.
+
+- **Editor:** an Order column leads the chart with the row number and up/down step buttons
+  (`move_row(rows, index, up)` swaps one place; the edge rows are disabled). The order saves as the
+  existing `position` — no schema change — and the save path already refits every grow.
+- **Grow overview:** the This-week card is an `<ol>` whose leading numbers are `aria-hidden` (the
+  list semantics already read the order), under the hint "Mix in this order."
+- **Log this feed:** a button on the card (hidden in the flush week, when there is nothing to mix)
+  opens the Feed form with the numbered doses as the recipe, one line per product, so the timeline
+  entry records what actually went into the can.
+
+Pinned by `component_tests/feed_tests.rs` (numbered recipe handed over), `schedules_tests.rs` /
+`move_row_swaps_one_place_and_stops_at_the_edges` and `e2e/src/32-feed-order.spec.ts`.
+
 ## 2026-11-27 — one cocogitto everywhere (D166)
 
 ### D166: devbox, both workflows and the host run cocogitto 7.0.0

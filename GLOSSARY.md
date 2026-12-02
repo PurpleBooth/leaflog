@@ -60,6 +60,10 @@ _Avoid_: Feed template, nutrient schedule, feed plan, Düngeplan (that is the Fi
 The result of fitting a Feeding schedule to a grow's actual timeline: one row per grow day with the phase, week number and that day's product doses; the plain-water flush tail is protected. Stored per grow and rendered even if the schedule is later deleted; refitting replaces it wholesale.
 _Avoid_: Feed plan, Düngeplan (that is the German UI word for this), template (a schedule is never grow-specific)
 
+**Mix order**:
+The sequence products go into the watering can: the Feeding schedule's row order (edited with up/down steps in the schedule editor), carried into the Fitted schedule, numbered on the This-week card and prefixed to a logged Feed's recipe. Some nutrients must be added in order, so the chart order is not just layout.
+_Avoid_: Row order, sort order, sequence
+
 **Day count**:
 Elapsed days since the grow started, shown against the expected total (e.g. 2 / 150).
 _Avoid_: Grow age, progress

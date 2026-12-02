@@ -11,6 +11,7 @@ use leaflog_core::grows::Grow;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::td_string;
+use leptos_icons::Icon;
 use serde::Deserialize;
 
 use crate::ErrorIf;
@@ -142,11 +143,12 @@ fn row_slot(day: &FeedPlanDay, cell_count: usize) -> Option<usize> {
     }
 }
 
-/// The feeding section of one grow overview.
+/// The feeding section of one grow overview. `on_log_feed` receives
+/// the week's recipe text when "Log this feed" is tapped (D167).
 #[component]
 #[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
-pub fn FeedSection(grow_id: String) -> impl IntoView {
+pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoView {
     let i18n = use_i18n();
     let plan = RwSignal::<Option<FeedPlan>>::new(None);
     let pending = RwSignal::<Option<FeedSchedule>>::new(None);
@@ -260,19 +262,40 @@ pub fn FeedSection(grow_id: String) -> impl IntoView {
                                     <div class="flex flex-wrap items-baseline gap-2">
                                         <h4 class="m-0">{t_string!(i18n, schedules.this_week)}</h4>
                                         <Chip>{chip}</Chip>
+                                        {(week.phase != FittedPhase::Water).then(|| {
+                                            let recipe = recipe_text(&week, style);
+                                            view! {
+                                                <button
+                                                    class="btn btn-outline btn-sm ml-auto"
+                                                    type="button"
+                                                    on:click=move |_| on_log_feed.run(recipe.clone())
+                                                >
+                                                    {view! { <Icon icon=icondata_lu::LuFlaskConical /> }}
+                                                    {t_string!(i18n, schedules.log_this_feed)}
+                                                </button>
+                                            }
+                                        })}
                                     </div>
+                                    // Mix order (D168): the row numbers are
+                                    // the sequence the products go into the
+                                    // can, so the chart reads as a recipe.
+                                    <p class="m-0 mt-1 text-sm text-base-content/70">
+                                        {t_string!(i18n, schedules.mix_order_hint)}
+                                    </p>
                                     // Prototype metrics (.scratch/feed-schedules
                                     // styles.css .thisweek): 1.5rem column gap
                                     // and a dashed rule per product row, so a
                                     // dose reads inside its own cell (D143).
-                                    <ul class="list-none m-0 mt-2 p-0 grid gap-x-6 gap-y-1.5 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
-                                        {doses.iter().map(|dose| {
+                                    <ol class="list-none m-0 mt-2 p-0 grid gap-x-6 gap-y-1.5 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
+                                        {doses.iter().enumerate().map(|(index, dose)| {
                                             let name = dose.name.clone();
                                             let note = dose.note.clone();
                                             let unit = dose.unit.display();
                                             let dose = dose.dose;
+                                            let number = index + 1;
                                             view! {
                                                 <li class="flex flex-wrap items-baseline gap-x-2 border-b border-base-300 border-dashed pb-1 text-sm">
+                                                    <span class="tabular-nums text-base-content/70" aria-hidden="true">{number}</span>
                                                     <strong>{name}</strong>
                                                     <span class="ml-auto tabular-nums whitespace-nowrap">
                                                         {dose_label(Some(dose), style)}
@@ -284,7 +307,7 @@ pub fn FeedSection(grow_id: String) -> impl IntoView {
                                                 </li>
                                             }
                                         }).collect::<Vec<_>>()}
-                                    </ul>
+                                    </ol>
                                     {flush_footer(locale, &week)}
                                 </div>
                             }
@@ -382,6 +405,26 @@ pub fn FeedSection(grow_id: String) -> impl IntoView {
 /// The "This week" position chip: flowering weeks count themselves,
 /// every other phase shows the day only.
 #[must_use]
+/// The week's doses as the recipe of a Feed entry (D168): one
+/// numbered line per product in mix order, the way the schedule
+/// chart prescribes, so the timeline keeps the sequence.
+pub fn recipe_text(week: &feed::ThisWeek, style: DecimalStyle) -> String {
+    week.doses
+        .iter()
+        .enumerate()
+        .map(|(index, dose)| {
+            format!(
+                "{}. {} {} {}",
+                index + 1,
+                dose.name,
+                dose_label(Some(dose.dose), style),
+                dose.unit.display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn week_chip(locale: Locale, week: &feed::ThisWeek) -> String {
     let phase = labels::fitted_phase_label(locale, week.phase);
     match (week.week, week.total_weeks) {
@@ -422,8 +465,10 @@ fn flush_footer(locale: Locale, week: &feed::ThisWeek) -> Option<AnyView> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlanGrid, PlanGridRow, dose_label, grid_from_plan, row_slot};
-    use leaflog_core::feed::{Dose, DoseUnit, FeedPlan, FeedPlanDay, FittedDose, FittedPhase};
+    use super::{PlanGrid, PlanGridRow, dose_label, grid_from_plan, recipe_text, row_slot};
+    use leaflog_core::feed::{
+        Dose, DoseUnit, FeedPlan, FeedPlanDay, FittedDose, FittedPhase, ThisWeek,
+    };
     use leaflog_core::format::DecimalStyle;
 
     fn day(grow_day: u16, phase: FittedPhase, week: Option<u8>) -> FeedPlanDay {
@@ -453,6 +498,37 @@ mod tests {
             note: None,
             dose,
         }
+    }
+
+    /// The recipe text numbers the week's doses in chart order (D168):
+    /// the mix order the schedule prescribes, one line per product.
+    #[test]
+    fn recipe_text_numbers_doses_in_mix_order() {
+        let week = ThisWeek {
+            phase: FittedPhase::Flower,
+            week: Some(2),
+            total_weeks: Some(8),
+            doses: vec![
+                dose(
+                    "CalMag",
+                    Dose {
+                        min: 1000,
+                        max: 1000,
+                    },
+                ),
+                dose(
+                    "Bio Bloom",
+                    Dose {
+                        min: 2000,
+                        max: 4000,
+                    },
+                ),
+            ],
+            flush_start_day: None,
+            days_until_flush: None,
+        };
+        let text = recipe_text(&week, DecimalStyle::Dot);
+        assert_eq!(text, "1. CalMag 1 ml/L\n2. Bio Bloom 2–4 ml/L");
     }
 
     /// The grid reads the column plan off the days: flower weeks

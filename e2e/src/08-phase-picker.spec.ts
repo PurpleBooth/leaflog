@@ -18,9 +18,9 @@ test.beforeAll(async ({ request }) => {
   await dismissOnboarding(request);
 });
 
-/** Opens the quick-add dialog and picks "Set phase" (D148). */
+/** Opens the quick-add dialog ("More…", D167) and picks "Set phase" (D148). */
 async function openPhaseCard(page: import('@playwright/test').Page) {
-  const trigger = page.getByRole('button', { name: 'Quick add', exact: true });
+  const trigger = page.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   await trigger.click();
   await expect(dialog).toBeVisible();

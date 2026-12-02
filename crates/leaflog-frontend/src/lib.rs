@@ -40,6 +40,7 @@ mod gantt;
 mod grows;
 mod history;
 mod labels;
+mod last_used;
 mod light_cycle;
 mod live;
 mod onboarding;

@@ -26,17 +26,32 @@ fn plan_json() -> String {
         {"grow_day":140,"phase":"Water","week":null,"doses":[]}]}"#.to_string()
 }
 
+// The same plan with two products due this week, CalMag ahead of
+// Bio Bloom in the chart (the mix order, D168).
+fn plan_json_two_doses() -> String {
+    r#"{"schedule_id":"s1","schedule_name":"BioBizz","flower_weeks":4,"fitted_at":"2026-11-01T10:00:00Z","days":[
+        {"grow_day":5,"phase":"Veg","week":null,"doses":[{"name":"Bio Grow","unit":"ml_per_l","group":"","note":null,"dose":{"min":2000,"max":4000}}]},
+        {"grow_day":19,"phase":"Flower","week":3,"doses":[{"name":"CalMag","unit":"ml_per_l","group":"","note":null,"dose":{"min":1000,"max":1000}},{"name":"Bio Bloom","unit":"ml_per_l","group":"","note":null,"dose":{"min":2000,"max":4000}}]},
+        {"grow_day":140,"phase":"Water","week":null,"doses":[]}]}"#.to_string()
+}
+
 fn forecast_json(today: i64) -> String {
     format!(r#"{{"today_day":{today}}}"#)
 }
 
+/// The section with a no-op "Log this feed" sink.
 fn section(grow_id: &str) -> Mounted<impl IntoView + 'static> {
+    section_with(grow_id, Callback::new(|_| {}))
+}
+
+fn section_with(grow_id: &str, on_log_feed: Callback<String>) -> Mounted<impl IntoView + 'static> {
     let grow_id = grow_id.to_string();
     Mounted::new(move || {
+        let on_log_feed = on_log_feed;
         with_i18n(move || {
             with_router(move || {
                 let grow_id = grow_id;
-                view! { <crate::feed::FeedSection grow_id /> }
+                view! { <crate::feed::FeedSection grow_id on_log_feed /> }
             })
         })
     })
@@ -170,7 +185,7 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
     // Prototype This-Week metrics: column gap and a dashed rule per
     // product row, so a dose reads inside its own cell (D143).
     let list = mount
-        .q("ul.grid.gap-x-6")
+        .q("ol.grid.gap-x-6")
         .expect("this-week list with prototype gap");
     assert!(
         classes(&list).contains("gap-y-1.5"),
@@ -198,6 +213,75 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
         classes(&amount).contains("tabular-nums"),
         "dose classes: {:?}",
         classes(&amount)
+    );
+}
+
+// "Log this feed" (D167): the this-week card numbers the doses in
+// mix order (D168) and hands that recipe to the grow page, which
+// opens the Feed form with it — one tap from the schedule to the form.
+#[wasm_bindgen_test]
+async fn feed_section_log_this_feed_hands_over_the_numbered_recipe() {
+    fresh_environment();
+    let _stub = FetchStub::new(|method, url, _body| {
+        if method == "GET" && url.ends_with("/api/grows/g1/feed/plan") {
+            return (200, plan_json_two_doses());
+        }
+        if method == "GET" && url.ends_with("/api/grows/g1/forecast") {
+            return (200, forecast_json(19));
+        }
+        (404, String::new())
+    });
+    let logged = RwSignal::new(None::<String>);
+    let sink = logged;
+    let mount = section_with("g1", Callback::new(move |recipe| sink.set(Some(recipe))));
+    wait_text(&mount, "This week").await;
+    let text = mount.text();
+    assert!(
+        text.contains("Mix in this order."),
+        "mix-order hint: {text:?}"
+    );
+    // Numbered rows, in chart order.
+    let list = mount.q("ol.grid.gap-x-6").expect("ordered this-week list");
+    assert_eq!(
+        list.tag_name(),
+        "OL",
+        "an ordered list carries the sequence"
+    );
+    let rows = mount.q_all("ol.grid.gap-x-6 > li");
+    let numbers = mount.q_all("ol.grid.gap-x-6 > li > span[aria-hidden='true']");
+    let shown = |els: &[web_sys::Element]| {
+        els.iter()
+            .map(|el| el.text_content().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows.len(), 2, "one row per product");
+    assert_eq!(
+        shown(&numbers),
+        ["1", "2"],
+        "row numbers: {:?}",
+        shown(&numbers)
+    );
+    let first = rows[0].text_content().unwrap_or_default();
+    assert!(
+        first.starts_with('1') && first.contains("CalMag"),
+        "CalMag first: {first:?}"
+    );
+    // The button hands over the numbered recipe.
+    let button = mount
+        .q_all("button")
+        .into_iter()
+        .find(|b| {
+            b.text_content()
+                .is_some_and(|t| t.contains("Log this feed"))
+        })
+        .expect("log-this-feed button");
+    click(&button);
+    let recipe = try_wait_for(&mut || logged.get().is_some()).await;
+    assert!(recipe, "callback ran");
+    assert_eq!(
+        logged.get().as_deref(),
+        Some("1. CalMag 1 ml/L\n2. Bio Bloom 2–4 ml/L"),
+        "recipe numbered in mix order"
     );
 }
 
