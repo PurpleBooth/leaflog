@@ -1,101 +1,67 @@
 //! Grows UI (spec §4.2, §4.3): grow list/creation and the grow detail
-//! page with the quick-add bar (D167), the timeline, plant management and
-//! the photo gallery (uploads ride the quick-add Foto form, D144).
+//! page with the quick-add bar (D167), the entry draft it opens (D178), the
+//! timeline, plant management and the photo gallery (uploads ride the Foto
+//! form, D144).
 
-use crate::phase_pick::{self, phase_from_label, picker_phases};
-use crate::quick_add::{QuickAddBar, QuickAddDialog, pickers, prefilled};
-use futures::future::Either;
-use gloo_timers::callback::Timeout;
-use gloo_timers::future::TimeoutFuture;
+use crate::phase_pick::{self, picker_phases};
+use crate::quick_add::{QuickAddBar, QuickAddDialog, pickers};
 use leaflog_core::Phase;
-use leaflog_core::actions::{ActionDetails, ActionType};
+use leaflog_core::actions::{ActionDetails, ActionType, FactField, FactSpec, FactUnit, FactValue};
 use leaflog_core::grows::{
     ActionEntry, ActionInput, Grow, GrowInput, GrowStatus, PhotoperiodType, Plant, PlantInput,
     Tolerance,
 };
-use leaflog_core::units::Measure;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos::web_sys::FormData;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use serde::de::DeserializeOwned;
-use std::future::Future;
 use wasm_bindgen::JsCast;
 
 use crate::ErrorIf;
 use crate::api::{self, ApiFailure};
+use crate::entry_draft::EntryDraft;
 use crate::env_section::EnvironmentSection;
 use crate::feed::FeedSection;
 use crate::gantt::GanttTimeline;
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
 use crate::last_used;
+use crate::loader::{Loader, get};
 use crate::non_empty;
 use crate::onboarding::OnboardingWizard;
 use crate::route_href;
 use crate::schedules::ScheduleSummary;
 use crate::ui;
-use crate::ui::{
-    CardTitle, Chip, EmptyState, Fact, FactGrid, PendingUndo, UNDO_WINDOW_MS, UndoBanner,
-    live_undo, now_ms,
-};
+use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid, UndoBanner};
+
+/// The phase-picker form's element id; the quick-add dialog's Set-phase
+/// entry moves focus here.
+pub const PHASE_PICKER_ID: &str = "phase-picker";
 
 /// The grows overview page.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowsPage() -> impl IntoView {
     let i18n = use_i18n();
-    let grows = RwSignal::<Vec<Grow>>::new(Vec::new());
-    let error = RwSignal::<Option<String>>::new(None);
-    let loading = RwSignal::<bool>::new(true);
+    let list = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
+    let grows = Signal::derive(move || list.data().get().unwrap_or_default());
+    let error = list.error();
+    let loading = Signal::derive(move || !list.settled().get() || list.loading().get());
     let form_open = RwSignal::<bool>::new(false);
     let draft = RwSignal::<GrowInput>::new(empty_grow());
 
-    // One fetch: the grows list is the page's only resource, so the
-    // error banner tri-states exactly that request.
-    let refresh = move || {
-        loading.set(true);
-        spawn_local(async move {
-            let path = "api/grows";
-            let timeout_message = td_string!(
-                i18n.get_locale_untracked(),
-                errors.request_timeout,
-                path = path
-            );
-            match fetch_list::<Vec<Grow>>(path, timeout_message).await {
-                Ok(list) => {
-                    grows.set(list);
-                    error.set(None);
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            loading.set(false);
-        });
-    };
-    Effect::new(move |_| {
-        refresh();
-    });
+    Effect::new(move |_| list.load());
 
     // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        spawn_local(async move {
-            match api::post::<GrowInput, Grow>("api/grows", &draft.get()).await {
-                Ok(_) => {
-                    form_open.set(false);
-                    error.set(None);
-                    refresh();
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        list.run(
+            async move { api::post::<GrowInput, Grow>("api/grows", &draft.get_untracked()).await },
+            move |_| {
+                form_open.set(false);
+                list.refresh();
+            },
+        );
     };
 
     view! {
@@ -112,16 +78,9 @@ pub fn GrowsPage() -> impl IntoView {
 
             <Show when=move || error.get().is_some()>
                 // A retry keeps the old banner up while its requests
-                // run, so the button stays visible through the stall.
-                // Gate the action on both states: a second click
-                // mid-stall would run an overlapping refresh whose
-                // stale task re-raises the banner a healed run just
-                // cleared.
-                <button class="btn btn-sm mt-2" on:click=move |_| {
-                    if error.get().is_some() && !loading.get() {
-                        refresh();
-                    }
-                }>
+                // run, so the button stays visible through the stall
+                // (the loader gates the click on both states).
+                <button class="btn btn-sm mt-2" on:click=move |_| list.retry()>
                     {t!(i18n, grows.retry)}
                 </button>
             </Show>
@@ -260,46 +219,28 @@ pub fn timeline_entry_in_zone(
                     {"×"}
                 </button>
             </div>
-            {has_facts(&facts).then(move || {
-                view! {
-                    <FactGrid>
-                        {facts.volume_ml.map(|volume| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.volume).into_owned())>
-                                {move || Measure::Volume.format(volume, units.get(), crate::decimal_style(locale))}
+            {facts.has_facts().then(move || {
+                let rows = FactField::all()
+                    .into_iter()
+                    .filter_map(|field| {
+                        let value = facts.get(field).filter(FactValue::is_set)?;
+                        let spec = field.spec();
+                        let wide = matches!(spec.unit, FactUnit::Text)
+                            .then_some("col-span-full whitespace-pre-line")
+                            .unwrap_or("");
+                        Some(view! {
+                            <Fact
+                                label=Signal::derive(move || {
+                                    labels::fact_label(locale, field, units.get())
+                                })
+                                class=wide
+                            >
+                                {move || spec.format(&value, units.get(), crate::decimal_style(locale))}
                             </Fact>
-                        })}
-                        {facts.input_ph.map(|ph| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.ph_in).into_owned())>
-                                {crate::chart::format_ph(ph, crate::decimal_style(locale))}
-                            </Fact>
-                        })}
-                        {facts.runoff_ph.map(|ph| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.ph_out).into_owned())>
-                                {crate::chart::format_ph(ph, crate::decimal_style(locale))}
-                            </Fact>
-                        })}
-                        {facts.input_ec_us.map(|ec| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.ec_in).into_owned())>
-                                {format!("{ec} µS/cm")}
-                            </Fact>
-                        })}
-                        {facts.runoff_ec_us.map(|ec| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.ec_out).into_owned())>
-                                {format!("{ec} µS/cm")}
-                            </Fact>
-                        })}
-                        {facts.plant_height_cm.map(|height| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.height).into_owned())>
-                                {move || Measure::Length.format(height, units.get(), crate::decimal_style(locale))}
-                            </Fact>
-                        })}
-                        {facts.recipe.clone().filter(|recipe| !recipe.trim().is_empty()).map(|recipe| view! {
-                            <Fact label=Signal::derive(move || td_string!(locale, grow.recipe).into_owned()) class="col-span-full whitespace-pre-line">
-                                {recipe}
-                            </Fact>
-                        })}
-                    </FactGrid>
-                }
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                view! { <FactGrid>{rows}</FactGrid> }
             })}
             {notes.map(|notes| view! {
                 <p class="mt-2 text-base-content/70">{notes}</p>
@@ -338,16 +279,11 @@ pub fn GrowsRoute() -> impl IntoView {
 /// wizard, nav rework 2026-11-22) with no grows at all.
 #[component]
 pub fn Landing() -> impl IntoView {
-    let picked = RwSignal::<Option<String>>::new(None);
-    Effect::new(move |_| {
-        spawn_local(async move {
-            match api::get::<Vec<Grow>>("api/grows").await {
-                Ok(grows) => picked.set(Some(pick_landing_grow(&grows))),
-                // A failed fetch is the Grows page's problem to show.
-                Err(_) => picked.set(None),
-            }
-        });
-    });
+    let i18n = use_i18n();
+    let landing = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
+    let picked =
+        Signal::derive(move || landing.data().get().map(|grows| pick_landing_grow(&grows)));
+    Effect::new(move |_| landing.load());
     view! {
         <Show
             when=move || {
@@ -380,6 +316,31 @@ fn pick_landing_grow(grows: &[Grow]) -> String {
         .map_or_else(String::new, |grow| grow.id.clone())
 }
 
+/// The grow overview page's bundle: one load cycle fetches all four
+/// requests and takes the first failure (D180).
+#[derive(Debug, Clone)]
+struct Detail {
+    grow: Grow,
+    plants: Vec<Plant>,
+    actions: Vec<ActionEntry>,
+    forecast: api::Forecast,
+}
+
+impl Detail {
+    #[allow(clippy::future_not_send)] // see docs/DECISIONS.md
+    async fn fetch(id: String, i18n: leptos_i18n::I18nContext<Locale>) -> Result<Self, ApiFailure> {
+        let base = format!("api/grows/{id}");
+        Ok(Self {
+            grow: get(i18n, &base).await?,
+            plants: get(i18n, &format!("{base}/plants")).await?,
+            actions: get(i18n, &format!("{base}/actions?limit=200")).await?,
+            // The phase-day badge rides the same refresh, so a new
+            // phase pick re-anchors it without a reload.
+            forecast: get(i18n, &format!("{base}/forecast")).await?,
+        })
+    }
+}
+
 /// The grow overview page: logging loop, environment (live tiles and
 /// history charts under one shared window control, env-section
 /// ticket 01), forecast, feed schedule, timeline, plants and the photo
@@ -390,61 +351,35 @@ fn pick_landing_grow(grows: &[Grow]) -> String {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     let i18n = use_i18n();
-    let grow = RwSignal::<Option<Grow>>::new(None);
-    let plants = RwSignal::<Vec<Plant>>::new(Vec::new());
-    let actions = RwSignal::<Vec<ActionEntry>>::new(Vec::new());
+    let detail = Loader::new(i18n, move || Detail::fetch(grow_id.get_untracked(), i18n));
+    let detail_data = detail.data();
+    let grow = Signal::derive(move || detail_data.get().map(|current| current.grow));
+    let plants = Signal::derive(move || {
+        detail_data
+            .get()
+            .map_or_else(Vec::new, |current| current.plants)
+    });
     // Evidence for the environment section's lazy reservation: the
     // pH/EC charts read the action log, so any log entry carrying a
     // pH/EC reading means a Root zone chart can render even with no
     // sensor bound (see EnvironmentSection).
     let has_feed_log = Signal::derive(move || {
-        actions.with(|all| {
-            all.iter().any(|entry| {
-                let details = &entry.details;
-                details.input_ph.is_some()
-                    || details.runoff_ph.is_some()
-                    || details.input_ec_us.is_some()
-                    || details.runoff_ec_us.is_some()
+        detail_data.with(|current| {
+            current.as_ref().is_some_and(|current| {
+                current.actions.iter().any(|entry| {
+                    FactField::all().into_iter().any(|field| {
+                        matches!(field.spec().unit, FactUnit::Ph | FactUnit::MicroSiemens)
+                            && entry.details.get(field).is_some()
+                    })
+                })
             })
         })
     });
-    let story_revision = RwSignal::new(0);
     let selected_plants = RwSignal::<Vec<String>>::new(Vec::new());
     let timezone = RwSignal::new(String::new());
-    let forecast = RwSignal::<Option<api::Forecast>>::new(None);
-    let error = RwSignal::<Option<String>>::new(None);
-
-    let chip = RwSignal::<Option<ActionType>>::new(None);
-    let draft = RwSignal::<ActionInput>::new(empty_action("UTC"));
-    // Photo files staged by the quick-add Foto form; cleared after
-    // every save, so a later non-photo entry uploads nothing.
-    let photo_files = RwSignal::<Vec<leptos::web_sys::File>>::new(Vec::new());
-    // Set once a quick-add entry saves; cleared the moment the next
-    // entry is picked, so the note always names the latest save.
-    let just_logged = RwSignal::new(false);
-    // The confirmation is a flash, not a landing page: clear it on
-    // the same cadence as the undo window so it never reads stale
-    // after undoing the entry it announced.
-    Effect::new(move |_| {
-        if just_logged.get() {
-            Timeout::new(
-                u32::try_from(crate::ui::UNDO_WINDOW_MS).unwrap_or(0),
-                move || {
-                    just_logged.set(false);
-                },
-            )
-            .forget();
-        }
-    });
-    Effect::new(move |_| {
-        if chip.get().is_some() {
-            just_logged.set(false);
-        }
-        // Staged files belong to the Foto form; picking another chip
-        // (or closing the picker) drops them, so a later Water entry
-        // can never upload a stale selection.
-        photo_files.set(Vec::new());
-    });
+    let forecast = Signal::derive(move || detail_data.get().map(|current| current.forecast));
+    let error = detail.error();
+    let entry = EntryDraft::new(timezone, selected_plants, error);
 
     // The phase picker (D073): the grow's photoperiod toggle decides
     // the Flowering mapping — a photoperiod grow records the flip, an
@@ -459,249 +394,21 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             .unwrap_or_default()
     });
 
-    // The quick-add bar and the dialog behind "More…" share one pair
-    // of pick handlers (D167): both open the form pre-filled with the
-    // values logged last time, the dialog also closes itself.
     let dialog_open = RwSignal::new(false);
-    let (pick, pick_phase_action) = pickers(
-        chip,
-        draft,
-        pick_phase,
-        pick_date,
-        selected_plants,
-        timezone.into(),
-        dialog_open,
-    );
-
-    // "Log this feed" (D167) opens the Feed form with the week's mix
-    // order (D168) as the recipe.
-    let log_feed = move |recipe: String| {
-        let remembered = last_used::load(ActionType::Feed);
-        let mut input = prefilled(
-            ActionType::Feed,
-            &timezone.get_untracked(),
-            &selected_plants.get_untracked(),
-            remembered,
-        );
-        input.details.recipe = Some(recipe);
-        draft.set(input);
-        chip.set(Some(ActionType::Feed));
-        focus_card("quick-add-form");
-    };
+    let (pick, pick_phase_action) = pickers(entry, pick_phase, pick_date, dialog_open);
 
     // Every successful grow mutation refreshes the story too. The
-    // resource skips an unchanged revision to avoid repeated history calls.
-    let refresh = move || {
-        story_revision.update(|revision| *revision += 1);
-        let id = grow_id.get();
-        spawn_local(async move {
-            let base = format!("api/grows/{id}");
-            match api::get::<Grow>(&base).await {
-                Ok(value) => grow.set(Some(value)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            match api::get::<Vec<Plant>>(&format!("{base}/plants")).await {
-                Ok(value) => plants.set(value),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            match api::get::<Vec<ActionEntry>>(&format!("{base}/actions?limit=200")).await {
-                Ok(value) => actions.set(value),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            // The phase-day badge rides the same refresh, so a new
-            // phase pick re-anchors it without a reload.
-            match api::get::<api::Forecast>(&format!("{base}/forecast")).await {
-                Ok(value) => forecast.set(Some(value)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
+    // story skips an unchanged revision to avoid repeated history calls.
+    let refresh = move || detail.refresh();
     Effect::new(move |_| {
         grow_id.track();
         refresh();
     });
 
-    // Undoable entry deletes (D126): deleting a single timeline entry
-    // needs no confirmation — the capture below lets one Undo replay
-    // it. One banner, last delete wins: dismissing, undoing or letting
-    // the window lapse clears the whole stack, so an earlier delete can
-    // never resurface after a newer one. The whole-grow delete on the
-    // edit page keeps its confirmation dialog (its cascade removes
-    // photos, which no undo can bring back).
-    let undo_pending = RwSignal::<Vec<PendingUndo<(String, ActionInput)>>>::new(Vec::new());
-    let undo_message = RwSignal::<Option<String>>::new(None);
-    let dismiss_undo = move || {
-        undo_pending.set(Vec::new());
-        undo_message.set(None);
-    };
-    let undo_delete = move || {
-        let records = undo_pending.get();
-        let Some(record) = live_undo(&records, now_ms(), UNDO_WINDOW_MS).cloned() else {
-            // The window lapsed between the timer firing and the
-            // click — the same as dismissing.
-            dismiss_undo();
-            return;
-        };
-        dismiss_undo();
-        let id = grow_id.get();
-        spawn_local(async move {
-            let (_, input) = record.payload;
-            // Undo re-POSTs the captured payload; the backend mints a
-            // new id and re-derives phase and grow day from the same
-            // occurred_at (D126 — ids are internal).
-            match api::post::<ActionInput, ActionEntry>(&format!("api/grows/{id}/actions"), &input)
-                .await
-            {
-                Ok(_) => {
-                    error.set(None);
-                    refresh();
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
-    let delete_entry = move |entry: ActionEntry| {
-        undo_pending.update(|records| {
-            records.push(PendingUndo {
-                recorded_at_ms: now_ms(),
-                payload: (entry.id.clone(), entry_to_input(&entry)),
-            });
-        });
-        undo_message.set(Some(
-            td_string!(i18n.get_locale_untracked(), entries.deleted).into_owned(),
-        ));
-        let entry_id = entry.id;
-        spawn_local(async move {
-            // The delete endpoint is global (api/actions/{id}); the
-            // grow-scoped route only lists and creates.
-            match api::delete(&format!("api/actions/{entry_id}")).await {
-                Ok(()) => {
-                    error.set(None);
-                    refresh();
-                }
-                Err(failure) => {
-                    // The entry is still on the timeline: drop exactly
-                    // this delete's record (keyed by the entry id, so
-                    // a millisecond collision between two rapid
-                    // deletes cannot take the wrong one) — Undo must
-                    // not re-create a duplicate.
-                    undo_pending
-                        .update(|records| records.retain(|record| record.payload.0 != entry_id));
-                    let caption = undo_pending.with(|records| {
-                        live_undo(records, now_ms(), UNDO_WINDOW_MS).map(|_| {
-                            td_string!(i18n.get_locale_untracked(), entries.deleted).into_owned()
-                        })
-                    });
-                    undo_message.set(caption);
-                    error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
-                }
-            }
-        });
-    };
-
     // prevent_default first — see docs/DECISIONS.md D061.
-    //
-    // A Foto entry with staged files posts the entry first and the
-    // files second: the entry's id arrives in the response and rides
-    // the multipart as `action_log_id`, so the gallery photo links
-    // back to the timeline entry that logged it. The upload runs
-    // after the entry saved. A failed upload leaves the entry (with
-    // its error surfaced) — the photo can be re-uploaded from the
-    // gallery, not silently lost with the entry.
-    let story_add = move |(date, kind): (String, ActionType)| {
-        let remembered = last_used::load(kind);
-        let mut input = prefilled(
-            kind,
-            &timezone.get_untracked(),
-            &selected_plants.get_untracked(),
-            remembered,
-        );
-        if !date.is_empty() {
-            input.occurred_at = format!("{date}T12:00");
-        }
-        draft.set(input);
-        chip.set(Some(kind));
-        focus_card("quick-add-form");
-    };
-
     let save_action = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let id = grow_id.get();
-        spawn_local(async move {
-            let input = draft.get();
-            if input.action_type == ActionType::Photo {
-                let files = photo_files.get_untracked();
-                let mut failed = false;
-                for file in &files {
-                    let form = FormData::new().expect("FormData constructs");
-                    form.append_with_blob("file", file)
-                        .expect("appending a blob cannot fail");
-                    form.append_with_str("captured_at", &input.occurred_at)
-                        .expect("appending a string cannot fail");
-                    for plant_id in &input.plant_ids {
-                        form.append_with_str("plant_id", plant_id)
-                            .expect("appending a string cannot fail");
-                    }
-                    if let Err(failure) =
-                        api::post_form(&format!("api/grows/{id}/photos"), &form).await
-                    {
-                        error.set(Some(api::failure_text(
-                            &failure,
-                            i18n.get_locale_untracked(),
-                        )));
-                        failed = true;
-                    }
-                }
-                if !failed {
-                    chip.set(None);
-                    photo_files.set(Vec::new());
-                    error.set(None);
-                    just_logged.set(true);
-                }
-                story_revision.update(|revision| *revision += 1);
-                refresh();
-                return;
-            }
-            match api::post::<ActionInput, ActionEntry>(
-                &format!("api/grows/{id}/actions?local_time=true"),
-                &input,
-            )
-            .await
-            {
-                Ok(entry) => {
-                    chip.set(None);
-                    photo_files.set(Vec::new());
-                    error.set(None);
-                    just_logged.set(true);
-                    last_used::store(input.action_type, &input.details);
-                    flash_new_entry(&entry.id);
-                    story_revision.update(|revision| *revision += 1);
-                    refresh();
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        entry.save(grow_id.get(), refresh);
     };
 
     // Recording a phase pick writes the transition event (D073); the
@@ -723,50 +430,41 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
         };
         let date = day.get(..10).unwrap_or_default().to_owned();
         let input = phase_pick::pick_input(phase, photoperiod, format!("{date}T12:00:00"));
-        spawn_local(async move {
-            match api::post::<ActionInput, ActionEntry>(&format!("api/grows/{id}/actions"), &input)
-                .await
-            {
-                Ok(_) => {
-                    pick_phase.set(None);
-                    pick_date.set(String::new());
-                    error.set(None);
-                    refresh();
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        detail.run(
+            async move {
+                api::post::<ActionInput, ActionEntry>(&format!("api/grows/{id}/actions"), &input)
+                    .await
+            },
+            move |_| {
+                pick_phase.set(None);
+                pick_date.set(String::new());
+                detail.refresh();
+            },
+        );
     };
 
     let add_plant = move |_ev: leptos::ev::MouseEvent| {
         let id = grow_id.get();
-        spawn_local(async move {
-            let name = t_string!(
-                i18n,
-                grow.plant_default_name,
-                count = plants.get().len() + 1
-            );
-            match api::post::<PlantInput, Plant>(
-                &format!("api/grows/{id}/plants"),
-                &PlantInput {
-                    name,
-                    wet_g: None,
-                    dry_g: None,
-                    trimmed_g: None,
-                },
-            )
-            .await
-            {
-                Ok(_) => refresh(),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        let name = t_string!(
+            i18n,
+            grow.plant_default_name,
+            count = plants.get().len() + 1
+        );
+        detail.run(
+            async move {
+                api::post::<PlantInput, Plant>(
+                    &format!("api/grows/{id}/plants"),
+                    &PlantInput {
+                        name,
+                        wet_g: None,
+                        dry_g: None,
+                        trimmed_g: None,
+                    },
+                )
+                .await
+            },
+            move |_| refresh(),
+        );
     };
 
     view! {
@@ -800,14 +498,12 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                             view! { <Chip>{label}</Chip> }
                                         })}
                                         {move || {
-                                            forecast.get().and_then(|data| {
-                                                phase_from_label(&data.phase).map(|phase| view! {
-                                                    <Chip id="phase-day">
-                                                        {labels::phase_label(i18n.get_locale(), phase)}
-                                                        {" · "}
-                                                        {td_string!(i18n.get_locale(), grow.day, day = data.phase_day.to_string())}
-                                                    </Chip>
-                                                })
+                                            forecast.get().map(|data| view! {
+                                                <Chip id="phase-day">
+                                                    {labels::phase_label(i18n.get_locale(), data.phase)}
+                                                    {" · "}
+                                                    {td_string!(i18n.get_locale(), grow.day, day = data.phase_day.to_string())}
+                                                </Chip>
                                             })
                                         }}
                                         {archived
@@ -819,10 +515,6 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                                 view! { <Chip>{status}</Chip> }
                                             })}
                                     </div>
-                                    // The quick-add bar lives in the header
-                                    // (the loop's first tap); the chosen
-                                    // form opens right below it. Set phase
-                                    // rides the dialog behind "More…" (D148).
                                     <div class="flex items-center gap-2 ml-auto">
                                         <QuickAddBar pick open=dialog_open dock=false />
                                         <A href=route_href(&format!("/grows/{}/edit", current.id))
@@ -856,23 +548,23 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             // phase card (D148) is the Set-phase branch of the same
             // loop: it reuses the picker's pick/save signals, which
             // the quick-add dialog seeds.
-            <Show when=move || chip.get().is_some()>
+            <Show when=move || entry.is_open()>
                 <form
                     id="quick-add-form"
                     tabindex="-1"
                     class={format!("{} mt-4", ui::card())}
                     on:submit=save_action
                 >
-                    <ActionForm draft kind=chip photo_files plants />
+                    <ActionForm draft=entry.draft() kind=entry.chip() photo_files=entry.photo_files() plants />
                     <div class="flex flex-wrap gap-2 mt-4">
                         <button class="btn btn-primary btn-sm" type="submit">{t!(i18n, grow.quick_add_log)}</button>
-                        <button class="btn btn-sm" type="button" on:click=move |_| chip.set(None)>{t!(i18n, grows.cancel)}</button>
+                        <button class="btn btn-sm" type="button" on:click=move |_| entry.close()>{t!(i18n, grows.cancel)}</button>
                     </div>
                 </form>
             </Show>
             <Show when=move || pick_phase.get().is_some()>
                 <form
-                    id="phase-picker"
+                    id=PHASE_PICKER_ID
                     tabindex="-1"
                     class={format!("{} mt-4", ui::card())}
                     on:submit=save_pick
@@ -885,7 +577,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                     .map_or(String::new(), |phase| phase.label().to_owned())
                                 on:change=move |ev| {
                                     let value = event_target_value(&ev);
-                                    pick_phase.set(phase_from_label(&value));
+                                    pick_phase.set(Phase::from_label(&value));
                                 }
                             >
                                 {picker_phases()
@@ -916,7 +608,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                 </form>
             </Show>
             {move || {
-                just_logged.get().then(|| {
+                entry.just_logged().get().then(|| {
                     view! {
                         <p class="mt-2 mb-0 text-sm text-base-content/70" role="status">
                             {t!(i18n, grow.logged_note)}
@@ -930,16 +622,29 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             <h3>{t!(i18n, grow.forecast)}</h3>
             <GanttTimeline grow_id=grow_id.get() />
 
-            <FeedSection grow_id=grow_id.get() on_log_feed=Callback::new(log_feed) />
+            <FeedSection grow_id=grow_id.get() on_log_feed=Callback::new(move |recipe| entry.open_feed(recipe)) />
 
-            <UndoBanner message=undo_message.into() on_undo=undo_delete on_dismiss=dismiss_undo />
-            <crate::story::Story grow_id plants=plants.into() selected_plants timezone revision=story_revision.into() on_add=Callback::new(story_add) on_delete=Callback::new(delete_entry) />
+            <UndoBanner
+                message=entry.undo_message().into()
+                on_undo=move || entry.undo_delete(grow_id.get(), refresh)
+                on_dismiss=move || entry.dismiss_undo()
+            />
+            <crate::story::Story
+                grow_id
+                plants
+                selected_plants
+                timezone
+                revision=detail.revision()
+                on_add=Callback::new(move |(date, kind): (String, ActionType)| {
+                    let day = (!date.is_empty()).then_some(date);
+                    entry.open(kind, day, last_used::load(kind));
+                })
+                on_delete=Callback::new(move |row| entry.delete_entry(row, refresh))
+            />
             <button class="btn btn-sm mt-4" type="button" on:click=add_plant>{t!(i18n, grow.add_plant)}</button>
 
             <p><A href=route_href("/grows")>{t!(i18n, grow.all_grows)}</A></p>
 
-            // The phone dock (D167): the same bar pinned to the bottom
-            // edge, so the first tap is in thumb reach anywhere on the page.
             <QuickAddBar pick open=dialog_open dock=true />
         </section>
     }
@@ -956,7 +661,9 @@ pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
     let schedules = RwSignal::new(Vec::<ScheduleSummary>::new());
     Effect::new(move |_| {
         spawn_local(async move {
-            if let Ok(list) = api::get::<Vec<ScheduleSummary>>("api/schedules").await {
+            if let Ok(list) =
+                crate::loader::get::<Vec<ScheduleSummary>>(i18n, "api/schedules").await
+            {
                 schedules.set(list);
             }
         });
@@ -1155,7 +862,7 @@ fn ActionForm(
     draft: RwSignal<ActionInput>,
     kind: RwSignal<Option<ActionType>>,
     photo_files: RwSignal<Vec<leptos::web_sys::File>>,
-    plants: RwSignal<Vec<Plant>>,
+    plants: Signal<Vec<Plant>>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let units = crate::presentation_units();
@@ -1176,43 +883,13 @@ fn ActionForm(
 
             {move || {
                 let d = draft;
-                let kind = kind.get()?;
-                Some(match kind {
-                    ActionType::Water => view! {
-                        {can_fields(i18n, units, d)}
-                    }
-                        .into_any(),
-                    ActionType::Feed => view! {
-                        {can_fields(i18n, units, d)}
-                        {text_field(
-                            Signal::derive(move || t_string!(i18n, form.recipe).into_owned()),
-                            Signal::derive(move || t_string!(i18n, form.recipe_placeholder).into_owned()),
-                            d,
-                            |a| a.details.recipe.clone().unwrap_or_default(),
-                            |a, v| a.details.recipe = non_empty(v),
-                        )}
-                    }
-                        .into_any(),
-                    ActionType::Measurement => view! {
-                        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.height_cm, unit = Measure::Length.symbol(units.get())).into_owned()), Measure::Length, d, |a| a.details.plant_height_cm, |a, v| a.details.plant_height_cm = v)}
-                    }
-                        .into_any(),
-                    ActionType::LightChange => view! {
-                        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.canopy_cm, unit = Measure::Length.symbol(units.get())).into_owned()), Measure::Length, d, |a| a.details.height_cm, |a, v| a.details.height_cm = v)}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.dim_pct).into_owned()), "5", d, |a| a.details.dim_pct.map(f64::from), |a, v| a.details.dim_pct = clamp_int(v))}
-                    }
-                        .into_any(),
-                    ActionType::TrichomeCheck => view! {
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.cloudy_pct).into_owned()), "5", d, |a| a.details.cloudy_pct.map(f64::from), |a, v| a.details.cloudy_pct = clamp_int(v))}
-                        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.amber_pct).into_owned()), "5", d, |a| a.details.amber_pct.map(f64::from), |a, v| a.details.amber_pct = clamp_int(v))}
-                    }
-                        .into_any(),
-                    ActionType::Harvest => view! {
-                        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.wet_weight_g, unit = Measure::Weight.symbol(units.get())).into_owned()), Measure::Weight, d, |a| a.details.weight_g, |a, v| a.details.weight_g = v)}
-                    }
-                        .into_any(),
-                    _ => ().into_any(),
-                })
+                Some(
+                    kind.get()?
+                        .facts()
+                        .iter()
+                        .map(|spec| fact_field(i18n, units, *spec, d))
+                        .collect::<Vec<_>>(),
+                )
             }}
 
             <ui::Field label=Signal::derive(move || t_string!(i18n, form.notes).into_owned()) class="col-span-full">
@@ -1376,29 +1053,6 @@ fn ActionForm(
     }
 }
 
-/// Scrolls a freshly logged entry into view and flashes it once the
-/// re-rendered timeline carries its anchor: the form sits at the top
-/// of the grow page while the entry lands at the bottom, so feedback
-/// has to travel (impeccable critique).
-fn flash_new_entry(id: &str) {
-    let anchor = format!("entry-{id}");
-    spawn_local(async move {
-        // The story refresh re-renders on the next ticks; poll briefly
-        // for the anchor instead of guessing a fixed delay.
-        for _ in 0..20 {
-            if let Some(element) = leptos::web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id(&anchor))
-            {
-                element.scroll_into_view();
-                let _ = element.class_list().add_1("entry-flash");
-                return;
-            }
-            TimeoutFuture::new(100).await;
-        }
-    });
-}
-
 /// Converts an optional form float into an integer field after
 /// rounding.
 // f64 -> i64 is the one unavoidable primitive cast; the saturating
@@ -1409,84 +1063,68 @@ fn clamp_int<T: TryFrom<i64>>(value: Option<f64>) -> Option<T> {
     value.and_then(|value| T::try_from(value.round() as i64).ok())
 }
 
-/// One labelled numeric input bound to a spot in the draft's details.
-/// Hands focus to the card that just opened on the next frame, so
-/// the tap that started the flow continues in the form.
-fn focus_card(id: &'static str) {
-    request_animation_frame(move || {
-        if let Some(card) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id(id))
-            && let Some(element) = card.dyn_ref::<web_sys::HtmlElement>()
-        {
-            let _ = element.focus();
-            element.scroll_into_view();
-        }
-    });
-}
-
-/// The watering-can fields Water and Feed share (spec §4.2): volume,
-/// then pH and EC in and out.
-fn can_fields(
+/// One row of the type's fact table as a form field: a textarea for
+/// text, a number input otherwise, both bound to the field through
+/// the draft's details (D177).
+fn fact_field(
     i18n: leptos_i18n::I18nContext<Locale>,
     units: Signal<leaflog_core::units::UnitSystem>,
+    spec: FactSpec,
     draft: RwSignal<ActionInput>,
 ) -> impl IntoView {
-    let d = draft;
-    view! {
-        {measure_field(Signal::derive(move || td_string!(i18n.get_locale(), form.volume_ml, unit = Measure::Volume.symbol(units.get())).into_owned()), Measure::Volume, d, |a| a.details.volume_ml, |a, v| a.details.volume_ml = v)}
-        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_in).into_owned()), "0.1", d, |a| a.details.input_ph, |a, v| a.details.input_ph = v)}
-        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), grow.ph_out).into_owned()), "0.1", d, |a| a.details.runoff_ph, |a, v| a.details.runoff_ph = v)}
-        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_in_us).into_owned()), "10", d, |a| a.details.input_ec_us.map(f64::from), |a, v| a.details.input_ec_us = clamp_int(v))}
-        {num_field(Signal::derive(move || td_string!(i18n.get_locale(), form.ec_out_us).into_owned()), "10", d, |a| a.details.runoff_ec_us.map(f64::from), |a, v| a.details.runoff_ec_us = clamp_int(v))}
-    }
-}
-
-/// A free-text field bound to a `String` slot of the action draft.
-fn text_field(
-    label: Signal<String>,
-    placeholder: Signal<String>,
-    draft: RwSignal<ActionInput>,
-    read: impl Fn(&ActionInput) -> String + Clone + Send + 'static,
-    write: impl Fn(&mut ActionInput, String) + Clone + Send + 'static,
-) -> impl IntoView {
-    view! {
-        <ui::Field label=label>
-            // A textarea, not a text input: the recipe is one line
-            // per product (the numbered mix order, D168) and a text
-            // input would strip the line breaks.
-            <textarea
-                class="textarea"
-                rows="3"
-                placeholder=move || placeholder.get()
-                prop:value=move || read(&draft.get())
-                on:input=move |ev| {
-                    let value = event_target_value(&ev);
-                    draft.update(|d| write(d, value));
-                }
+    let field = spec.field;
+    let label = Signal::derive(move || labels::fact_label(i18n.get_locale(), field, units.get()));
+    let read = move |input: &ActionInput| input.details.get(field).and_then(|value| value.number());
+    let write = move |input: &mut ActionInput, value: Option<f64>| {
+        input.details.set(field, value.map(FactValue::Number));
+    };
+    match spec.unit {
+        FactUnit::Text => view! {
+            <ui::Field label=label>
+                <textarea
+                    class="textarea"
+                    rows="3"
+                    prop:value=move || {
+                        draft.with(|input| {
+                            input
+                                .details
+                                .get(field)
+                                .and_then(FactValue::into_text)
+                                .unwrap_or_default()
+                        })
+                    }
+                    on:input=move |ev| {
+                        let text = non_empty(event_target_value(&ev)).map(FactValue::Text);
+                        draft.update(|input| input.details.set(field, text));
+                    }
+                />
+            </ui::Field>
+        }
+        .into_any(),
+        FactUnit::Measure(measure) => view! {
+            <ui::NumberField
+                label=label
+                step=spec.step
+                draft=draft
+                read=read
+                write=write
+                minimum=spec.min.unwrap_or("")
+                measure=measure
             />
-        </ui::Field>
+        }
+        .into_any(),
+        _ => view! {
+            <ui::NumberField
+                label=label
+                step=spec.step
+                draft=draft
+                read=read
+                write=write
+                minimum=spec.min.unwrap_or("")
+            />
+        }
+        .into_any(),
     }
-}
-
-fn num_field(
-    label: Signal<String>,
-    step: &'static str,
-    draft: RwSignal<ActionInput>,
-    read: impl Fn(&ActionInput) -> Option<f64> + Clone + Send + 'static,
-    write: impl Fn(&mut ActionInput, Option<f64>) + Clone + Send + 'static,
-) -> impl IntoView {
-    view! { <ui::NumberField label=label step=step draft=draft read=read write=write /> }
-}
-
-fn measure_field(
-    label: Signal<String>,
-    measure: Measure,
-    draft: RwSignal<ActionInput>,
-    read: impl Fn(&ActionInput) -> Option<f64> + Clone + Send + 'static,
-    write: impl Fn(&mut ActionInput, Option<f64>) + Clone + Send + 'static,
-) -> impl IntoView {
-    view! { <ui::NumberField label=label step="any" draft=draft read=read write=write minimum="0" measure=measure /> }
 }
 
 /// [`ui::NumberField`] for the [`GrowInput`] draft: type-annotated
@@ -1514,86 +1152,6 @@ fn grow_num_field(
             maximum=maximum
             placeholder="—"
         />
-    }
-}
-
-/// How long one grows-page list request may run before it is
-/// abandoned and tried again (a stalled request must never pin the
-/// page).
-const REQUEST_TIMEOUT_MS: u32 = 10_000;
-
-/// Fetches a JSON list for the grows page. A stalled request is
-/// retried once by itself, so the page heals without a hard refresh;
-/// a request that keeps timing out gives up. The timeout semantics
-/// live in [`retry_once_after_timeout`], which is generic and
-/// unit-tested natively — gloo's timer and request types are
-/// wasm-only, so this wrapper only wires them up.
-// WASM is single-threaded; the gloo timer/request types are not `Send`
-// and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)]
-async fn fetch_list<T: DeserializeOwned>(
-    path: &str,
-    timeout_message: String,
-) -> Result<T, ApiFailure> {
-    retry_once_after_timeout(
-        || api::get::<T>(path),
-        || TimeoutFuture::new(REQUEST_TIMEOUT_MS),
-        || ApiFailure {
-            status: 0,
-            message: Some(timeout_message.clone()),
-        },
-    )
-    .await
-}
-
-/// The grows-page list recovery (ticket 02) as pure control flow: at
-/// most two attempts, each raced against a fresh deadline. A stalled
-/// attempt — [`race_timeout`] yielding `None` — is retried once by
-/// itself; any other outcome is final, and a second stall gives up
-/// with `give_up()`. Generic over the attempt and deadline factories
-/// so the timeout/retry semantics are unit-testable natively (gloo-net
-/// and gloo-timers themselves are not).
-// WASM is single-threaded; the gloo timer/request types are not `Send`
-// and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)]
-async fn retry_once_after_timeout<T, E, Attempt, Deadline>(
-    mut attempt: impl FnMut() -> Attempt,
-    mut deadline: impl FnMut() -> Deadline,
-    give_up: impl FnOnce() -> E,
-) -> Result<T, E>
-where
-    Attempt: Future<Output = Result<T, E>>,
-    Deadline: Future<Output = ()>,
-{
-    for _ in 0..2 {
-        match race_timeout(attempt(), deadline()).await {
-            Some(Ok(value)) => return Ok(value),
-            Some(Err(failure)) => return Err(failure),
-            // The deadline lapsed with the request still in flight:
-            // fall through to the retry — or, on the second attempt,
-            // to the give-up error.
-            None => {}
-        }
-    }
-    Err(give_up())
-}
-
-/// Races one task against one deadline: `Some(outcome)` when the task
-/// lands first, `None` once the deadline lapses (the losing task
-/// future is dropped with the race, so a stalled request never
-/// lingers).
-// WASM is single-threaded; the gloo timer/request types are not `Send`
-// and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)]
-async fn race_timeout<T, D>(task: impl Future<Output = T>, deadline: D) -> Option<T>
-where
-    D: Future<Output = ()>,
-{
-    futures::pin_mut!(task);
-    futures::pin_mut!(deadline);
-    match futures::future::select(task, deadline).await {
-        Either::Left((outcome, _timer)) => Some(outcome),
-        Either::Right(((), _task)) => None,
     }
 }
 
@@ -1647,22 +1205,6 @@ pub fn empty_action(timezone: &str) -> ActionInput {
         notes: None,
         appearance_tags: Vec::new(),
     }
-}
-
-/// Whether any structured fact is set — an empty `<dl class="facts">`
-/// renders as dead margins, so it is omitted entirely. The recipe
-/// counts once it holds more than whitespace (D168).
-fn has_facts(details: &ActionDetails) -> bool {
-    details.volume_ml.is_some()
-        || details.input_ph.is_some()
-        || details.runoff_ph.is_some()
-        || details.input_ec_us.is_some()
-        || details.runoff_ec_us.is_some()
-        || details.plant_height_cm.is_some()
-        || details
-            .recipe
-            .as_deref()
-            .is_some_and(|recipe| !recipe.trim().is_empty())
 }
 
 /// `iso` as a short local stamp in `timezone` and the app locale;
@@ -1831,32 +1373,6 @@ mod landing_pick_tests {
 }
 
 #[cfg(test)]
-mod timeline_helpers {
-    use super::{ActionDetails, has_facts};
-
-    /// The facts grid is omitted unless at least one fact is set.
-    #[test]
-    fn facts_detected_only_when_a_field_is_set() {
-        assert!(!has_facts(&ActionDetails::default()));
-        let watered = ActionDetails {
-            volume_ml: Some(250.0),
-            ..ActionDetails::default()
-        };
-        assert!(has_facts(&watered));
-        let fed = ActionDetails {
-            recipe: Some("1. Bio Bloom 4 ml/L".into()),
-            ..ActionDetails::default()
-        };
-        assert!(has_facts(&fed));
-        let blank_recipe = ActionDetails {
-            recipe: Some("  ".into()),
-            ..ActionDetails::default()
-        };
-        assert!(!has_facts(&blank_recipe));
-    }
-}
-
-#[cfg(test)]
 mod substrate_glyph_tests {
     use super::substrate_glyph;
 
@@ -1873,69 +1389,6 @@ mod substrate_glyph_tests {
     fn unknown_or_empty_substrate_gets_no_glyph() {
         assert_eq!(substrate_glyph("perlite"), None);
         assert_eq!(substrate_glyph(""), None);
-    }
-}
-
-#[cfg(test)]
-mod timeout_retry_tests {
-    use super::retry_once_after_timeout;
-    use std::cell::Cell;
-    use std::future::{Future, pending, ready};
-    use std::pin::Pin;
-    use std::time::Duration;
-
-    /// A native deadline that lapses after `ms` milliseconds (std
-    /// thread + oneshot). gloo's timer is wasm-only, so the tests
-    /// drive the retry loop with plain futures instead.
-    fn native_deadline(ms: u64) -> Pin<Box<dyn Future<Output = ()>>> {
-        let (sender, receiver) = futures::channel::oneshot::channel();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(ms));
-            let _ = sender.send(());
-        });
-        Box::pin(async move {
-            let _ = receiver.await;
-        })
-    }
-
-    // The ticket-02 recovery: a stalled request is retried by itself,
-    // and the page takes the retry's answer — a fresh attempt, not
-    // the future that never answered.
-    #[test]
-    fn stalled_first_attempt_is_retried_and_the_retry_lands() {
-        let attempts = Cell::new(0_u32);
-        let outcome = futures::executor::block_on(retry_once_after_timeout(
-            || -> Pin<Box<dyn Future<Output = Result<&'static str, &'static str>>>> {
-                let stalled = attempts.get() == 0;
-                attempts.set(attempts.get() + 1);
-                if stalled {
-                    Box::pin(pending()) // the stalled request never answers
-                } else {
-                    Box::pin(ready(Ok("landed"))) // the retry answers
-                }
-            },
-            || native_deadline(1),
-            || "gave up",
-        ));
-        assert_eq!(outcome, Ok("landed"));
-        assert_eq!(attempts.get(), 2);
-    }
-
-    // A request that keeps timing out gives up: two attempts total,
-    // then the give-up error — never a page pinned forever.
-    #[test]
-    fn kept_stalling_gives_up_after_one_retry() {
-        let attempts = Cell::new(0_u32);
-        let outcome = futures::executor::block_on(retry_once_after_timeout(
-            || -> Pin<Box<dyn Future<Output = Result<&'static str, &'static str>>>> {
-                attempts.set(attempts.get() + 1);
-                Box::pin(pending()) // every attempt stalls
-            },
-            || native_deadline(1),
-            || "gave up",
-        ));
-        assert_eq!(outcome, Err("gave up"));
-        assert_eq!(attempts.get(), 2);
     }
 }
 

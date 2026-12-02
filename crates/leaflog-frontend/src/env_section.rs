@@ -17,28 +17,22 @@
 
 use std::collections::BTreeMap;
 
-use crate::api;
+use crate::ErrorIf;
 use crate::bindings::BindingsView;
-use crate::chart::{
-    BandEditor, HistoryChart, WindowToggles, format_ec_us, format_kpa, format_pct, format_ph,
-    format_ppm,
-};
+use crate::chart::{BandEditor, HistoryChart, WindowToggles};
 use crate::dashboard::EnvDashboard;
 use crate::i18n::{t_string, use_i18n};
 use crate::labels;
+use crate::loader::{Loader, get};
 use crate::route_href;
+use crate::storage::{self, StorageKey};
 use crate::ui;
 use crate::ui::SectionHeader;
-use leaflog_core::chart::{ChartGroup, chart_group};
-use leaflog_core::format::DecimalStyle;
+use leaflog_core::chart::ChartGroup;
+use leaflog_core::role::Role;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::components::A;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
-
-/// localStorage key holding the shared chart window as a wire label
-/// (`day` / `week` / `month`).
-const HISTORY_WINDOW_KEY: &str = "leaflog.history-window";
 
 /// Maps a stored value to a shared-window wire label. Only the three
 /// known labels survive; anything else (a missing key, a stale or
@@ -56,14 +50,8 @@ fn normalize_history_window(stored: &str) -> &'static str {
 /// One chart card the Environment section renders.
 #[derive(Debug, Clone, Copy)]
 struct SectionChart {
-    /// The wire role: the history query's `role` and the
-    /// [`chart_group`] input.
-    role: &'static str,
-    /// The card (and chip) title, one spelling per concept.
-    title: &'static str,
-    /// The card's value formatter (the locale's decimal style rides
-    /// along per call).
-    format_value: fn(f64, DecimalStyle) -> String,
+    /// The history query's role and the chart-group key.
+    role: Role,
     /// Whether a missing binding chips the role on the not-measured
     /// card. False for VPD (it derives from temperature + humidity,
     /// so one of those chips explains its absence) and for pH/EC
@@ -73,53 +61,39 @@ struct SectionChart {
 
 /// The section's cards in render order — the only roles a missing
 /// binding can hide here. The Air/Root-zone split comes from the
-/// core's [`chart_group`]; the backend gates its Air-group
-/// light-timeline work on the same table, so membership lives in
-/// exactly one place. Reservoir roles carry no card here, and light
+/// core's per-role table (`RoleSpec::group`); the backend gates its
+/// Air-group light-timeline work on the same table, so membership
+/// lives in exactly one place. Reservoir roles carry no card here, and light
 /// has no card either (ticket 05 folded it into the Air charts'
 /// night shading): both chip nowhere — the edit page still takes
 /// the binding, and the shading reads it.
 const SECTION_CHARTS: &[SectionChart] = &[
     SectionChart {
-        role: "temperature",
-        title: "Temperature",
-        format_value: leaflog_core::units::temp_both,
+        role: Role::Temperature,
         chips_when_unbound: true,
     },
     SectionChart {
-        role: "humidity",
-        title: "Humidity",
-        format_value: format_pct,
+        role: Role::Humidity,
         chips_when_unbound: true,
     },
     SectionChart {
-        role: "vpd",
-        title: "VPD",
-        format_value: format_kpa,
+        role: Role::Vpd,
         chips_when_unbound: false,
     },
     SectionChart {
-        role: "co2",
-        title: "CO₂",
-        format_value: format_ppm,
+        role: Role::Co2,
         chips_when_unbound: true,
     },
     SectionChart {
-        role: "soil_moisture",
-        title: "Soil moisture",
-        format_value: format_pct,
+        role: Role::SoilMoisture,
         chips_when_unbound: true,
     },
     SectionChart {
-        role: "ph",
-        title: "pH",
-        format_value: format_ph,
+        role: Role::Ph,
         chips_when_unbound: false,
     },
     SectionChart {
-        role: "ec",
-        title: "EC",
-        format_value: format_ec_us,
+        role: Role::Ec,
         chips_when_unbound: false,
     },
 ];
@@ -129,21 +103,20 @@ const SECTION_CHARTS: &[SectionChart] = &[
 /// card is childless — the optional-children prop takes the closure
 /// only when present, so the two shapes branch here.
 fn section_chart_card(
-    chart: &'static SectionChart,
+    chart: SectionChart,
     grow_id: String,
     window: RwSignal<String>,
     markers: RwSignal<bool>,
 ) -> AnyView {
     let role = chart.role;
-    let format_value = chart.format_value;
-    if role == "soil_moisture" {
+    if role == Role::SoilMoisture {
         // A fresh editor view per call: the children closure may run
         // more than once (Leptos re-invokes it on re-render).
         let children: ChildrenFn = std::sync::Arc::new(|| view! { <BandEditor /> }.into_any());
         view! {
             <HistoryChart grow_id=grow_id role=role
                 shared_window=window shared_markers=markers
-                format_value=format_value children=children
+                children=children
             />
         }
         .into_any()
@@ -151,7 +124,6 @@ fn section_chart_card(
         view! {
             <HistoryChart grow_id=grow_id role=role
                 shared_window=window shared_markers=markers
-                format_value=format_value
             />
         }
         .into_any()
@@ -163,32 +135,12 @@ fn section_chart_card(
 /// presence alone decides — a dead binding keeps its chart card
 /// with the degraded banner, so it must not chip here.
 #[must_use]
-fn unbound_chart_roles(bindings: &BTreeMap<String, String>) -> Vec<(&'static str, &'static str)> {
+fn unbound_chart_roles(bindings: &BTreeMap<String, String>) -> Vec<Role> {
     SECTION_CHARTS
         .iter()
-        .filter(|chart| chart.chips_when_unbound && !bindings.contains_key(chart.role))
-        .map(|chart| (chart.role, chart.title))
+        .filter(|chart| chart.chips_when_unbound && !bindings.contains_key(chart.role.label()))
+        .map(|chart| chart.role)
         .collect()
-}
-
-/// Reads the stored window; a missing key gives the 7-day default.
-/// A locked-down storage area is ignored the same way.
-fn load_history_window() -> String {
-    let stored = web_sys::window()
-        .and_then(|window| window.local_storage().ok().flatten())
-        .and_then(|storage| storage.get_item(HISTORY_WINDOW_KEY).ok().flatten());
-    normalize_history_window(stored.as_deref().unwrap_or_default()).to_owned()
-}
-
-/// Persists the window choice per browser; a locked-down storage
-/// area is ignored (the page keeps working with the session's
-/// choice).
-fn save_history_window(label: &str) {
-    if let Some(storage) =
-        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-    {
-        let _ = storage.set_item(HISTORY_WINDOW_KEY, label);
-    }
 }
 
 /// The section-header control: the shared 24h / 7d / 30d toggles,
@@ -422,7 +374,9 @@ pub fn EnvironmentSection(
     // The lazy Root zone grid captures `grow_id` into its children
     // closure; the not-measured card keeps its own copy.
     let not_measured_grow_id = grow_id.clone();
-    let window = RwSignal::new(load_history_window());
+    let window = RwSignal::new(
+        normalize_history_window(&storage::load_label(StorageKey::HistoryWindow)).to_owned(),
+    );
     // The shared marker toggle: on until the visitor turns it off,
     // per visit (only the window persists — the tick choice is a
     // glance, not a preference worth storage).
@@ -432,26 +386,24 @@ pub fn EnvironmentSection(
     // root-zone role bound would only reserve empty space) and which
     // roles the not-measured card chips. `None` until the response
     // arrives.
-    let bindings = RwSignal::<Option<BTreeMap<String, String>>>::new(None);
-    {
-        let grow_id = grow_id.clone();
-        Effect::new(move |_| {
-            let id = grow_id.clone();
-            spawn_local(async move {
-                if let Ok(view) =
-                    api::get::<BindingsView>(&format!("api/grows/{id}/bindings")).await
-                {
-                    bindings.set(Some(view.bindings));
-                }
-            });
-        });
-    }
+    let id = grow_id.clone();
+    let binding_read = Loader::new(i18n, move || {
+        let id = id.clone();
+        async move {
+            get::<BindingsView>(i18n, &format!("api/grows/{id}/bindings"))
+                .await
+                .map(|view| view.bindings)
+        }
+    });
+    let bindings = binding_read.data();
+    let error = binding_read.error();
+    Effect::new(move |_| binding_read.load());
     // Persist every settled value, including the first visit's
     // default: the stored choice then never disagrees with what the
     // page shows.
     Effect::new(move |_| {
         let label = window.get();
-        save_history_window(&label);
+        storage::store_label(StorageKey::HistoryWindow, &label);
     });
 
     // The Air cards mount with the section. The Root zone grid is
@@ -460,16 +412,16 @@ pub fn EnvironmentSection(
     // grow id clones per call, so the closure stays `Fn`.
     let air_cards: Vec<_> = SECTION_CHARTS
         .iter()
-        .filter(|chart| chart_group(chart.role) == ChartGroup::Air)
-        .map(|chart| section_chart_card(chart, grow_id.clone(), window, markers))
+        .filter(|chart| chart.role.spec().group == ChartGroup::Air)
+        .map(|chart| section_chart_card(*chart, grow_id.clone(), window, markers))
         .collect();
     let root_zone_grid: ChildrenFn = {
         let grow_id = grow_id.clone();
         std::sync::Arc::new(move || {
             let cards: Vec<_> = SECTION_CHARTS
                 .iter()
-                .filter(|chart| chart_group(chart.role) == ChartGroup::RootZone)
-                .map(|chart| section_chart_card(chart, grow_id.clone(), window, markers))
+                .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
+                .map(|chart| section_chart_card(*chart, grow_id.clone(), window, markers))
                 .collect();
             view! { <div class=ui::CARD_GRID>{cards}</div> }.into_any()
         })
@@ -491,8 +443,8 @@ pub fn EnvironmentSection(
         bindings.get().is_none_or(|map| {
             SECTION_CHARTS
                 .iter()
-                .filter(|chart| chart_group(chart.role) == ChartGroup::RootZone)
-                .any(|chart| map.contains_key(chart.role))
+                .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
+                .any(|chart| map.contains_key(chart.role.label()))
                 || has_feed_log.get()
         })
     });
@@ -503,6 +455,7 @@ pub fn EnvironmentSection(
                 <h3>{move || t_string!(i18n, env.heading)}</h3>
                 <HistoryWindowControl window=window markers=markers />
             </div>
+            <ErrorIf error />
             <EnvDashboard grow_id=grow_id />
             // The Air group: above-ground concerns under their
             // micro-label header.
@@ -524,7 +477,7 @@ pub fn EnvironmentSection(
                         view! { <LazyCharts children=root_zone_grid /> }
                     })
             }}
-            <NotMeasuredCard grow_id=not_measured_grow_id bindings />
+            <NotMeasuredCard grow_id=not_measured_grow_id bindings=bindings.into() />
         </div>
     }
 }
@@ -544,7 +497,7 @@ pub fn EnvironmentSection(
 #[component]
 fn NotMeasuredCard(
     grow_id: String,
-    bindings: RwSignal<Option<BTreeMap<String, String>>>,
+    bindings: Signal<Option<BTreeMap<String, String>>>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let edit_href = route_href(&format!("/grows/{grow_id}/edit"));
@@ -569,7 +522,7 @@ fn NotMeasuredCard(
                         <ul class="list-none m-0 p-0 mt-2 flex flex-wrap gap-2">
                             {roles
                                 .into_iter()
-                                .map(|(role, _)| {
+                                .map(|role| {
                                     // The chip itself is the bind affordance,
                                     // one tab stop per role, into the edit
                                     // page's Entity bindings flow. The chip
@@ -603,11 +556,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_storage_key_is_namespaced_to_leaflog() {
-        assert_eq!(HISTORY_WINDOW_KEY, "leaflog.history-window");
-    }
-
-    #[test]
     fn normalize_keeps_the_three_wire_labels() {
         assert_eq!(normalize_history_window("day"), "day");
         assert_eq!(normalize_history_window("week"), "week");
@@ -625,9 +573,16 @@ mod tests {
 
     #[test]
     fn an_empty_binding_map_leaves_every_chip_role_unbound() {
-        let unbound = unbound_chart_roles(&std::collections::BTreeMap::new());
-        let roles: Vec<&str> = unbound.iter().map(|(role, _)| *role).collect();
-        assert_eq!(roles, ["temperature", "humidity", "co2", "soil_moisture"]);
+        let roles = unbound_chart_roles(&std::collections::BTreeMap::new());
+        assert_eq!(
+            roles,
+            [
+                Role::Temperature,
+                Role::Humidity,
+                Role::Co2,
+                Role::SoilMoisture
+            ]
+        );
     }
 
     #[test]
@@ -635,18 +590,21 @@ mod tests {
         // The backend gates its light-timeline work on the same
         // table, so the card layout and the light story stay in
         // lockstep by construction.
-        let air: Vec<&str> = SECTION_CHARTS
+        let air: Vec<Role> = SECTION_CHARTS
             .iter()
-            .filter(|chart| chart_group(chart.role) == ChartGroup::Air)
+            .filter(|chart| chart.role.spec().group == ChartGroup::Air)
             .map(|chart| chart.role)
             .collect();
-        assert_eq!(air, ["temperature", "humidity", "vpd", "co2"]);
-        let root_zone: Vec<&str> = SECTION_CHARTS
+        assert_eq!(
+            air,
+            [Role::Temperature, Role::Humidity, Role::Vpd, Role::Co2]
+        );
+        let root_zone: Vec<Role> = SECTION_CHARTS
             .iter()
-            .filter(|chart| chart_group(chart.role) == ChartGroup::RootZone)
+            .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
             .map(|chart| chart.role)
             .collect();
-        assert_eq!(root_zone, ["soil_moisture", "ph", "ec"]);
+        assert_eq!(root_zone, [Role::SoilMoisture, Role::Ph, Role::Ec]);
     }
 
     #[test]
@@ -656,10 +614,10 @@ mod tests {
         // the charted groups.
         for chart in SECTION_CHARTS {
             assert_ne!(
-                chart_group(chart.role),
+                chart.role.spec().group,
                 ChartGroup::Untracked,
                 "role {}",
-                chart.role
+                chart.role.label()
             );
         }
     }
@@ -669,14 +627,19 @@ mod tests {
         // VPD derives from temperature + humidity; pH/EC read the
         // action log. Neither can be "not measured" by a missing
         // binding.
-        let chipping: Vec<&str> = SECTION_CHARTS
+        let chipping: Vec<Role> = SECTION_CHARTS
             .iter()
             .filter(|chart| chart.chips_when_unbound)
             .map(|chart| chart.role)
             .collect();
         assert_eq!(
             chipping,
-            ["temperature", "humidity", "co2", "soil_moisture"]
+            [
+                Role::Temperature,
+                Role::Humidity,
+                Role::Co2,
+                Role::SoilMoisture
+            ]
         );
     }
 
@@ -690,8 +653,7 @@ mod tests {
             ("co2".to_owned(), "sensor.grow_co2".to_owned()),
         ]);
         let unbound = unbound_chart_roles(&bindings);
-        let roles: Vec<&str> = unbound.iter().map(|(role, _)| *role).collect();
-        assert_eq!(roles, ["humidity", "soil_moisture"]);
+        assert_eq!(unbound, [Role::Humidity, Role::SoilMoisture]);
     }
 
     #[test]
@@ -707,17 +669,24 @@ mod tests {
             ("reservoir_ec".to_owned(), "sensor.reservoir_ec".to_owned()),
         ]);
         let unbound = unbound_chart_roles(&bindings);
-        let roles: Vec<&str> = unbound.iter().map(|(role, _)| *role).collect();
-        assert_eq!(roles, ["temperature", "humidity", "co2", "soil_moisture"]);
+        assert_eq!(
+            unbound,
+            [
+                Role::Temperature,
+                Role::Humidity,
+                Role::Co2,
+                Role::SoilMoisture
+            ]
+        );
     }
 
     #[test]
     fn the_chip_labels_spell_the_card_titles() {
         // One spelling per concept: a chip names the missing card
         // with the card's own title, CO₂ subscript included.
-        let labels: Vec<&str> = unbound_chart_roles(&std::collections::BTreeMap::new())
+        let labels: Vec<String> = unbound_chart_roles(&std::collections::BTreeMap::new())
             .iter()
-            .map(|(_, label)| *label)
+            .map(|role| labels::chart_title(crate::i18n::Locale::en, *role))
             .collect();
         assert_eq!(labels, ["Temperature", "Humidity", "CO₂", "Soil moisture"]);
     }

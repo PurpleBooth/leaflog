@@ -1,22 +1,23 @@
 //! Environment, lamp and coach dashboard tiles (M7).
 
 use crate::ErrorIf;
-use crate::api;
-use crate::bindings::{ROLE_CO2, ROLE_HUMIDITY, ROLE_SOIL_MOISTURE, ROLE_TEMPERATURE};
+use crate::api::ApiFailure;
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
 use crate::live::{dead_entity, tile_class};
+use crate::loader::{Loader, get};
 use crate::ui;
 use leaflog_core::Phase;
+use leaflog_core::role::Role;
+use leaflog_core::units::ReadingUnit;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use serde::Deserialize;
 
 /// One binding's drift status.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BindingStatus {
     /// Binding role.
-    pub role: String,
+    pub role: Role,
     /// Bound entity id.
     pub entity_id: String,
     /// Whether the entity currently reports data.
@@ -86,8 +87,8 @@ pub struct HeightRange {
 /// Coach response from /api/grows/{id}/coach.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CoachResponse {
-    /// Phase label.
-    pub phase: String,
+    /// The phase the tips were computed for.
+    pub phase: Phase,
     /// Tips.
     pub tips: Vec<CoachTipData>,
     /// Equipment suggestions (will render as category chips).
@@ -179,16 +180,13 @@ fn length_range(
 /// wording from the response. Unknown codes keep the English title/why.
 fn coach_tip_lines(
     locale: Locale,
-    phase: Option<Phase>,
+    phase: Phase,
     tip: &CoachTipData,
     light_on: bool,
     system: leaflog_core::units::UnitSystem,
 ) -> (String, String) {
     match tip.code.as_str() {
         "vpd_band" => {
-            let Some(phase) = phase else {
-                return (tip.title.clone(), tip.why.clone());
-            };
             let (min, max) = leaflog_core::env::vpd_band(phase);
             let state = if light_on {
                 td_string!(locale, env.coach_vpd_when_on).to_owned()
@@ -335,6 +333,14 @@ fn EnvTile(
     }
 }
 
+/// The dashboard's three requests as one load cycle (D180).
+#[derive(Debug, Clone)]
+struct Dashboard {
+    env: EnvSnapshot,
+    lamp: LampAdvice,
+    coach: CoachResponse,
+}
+
 #[component]
 #[allow(clippy::too_many_lines)]
 // declarative view code, not logic; see docs/DECISIONS.md
@@ -343,10 +349,23 @@ fn EnvTile(
 pub fn EnvDashboard(grow_id: String) -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();
-    let env = RwSignal::<Option<EnvSnapshot>>::new(None);
-    let lamp = RwSignal::<Option<LampAdvice>>::new(None);
-    let coach = RwSignal::<Option<CoachResponse>>::new(None);
-    let error = RwSignal::<Option<String>>::new(None);
+    let id = grow_id.clone();
+    let dashboard = Loader::new(i18n, move || {
+        let id = id.clone();
+        async move {
+            let base = format!("api/grows/{id}");
+            Ok::<_, ApiFailure>(Dashboard {
+                env: get(i18n, &format!("{base}/env")).await?,
+                lamp: get(i18n, &format!("{base}/lamp")).await?,
+                coach: get(i18n, &format!("{base}/coach")).await?,
+            })
+        }
+    });
+    let data = dashboard.data();
+    let env = Signal::derive(move || data.get().map(|current| current.env));
+    let lamp = Signal::derive(move || data.get().map(|current| current.lamp));
+    let coach = Signal::derive(move || data.get().map(|current| current.coach));
+    let error = dashboard.error();
     // One EventSource per page: the env strip renders the streamed
     // values on top of the fetched snapshot (live values, ticket 02).
     let live = crate::live::subscribe_live();
@@ -355,32 +374,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
     // under ingress).
     let edit_href = crate::route_href(&format!("/grows/{grow_id}/edit"));
 
-    Effect::new(move |_| {
-        let grow_id = grow_id.clone();
-        spawn_local(async move {
-            match api::get::<EnvSnapshot>(&format!("api/grows/{grow_id}/env")).await {
-                Ok(data) => env.set(Some(data)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            match api::get::<LampAdvice>(&format!("api/grows/{grow_id}/lamp")).await {
-                Ok(data) => lamp.set(Some(data)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            match api::get::<CoachResponse>(&format!("api/grows/{grow_id}/coach")).await {
-                Ok(data) => coach.set(Some(data)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    });
+    Effect::new(move |_| dashboard.load());
 
     view! {
         <div class="my-4 grid gap-4">
@@ -398,13 +392,13 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     let temp_display = v.temperature_c
                         .map_or_else(|| "—".to_owned(), |value| leaflog_core::units::temp_preferred(value, units.get(), style));
                     let rh_display = v.humidity_pct
-                        .map_or_else(|| "—".to_owned(), |value| crate::chart::format_pct(value, style));
+                        .map_or_else(|| "—".to_owned(), |value| ReadingUnit::Percent.format(value, units.get(), style));
                     let vpd_display = v.vpd_kpa
-                        .map_or_else(|| "—".to_owned(), |value| crate::chart::format_kpa(value, style));
+                        .map_or_else(|| "—".to_owned(), |value| ReadingUnit::Kilopascal.format(value, units.get(), style));
                     let co2_display = v.co2_ppm
-                        .map_or_else(|| "—".to_owned(), |value| crate::chart::format_ppm(value, style));
+                        .map_or_else(|| "—".to_owned(), |value| ReadingUnit::PartsPerMillion.format(value, units.get(), style));
                     let soil_display = v.soil_moisture_pct
-                        .map_or_else(|| "—".to_owned(), |value| crate::chart::format_pct(value, style));
+                        .map_or_else(|| "—".to_owned(), |value| ReadingUnit::Percent.format(value, units.get(), style));
                     // The colours come from the merged StripValues, not
                     // the page-load snapshot: a live push that crosses
                     // the threshold recolours the tile on the spot.
@@ -416,10 +410,10 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     // temperature + humidity, so either of those marks
                     // explains its missing value; unbound roles are
                     // the not-measured card's word, not dead data.
-                    let dead_temp = dead_entity(&e.bindings, ROLE_TEMPERATURE);
-                    let dead_humidity = dead_entity(&e.bindings, ROLE_HUMIDITY);
-                    let dead_co2 = dead_entity(&e.bindings, ROLE_CO2);
-                    let dead_soil = dead_entity(&e.bindings, ROLE_SOIL_MOISTURE);
+                    let dead_temp = dead_entity(&e.bindings, Role::Temperature);
+                    let dead_humidity = dead_entity(&e.bindings, Role::Humidity);
+                    let dead_co2 = dead_entity(&e.bindings, Role::Co2);
+                    let dead_soil = dead_entity(&e.bindings, Role::SoilMoisture);
                     // The phase's RH window rides under the LF reading
                     // the same way the VPD band rides under VPD (D136):
                     // one tile per quantity, the corridor as a footnote.
@@ -524,11 +518,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                 {move || {
                     coach.get().map(|c| {
                         let locale = i18n.get_locale();
-                        let phase = crate::phase_pick::phase_from_label(&c.phase);
-                        let heading = phase.map_or_else(
-                            || c.phase.clone(),
-                            |known| labels::phase_label(locale, known),
-                        );
+                        let heading = labels::phase_label(locale, c.phase);
                         view! {
                             <div class=ui::card()>
                                 <h4>{t_string!(i18n, env.coach_heading, phase = heading)}</h4>
@@ -538,7 +528,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 <ul class="list-none m-0 p-0 divide-y divide-base-300">
                                     {c.tips.iter().map(|tip| {
                                         let (title, why) =
-                                            coach_tip_lines(locale, phase, tip, c.light_on, units.get());
+                                            coach_tip_lines(locale, c.phase, tip, c.light_on, units.get());
                                         // Tips whose why sentence is gone
                                         // (D137) render the title only —
                                         // no empty paragraph gap.

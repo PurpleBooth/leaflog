@@ -11,6 +11,7 @@
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 mod bindings_tests;
+mod entry_draft_tests;
 mod feed_tests;
 mod gantt_tests;
 mod grows_tests;
@@ -21,6 +22,7 @@ mod quick_add_tests;
 mod schedules_tests;
 mod settings_tests;
 mod shared_components_tests;
+mod storage_tests;
 mod story_tests;
 mod support;
 mod ui_tests;

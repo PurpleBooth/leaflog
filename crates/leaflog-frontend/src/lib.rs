@@ -34,6 +34,7 @@ mod chart;
 mod chart_option;
 mod dashboard;
 mod edit;
+mod entry_draft;
 mod env_section;
 mod feed;
 mod gantt;
@@ -43,13 +44,16 @@ mod labels;
 mod last_used;
 mod light_cycle;
 mod live;
+mod loader;
 mod onboarding;
 mod phase_pick;
 mod quick_add;
 mod schedules;
 mod settings;
+mod storage;
 mod story;
 mod theme;
+mod theme_look;
 mod ui;
 
 // Browser-run component tests (D139): compiled only for the wasm
@@ -237,7 +241,7 @@ fn LocaleChain() -> impl IntoView {
     let units = expect_context::<RwSignal<leaflog_core::units::UnitSystem>>();
     let refresh = move |initial| {
         spawn_local(async move {
-            if let Ok(report) = api::get::<api::LocaleReport>("api/locale").await {
+            if let Ok(report) = crate::loader::get::<api::LocaleReport>(i18n, "api/locale").await {
                 if units.get_untracked() != report.unit_system {
                     units.set(report.unit_system);
                 }

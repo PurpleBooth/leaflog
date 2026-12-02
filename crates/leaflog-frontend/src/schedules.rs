@@ -17,6 +17,7 @@ use crate::ErrorIf;
 use crate::api;
 use crate::feed::decimal_style;
 use crate::i18n::{Locale, t_string, use_i18n};
+use crate::loader::{Loader, get};
 use crate::route_href;
 use crate::ui;
 use crate::ui::Chip;
@@ -70,28 +71,20 @@ fn cell_text(dose: Option<Dose>, locale: Locale) -> String {
 /// The editor rows of a stored schedule, one per product, in chart
 /// order.
 fn rows_from(schedule: &FeedSchedule, locale: Locale) -> Vec<RowDraft> {
-    let weeks = usize::from(schedule.flower_weeks);
     schedule
         .products
         .iter()
         .map(|product| {
-            let mut cells = vec![
-                cell_text(product.doses.propagation, locale),
-                cell_text(product.doses.veg, locale),
-            ];
+            let mut cells = Vec::with_capacity(cell_count(schedule.flower_weeks));
+            cells.push(cell_text(product.doses.propagation, locale));
+            cells.push(cell_text(product.doses.veg, locale));
             cells.extend(
                 product
                     .doses
                     .flower
                     .iter()
-                    .take(weeks)
                     .map(|dose| cell_text(*dose, locale)),
             );
-            // A stored chart may carry fewer flower cells than its
-            // week count (the API validates, it does not pad): every
-            // row still gets one cell per column, or the table's rows
-            // slide under the wrong headers.
-            cells.resize(2 + weeks, String::new());
             cells.push(cell_text(product.doses.water, locale));
             RowDraft {
                 id: product.id.clone(),
@@ -162,53 +155,33 @@ fn parse_cell(cells: &[String], index: usize, unit: DoseUnit) -> Option<Dose> {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn SchedulesPage() -> impl IntoView {
     let i18n = use_i18n();
-    let rows = RwSignal::<Vec<ScheduleSummary>>::new(Vec::new());
-    let loading = RwSignal::new(true);
-    let error = RwSignal::<Option<String>>::new(None);
     // The id whose Delete click armed the confirm button; the list
     // reload disarms it again.
     let armed = RwSignal::<Option<String>>::new(None);
-
-    let load = move || {
-        let locale = i18n.get_locale_untracked();
-        spawn_local(async move {
-            match api::get::<Vec<ScheduleSummary>>("api/schedules").await {
-                Ok(list) => {
-                    armed.set(None);
-                    rows.set(list);
-                    loading.set(false);
-                }
-                Err(failure) => {
-                    error.set(Some(api::failure_text(&failure, locale)));
-                    loading.set(false);
-                }
-            }
-        });
-    };
-    Effect::new(move |_| load());
+    let library = Loader::new(i18n, move || async move {
+        let list = get::<Vec<ScheduleSummary>>(i18n, "api/schedules").await?;
+        armed.set(None);
+        Ok(list)
+    });
+    let rows = Signal::derive(move || library.data().get().unwrap_or_default());
+    let loading = Signal::derive(move || !library.settled().get() || library.loading().get());
+    let error = library.error();
+    Effect::new(move |_| library.load());
 
     let duplicate = move |id: String| {
-        let locale = i18n.get_locale_untracked();
-        spawn_local(async move {
-            match api::post_empty::<FeedSchedule>(&format!("api/schedules/{id}/duplicate")).await {
-                Ok(_) => load(),
-                Err(failure) => {
-                    error.set(Some(api::failure_text(&failure, locale)));
-                }
-            }
-        });
+        library.run(
+            async move {
+                api::post_empty::<FeedSchedule>(&format!("api/schedules/{id}/duplicate")).await
+            },
+            move |_| library.refresh(),
+        );
     };
 
     let remove = move |id: String| {
-        let locale = i18n.get_locale_untracked();
-        spawn_local(async move {
-            match api::delete(&format!("api/schedules/{id}")).await {
-                Ok(()) => load(),
-                Err(failure) => {
-                    error.set(Some(api::failure_text(&failure, locale)));
-                }
-            }
-        });
+        library.run(
+            async move { api::delete(&format!("api/schedules/{id}")).await },
+            move |()| library.refresh(),
+        );
     };
 
     view! {
@@ -380,12 +353,29 @@ pub fn ScheduleEditorPage(
     let i18n = use_i18n();
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
     let id = StoredValue::new(existing);
-    let error = RwSignal::<Option<String>>::new(None);
     let name = RwSignal::<String>::new(String::new());
     let source = RwSignal::<String>::new(String::new());
     let weeks = RwSignal::<u8>::new(8);
     let rows = RwSignal::<Vec<RowDraft>>::new(Vec::new());
-    let loading = RwSignal::new(id.get_value().is_some());
+    let locale = i18n.get_locale_untracked();
+    let editor = Loader::new(i18n, move || {
+        let stored = id.get_value();
+        async move {
+            let Some(stored) = stored else {
+                return Ok(None);
+            };
+            let schedule = get::<FeedSchedule>(i18n, &format!("api/schedules/{stored}")).await?;
+            name.set(schedule.name.clone());
+            source.set(schedule.source.clone().unwrap_or_default());
+            weeks.set(schedule.flower_weeks);
+            rows.set(rows_from(&schedule, locale));
+            Ok(Some(schedule))
+        }
+    });
+    let error = editor.error();
+    let loading = Signal::derive(move || {
+        id.get_value().is_some() && (!editor.settled().get() || editor.loading().get())
+    });
     let saving = RwSignal::new(false);
     let saved = RwSignal::new(false);
     let refitting = RwSignal::new(false);
@@ -398,31 +388,9 @@ pub fn ScheduleEditorPage(
         rows.set(vec![empty_row(cell_count(weeks.get_untracked()))]);
     }
 
-    Effect::new(move |_| {
-        if !loading.get() {
-            return;
-        }
-        if let Some(id) = id.get_value() {
-            let locale = i18n.get_locale_untracked();
-            spawn_local(async move {
-                match api::get::<FeedSchedule>(&format!("api/schedules/{id}")).await {
-                    Ok(schedule) => {
-                        name.set(schedule.name.clone());
-                        source.set(schedule.source.clone().unwrap_or_default());
-                        weeks.set(schedule.flower_weeks);
-                        rows.set(rows_from(&schedule, locale));
-                        loading.set(false);
-                    }
-                    Err(failure) => {
-                        error.set(Some(api::failure_text(&failure, locale)));
-                        loading.set(false);
-                    }
-                }
-            });
-        } else {
-            loading.set(false);
-        }
-    });
+    if id.get_value().is_some() {
+        Effect::new(move |_| editor.load());
+    }
 
     let set_weeks = move |count: u8| {
         let count = count.clamp(1, FeedSchedule::MAX_FLOWER_WEEKS);
@@ -544,10 +512,12 @@ pub fn ScheduleEditorPage(
                     // grow's feed section, not here.
                     if updated.is_ok() {
                         refitting.set(true);
-                        let grow_ids =
-                            api::get::<Vec<String>>(&format!("api/schedules/{id}/grows"))
-                                .await
-                                .unwrap_or_default();
+                        let grow_ids = crate::loader::get::<Vec<String>>(
+                            i18n,
+                            &format!("api/schedules/{id}/grows"),
+                        )
+                        .await
+                        .unwrap_or_default();
                         for grow_id in grow_ids {
                             let _ = api::post_empty::<leaflog_core::feed::FeedPlan>(&format!(
                                 "api/grows/{grow_id}/feed/refit"
@@ -570,9 +540,7 @@ pub fn ScheduleEditorPage(
                         );
                     });
                 }
-                Err(failure) => {
-                    error.set(Some(api::failure_text(&failure, locale)));
-                }
+                Err(failure) => editor.fail(&failure),
             }
         });
     };
@@ -588,22 +556,17 @@ pub fn ScheduleEditorPage(
 
     let delete_schedule = move |_: leptos::ev::MouseEvent| {
         if let Some(id) = id.get_value() {
-            let locale = i18n.get_locale_untracked();
-            spawn_local(async move {
-                match api::delete(&format!("api/schedules/{id}")).await {
-                    Ok(()) => {
-                        navigate.with_value(|navigate| {
-                            navigate(
-                                &route_href("/schedules"),
-                                leptos_router::NavigateOptions::default(),
-                            );
-                        });
-                    }
-                    Err(failure) => {
-                        error.set(Some(api::failure_text(&failure, locale)));
-                    }
-                }
-            });
+            editor.run(
+                async move { api::delete(&format!("api/schedules/{id}")).await },
+                move |()| {
+                    navigate.with_value(|navigate| {
+                        navigate(
+                            &route_href("/schedules"),
+                            leptos_router::NavigateOptions::default(),
+                        );
+                    });
+                },
+            );
         }
     };
 
@@ -659,9 +622,6 @@ pub fn ScheduleEditorPage(
                     </div>
                     <p class="text-base-content/70 text-sm mt-1 mb-3">
                         {t_string!(i18n, schedules.range_hint)}
-                    </p>
-                    <p class="text-base-content/70 text-sm mt-0 mb-3">
-                        {t_string!(i18n, schedules.order_hint)}
                     </p>
                     <div class="overflow-x-auto">
                         <EditorGrid rows weeks />
@@ -719,8 +679,6 @@ pub fn ScheduleEditorPage(
     }
 }
 
-/// The up/down chevrons of the Order column: `btn-xs` text is
-/// 11 px, too small for a glyph that is the whole button face.
 const CHEVRON: &str = "1.125rem";
 
 /// An empty draft row with `cells` blank cells.
@@ -736,10 +694,6 @@ fn empty_row(cells: usize) -> RowDraft {
     }
 }
 
-/// Moves the product row at `index` one step up (`up`) or down in the
-/// mix order (D168). A row already at the edge stays put and returns
-/// `false`; the grid renders by position, so the inputs follow the
-/// drafts.
 fn move_row(rows: &mut [RowDraft], index: usize, up: bool) -> bool {
     if index >= rows.len() {
         return false;
@@ -757,8 +711,7 @@ fn move_row(rows: &mut [RowDraft], index: usize, up: bool) -> bool {
 
 /// The editable grid: one product row per row, dose inputs per
 /// chart column. The group input lives in the product cell (the
-/// grid keeps the chart's product order); the leading column sets
-/// that order (D168).
+/// grid keeps the chart's product order).
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoView {
@@ -863,9 +816,6 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
                             let note_set = set_text(index, "note");
                             let unit_set = set_unit(index);
                             let remove = move |_: leptos::ev::MouseEvent| remove_row(index);
-                            // The mix-order cell (D168): the row's place,
-                            // then a step up or down. A blank name reads
-                            // as its row number in the button labels.
                             let product = if name_value.is_empty() {
                                 format!("#{}", index + 1)
                             } else {
@@ -987,16 +937,13 @@ fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoVi
 mod tests {
     use super::{RowDraft, cell_count, dose_unit_display, empty_row, move_row, rows_from};
     use crate::i18n::Locale;
-    use leaflog_core::feed::{DoseUnit, FeedSchedule, ProductDoses, ScheduleProduct};
+    use leaflog_core::feed::{Dose, DoseUnit, FeedSchedule, ProductDoses, ScheduleProduct};
 
-    /// A chart saved through the API may hold fewer flower cells
-    /// than its week count; the editor still lays out one cell per
-    /// column so rows stay under their headers.
     #[test]
-    fn rows_from_pads_short_flower_arrays_to_the_week_count() {
+    fn rows_from_keeps_one_cell_per_column() {
         let schedule = FeedSchedule {
             id: "s1".to_owned(),
-            name: "Padded".to_owned(),
+            name: "Full width".to_owned(),
             source: None,
             flower_weeks: 6,
             products: vec![ScheduleProduct {
@@ -1008,7 +955,7 @@ mod tests {
                 doses: ProductDoses {
                     propagation: None,
                     veg: None,
-                    flower: Vec::new(),
+                    flower: vec![None, None, Some(Dose::new(2000, 2000)), None, None, None],
                     water: None,
                 },
             }],
@@ -1018,14 +965,20 @@ mod tests {
         let rows = rows_from(&schedule, Locale::en);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].cells.len(), cell_count(6));
+        assert_eq!(rows[0].cells[4], "2");
+        assert!(
+            rows[0]
+                .cells
+                .iter()
+                .enumerate()
+                .all(|(index, cell)| index == 4 || cell.is_empty())
+        );
     }
 
     fn names(rows: &[RowDraft]) -> Vec<String> {
         rows.iter().map(|row| row.name.clone()).collect()
     }
 
-    /// The mix order follows the up/down steps (D168): a swap moves
-    /// the row one place, the edge rows stay put and report it.
     #[test]
     fn move_row_swaps_one_place_and_stops_at_the_edges() {
         let mut rows: Vec<RowDraft> = ["a", "b", "c"]

@@ -1,6 +1,10 @@
 //! Minimal JSON API client. All paths are *relative* (`api/...`) so
 //! they resolve through the runtime-injected `<base href>` under
 //! ingress (see the M1 spike).
+//!
+//! Payloads the backend builds from `leaflog-core` types deserialize
+//! from those same definitions (D174); only backend-only envelopes
+//! are declared here.
 
 // WASM is single-threaded; gloo-net response types are not `Send`, and
 // `spawn_local` does not require it (docs/DECISIONS.md).
@@ -10,6 +14,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use gloo_net::http::{Request, RequestBuilder, Response};
+use leaflog_core::Phase;
+use leaflog_core::forecast::PhaseWindow;
 use leptos_i18n::td_string;
 use tracing::warn;
 
@@ -274,13 +280,13 @@ pub struct LiveEntity {
 pub struct Forecast {
     /// Days since the grow start (today marker).
     pub today_day: i64,
-    /// Current phase label (the phase whose window holds today).
-    pub phase: String,
+    /// The phase whose window holds today.
+    pub phase: Phase,
     /// Days elapsed in the current phase, anchored at its
     /// transition event (GLOSSARY.md).
     pub phase_day: i64,
     /// Phase windows in chronological order.
-    pub windows: Vec<PhaseWindowData>,
+    pub windows: Vec<PhaseWindow>,
 }
 
 /// The soil-moisture band override (settings key
@@ -293,122 +299,9 @@ pub struct SoilBand {
     pub max: f64,
 }
 
-/// The history chart payload (`GET /api/grows/{id}/history`).
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct GrowHistory {
-    /// The requested role (echoed).
-    pub role: String,
-    /// The requested window label (echoed).
-    pub window: String,
-    /// The merged windowed series (SI units, ascending by time).
-    pub series: ChartSeriesData,
-    /// The pair role's second series (pH runoff next to input), when
-    /// the role has one.
-    pub compare: Option<ChartSeriesData>,
-    /// Phase corridor segments clipped to the window.
-    pub bands: Vec<BandSegmentData>,
-    /// The role's log-event markers inside the window, ascending by
-    /// time (each renders as one tick glyph).
-    pub markers: Vec<EventMarkerData>,
-    /// The window's dark stretches — the light timeline's off
-    /// intervals, observed or schedule-derived. The Air-group charts
-    /// shade them (env-section ticket 05); every other role's list is
-    /// empty.
-    pub nights: Vec<LightIntervalData>,
-    /// Home Assistant's history was unavailable, so the chart is
-    /// snapshot-only (the Dead binding rule).
-    pub degraded: bool,
-    /// The grow binds a sensor for this role. False is an explicit
-    /// no-sensor state, never a data error.
-    pub bound: bool,
-}
-
-/// The merged series for one chart: window bounds plus ascending
-/// points.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct ChartSeriesData {
-    /// Window start, RFC 3339 UTC, inclusive.
-    pub from: String,
-    /// Window end, RFC 3339 UTC, inclusive.
-    pub to: String,
-    /// Points ascending by time.
-    pub points: Vec<ChartPointData>,
-}
-
-/// One log-event marker: an action-log event the chart annotates
-/// with a tick glyph.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct EventMarkerData {
-    /// When the event happened, RFC 3339 UTC.
-    pub at: String,
-    /// What happened: the action's stable `snake_case` wire label
-    /// (`water`, `lights`, ...).
-    pub kind: String,
-}
-
-/// One light-timeline interval: the lights' state holds from `start`
-/// (inclusive) to `end` (exclusive). The night shading reads the
-/// dark ones.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct LightIntervalData {
-    /// Interval start, RFC 3339 UTC, inclusive.
-    pub start: String,
-    /// Interval end, RFC 3339 UTC (exclusive).
-    pub end: String,
-    /// Whether the lights are on during the interval.
-    pub on: bool,
-}
-
-/// One merged chart point.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct ChartPointData {
-    /// When the value was recorded, RFC 3339 UTC.
-    pub at: String,
-    /// The value in SI units.
-    pub value: f64,
-    /// Which capture path produced it (`ha` or `snapshot`).
-    pub source: String,
-}
-
-/// One corridor segment: the phase's min/max range between two
-/// instants, already clipped to the window.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct BandSegmentData {
-    /// Segment start, RFC 3339 UTC, inclusive.
-    pub start: String,
-    /// Segment end, RFC 3339 UTC.
-    pub end: String,
-    /// Lower band edge in SI units.
-    pub min: f64,
-    /// Upper band edge in SI units.
-    pub max: f64,
-    /// The phase the segment belongs to.
-    pub phase: String,
-    /// Whether the grow lights were on during the segment (`None`
-    /// when no light state applies). The day/night steps ride on it.
-    pub light_on: Option<bool>,
-}
-
-/// One phase window as the API serializes it.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct PhaseWindowData {
-    /// Which phase.
-    pub phase: String,
-    /// Earliest start.
-    pub earliest_start: i64,
-    /// Likely start.
-    pub likely_start: i64,
-    /// Latest start.
-    pub latest_start: i64,
-    /// Earliest end.
-    pub earliest_end: i64,
-    /// Likely end.
-    pub likely_end: i64,
-    /// Latest end.
-    pub latest_end: i64,
-    /// True when pinned by a logged event.
-    pub actual_start: bool,
-}
+/// The history chart payload (`GET /api/grows/{id}/history`): the
+/// core chart pipeline's wire type.
+pub use leaflog_core::chart_pipeline::GrowHistory;
 
 /// The locale report (`GET api/locale`, D112): the Home Assistant user
 /// language observed on the backend's latest config fetch.

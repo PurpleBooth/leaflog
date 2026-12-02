@@ -5,32 +5,21 @@
 #![allow(clippy::cast_precision_loss)]
 
 use crate::ErrorIf;
-use crate::api;
-use crate::api::{Forecast, PhaseWindowData};
+use crate::api::Forecast;
 use crate::i18n::use_i18n;
 use crate::labels;
+use crate::loader::{Loader, get};
+use crate::theme_look::phase_color;
+use leaflog_core::Phase;
+use leaflog_core::forecast::PhaseWindow;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_i18n::td_string;
-
-/// Phase display colors (calm botanical palette).
-fn phase_color(label: &str) -> &'static str {
-    match label {
-        "germination" => "#8bc34a",
-        "seedling" => "#66bb6a",
-        "vegetative" => "#4caf50",
-        "flower" => "#ab47bc",
-        "drying" => "#ff9800",
-        "curing" => "#a1887f",
-        _ => "#90a4ae",
-    }
-}
 
 /// True when the forecast stops without a projected total: the
 /// open-ended photoperiod veg (no flip pin, no plan) projects no
 /// flower window, and drying and curing always follow the flower.
-fn is_open_ended(windows: &[PhaseWindowData]) -> bool {
-    !windows.iter().any(|window| window.phase == "flower")
+fn is_open_ended(windows: &[PhaseWindow]) -> bool {
+    !windows.iter().any(|window| window.phase == Phase::Flower)
 }
 
 /// The caption under the chart: the Day count against the projected
@@ -69,11 +58,7 @@ fn forecast_horizon(forecast: &Forecast) -> i64 {
 /// range ends. An open-ended row (a phase with no projected end)
 /// stretches the bar and its range to the full track width so the
 /// today marker sits inside it.
-fn track_percentages(
-    window: &PhaseWindowData,
-    total_days: i64,
-    open: bool,
-) -> (f64, f64, f64, f64) {
+fn track_percentages(window: &PhaseWindow, total_days: i64, open: bool) -> (f64, f64, f64, f64) {
     let total = total_days.max(1) as f64;
     let to_pct = |day: i64| day as f64 / total * 100.0;
     let bar_end = if open {
@@ -102,21 +87,14 @@ fn track_percentages(
 #[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
 pub fn GanttTimeline(grow_id: String) -> impl IntoView {
     let i18n = use_i18n();
-    let forecast = RwSignal::<Option<Forecast>>::new(None);
-    let error = RwSignal::<Option<String>>::new(None);
-
-    Effect::new(move |_| {
-        let grow_id = grow_id.clone();
-        spawn_local(async move {
-            match crate::api::get::<Forecast>(&format!("api/grows/{grow_id}/forecast")).await {
-                Ok(data) => forecast.set(Some(data)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+    let id = grow_id;
+    let timeline = Loader::new(i18n, move || {
+        let id = id.clone();
+        async move { get::<Forecast>(i18n, &format!("api/grows/{id}/forecast")).await }
     });
+    let forecast = timeline.data();
+    let error = timeline.error();
+    Effect::new(move |_| timeline.load());
 
     view! {
         <div class="gantt">
@@ -185,16 +163,13 @@ pub fn GanttTimeline(grow_id: String) -> impl IntoView {
 /// and its bar stretches to the track end.
 fn gantt_row(
     locale: crate::i18n::Locale,
-    window: &PhaseWindowData,
+    window: &PhaseWindow,
     total_days: i64,
     open: bool,
 ) -> impl IntoView {
     let (start, bar_start, bar_end, end) = track_percentages(window, total_days, open);
-    let color = phase_color(&window.phase);
-    let name = crate::phase_pick::phase_from_label(&window.phase).map_or_else(
-        || window.phase.replace('_', " "),
-        |phase| labels::phase_label(locale, phase),
-    );
+    let color = phase_color(window.phase);
+    let name = labels::phase_label(locale, window.phase);
     let label = if open {
         td_string!(
             locale,
@@ -252,11 +227,13 @@ fn gantt_row(
 #[cfg(test)]
 mod open_ended_forecast_tests {
     use super::{forecast_caption, forecast_horizon, is_open_ended, track_percentages};
-    use crate::api::{Forecast, PhaseWindowData};
+    use crate::api::Forecast;
+    use leaflog_core::Phase;
+    use leaflog_core::forecast::PhaseWindow;
 
-    fn window(phase: &str, start: i64, end: i64, latest_end: i64) -> PhaseWindowData {
-        PhaseWindowData {
-            phase: phase.to_owned(),
+    fn window(phase: Phase, start: i64, end: i64, latest_end: i64) -> PhaseWindow {
+        PhaseWindow {
+            phase,
             earliest_start: start,
             likely_start: start,
             latest_start: start,
@@ -269,11 +246,11 @@ mod open_ended_forecast_tests {
 
     // The open-ended shape the backend now sends for an un-flipped
     // photoperiod: the chain stops at a point window for the veg.
-    fn open_windows() -> Vec<PhaseWindowData> {
+    fn open_windows() -> Vec<PhaseWindow> {
         vec![
-            window("germination", 0, 6, 10),
-            window("seedling", 6, 23, 23),
-            window("vegetative", 23, 23, 23),
+            window(Phase::Germination, 0, 6, 10),
+            window(Phase::Seedling, 6, 23, 23),
+            window(Phase::Vegetative, 23, 23, 23),
         ]
     }
 
@@ -284,14 +261,14 @@ mod open_ended_forecast_tests {
         assert_eq!(forecast_caption(65, ""), "65");
     }
 
-    fn full_windows() -> Vec<PhaseWindowData> {
+    fn full_windows() -> Vec<PhaseWindow> {
         vec![
-            window("germination", 0, 6, 10),
-            window("seedling", 6, 23, 23),
-            window("vegetative", 23, 37, 40),
-            window("flower", 37, 103, 114),
-            window("drying", 103, 110, 117),
-            window("curing", 110, 132, 142),
+            window(Phase::Germination, 0, 6, 10),
+            window(Phase::Seedling, 6, 23, 23),
+            window(Phase::Vegetative, 23, 37, 40),
+            window(Phase::Flower, 37, 103, 114),
+            window(Phase::Drying, 103, 110, 117),
+            window(Phase::Curing, 110, 132, 142),
         ]
     }
 
@@ -311,7 +288,7 @@ mod open_ended_forecast_tests {
     fn projected_total_comes_from_the_last_window() {
         let forecast = Forecast {
             today_day: 10,
-            phase: "vegetative".to_owned(),
+            phase: Phase::Vegetative,
             phase_day: 10,
             windows: full_windows(),
         };
@@ -322,14 +299,14 @@ mod open_ended_forecast_tests {
     fn open_ended_horizon_extends_through_today() {
         let late = Forecast {
             today_day: 40,
-            phase: "vegetative".to_owned(),
+            phase: Phase::Vegetative,
             phase_day: 40,
             windows: open_windows(),
         };
         assert_eq!(forecast_horizon(&late), 40);
         let early = Forecast {
             today_day: 5,
-            phase: "germination".to_owned(),
+            phase: Phase::Germination,
             phase_day: 5,
             windows: open_windows(),
         };
@@ -345,7 +322,7 @@ mod open_ended_forecast_tests {
 
     #[test]
     fn closed_row_keeps_the_window_bands() {
-        let germ = window("germination", 0, 6, 10);
+        let germ = window(Phase::Germination, 0, 6, 10);
         let (start, bar_start, bar_end, end) = track_percentages(&germ, 100, false);
         assert!(close(start, 0.0) && close(bar_start, 0.0));
         assert!(close(bar_end, 6.0) && close(end, 10.0));

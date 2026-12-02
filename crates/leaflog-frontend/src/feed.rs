@@ -9,15 +9,14 @@ use leaflog_core::feed::{self, Dose, FeedPlan, FeedPlanDay, FeedSchedule, Fitted
 use leaflog_core::format::DecimalStyle;
 use leaflog_core::grows::Grow;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_i18n::td_string;
 use leptos_icons::Icon;
 use serde::Deserialize;
 
 use crate::ErrorIf;
-use crate::api;
 use crate::i18n::{Locale, t_string, use_i18n};
 use crate::labels;
+use crate::loader::{Loader, get};
 use crate::ui::Chip;
 
 /// The forecast slice the section reads for the today marker.
@@ -143,55 +142,57 @@ fn row_slot(day: &FeedPlanDay, cell_count: usize) -> Option<usize> {
     }
 }
 
-/// The feeding section of one grow overview. `on_log_feed` receives
-/// the week's recipe text when "Log this feed" is tapped (D167).
+/// The feed section's requests as one load cycle (D180).
+#[derive(Debug, Clone)]
+struct FeedLoad {
+    plan: Option<FeedPlan>,
+    pending: Option<FeedSchedule>,
+    today: u16,
+}
+
+/// The feeding section of one grow overview.
 #[component]
 #[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoView {
     let i18n = use_i18n();
-    let plan = RwSignal::<Option<FeedPlan>>::new(None);
-    let pending = RwSignal::<Option<FeedSchedule>>::new(None);
-    let today = RwSignal::<u16>::new(0);
-    let error = RwSignal::<Option<String>>::new(None);
-
-    Effect::new({
-        let grow_id = grow_id.clone();
-        move |_| {
-            let grow_id = grow_id.clone();
-            spawn_local(async move {
-                let loaded =
-                    api::get::<Option<FeedPlan>>(&format!("api/grows/{grow_id}/feed/plan")).await;
-                match loaded {
-                    Ok(fitted) => plan.set(fitted),
-                    Err(failure) => error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    ))),
-                }
-                if plan.get_untracked().is_none() {
-                    // No plan yet: either no schedule is assigned (the
-                    // quiet row) or the grow's flowering window is not
-                    // forecast yet — a photoperiod grow pre-flip — so
-                    // the assignment itself gets a pending card (D130).
-                    if let Ok(grow) = api::get::<Grow>(&format!("api/grows/{grow_id}")).await
-                        && let Some(schedule_id) = grow.feed_schedule_id
-                        && let Ok(schedule) =
-                            api::get::<FeedSchedule>(&format!("api/schedules/{schedule_id}")).await
-                    {
-                        pending.set(Some(schedule));
-                    }
-                }
-                if let Ok(slice) =
-                    api::get::<TodaySlice>(&format!("api/grows/{grow_id}/forecast")).await
+    let id = grow_id.clone();
+    let feed = Loader::new(i18n, move || {
+        let id = id.clone();
+        async move {
+            let plan = get::<Option<FeedPlan>>(i18n, &format!("api/grows/{id}/feed/plan")).await?;
+            let mut pending = None;
+            if plan.is_none() {
+                // No plan yet: either no schedule is assigned (the
+                // quiet row) or the grow's flowering window is not
+                // forecast yet — a photoperiod grow pre-flip — so
+                // the assignment itself gets a pending card (D130).
+                if let Ok(grow) = get::<Grow>(i18n, &format!("api/grows/{id}")).await
+                    && let Some(schedule_id) = grow.feed_schedule_id
+                    && let Ok(schedule) =
+                        get::<FeedSchedule>(i18n, &format!("api/schedules/{schedule_id}")).await
                 {
-                    // The forecast day count always fits u16: a grow
-                    // spans at most a few years of days.
-                    today.set(u16::try_from(slice.today_day).unwrap_or(u16::MAX));
+                    pending = Some(schedule);
                 }
-            });
+            }
+            let today = get::<TodaySlice>(i18n, &format!("api/grows/{id}/forecast"))
+                .await
+                .map_or(0, |slice| {
+                    u16::try_from(slice.today_day).unwrap_or(u16::MAX)
+                });
+            Ok(FeedLoad {
+                plan,
+                pending,
+                today,
+            })
         }
     });
+    let feed_data = feed.data();
+    let plan = Signal::derive(move || feed_data.get().and_then(|current| current.plan));
+    let pending = Signal::derive(move || feed_data.get().and_then(|current| current.pending));
+    let today = Signal::derive(move || feed_data.get().map_or(0, |current| current.today));
+    let error = feed.error();
+    Effect::new(move |_| feed.load());
 
     let edit_href = crate::route_href(&format!("/grows/{grow_id}/edit"));
     view! {
@@ -276,12 +277,6 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                                             }
                                         })}
                                     </div>
-                                    // Mix order (D168): the row numbers are
-                                    // the sequence the products go into the
-                                    // can, so the chart reads as a recipe.
-                                    <p class="m-0 mt-1 text-sm text-base-content/70">
-                                        {t_string!(i18n, schedules.mix_order_hint)}
-                                    </p>
                                     // Prototype metrics (.scratch/feed-schedules
                                     // styles.css .thisweek): 1.5rem column gap
                                     // and a dashed rule per product row, so a
@@ -402,12 +397,7 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
     }
 }
 
-/// The "This week" position chip: flowering weeks count themselves,
-/// every other phase shows the day only.
 #[must_use]
-/// The week's doses as the recipe of a Feed entry (D168): one
-/// numbered line per product in mix order, the way the schedule
-/// chart prescribes, so the timeline keeps the sequence.
 pub fn recipe_text(week: &feed::ThisWeek, style: DecimalStyle) -> String {
     week.doses
         .iter()
@@ -425,6 +415,9 @@ pub fn recipe_text(week: &feed::ThisWeek, style: DecimalStyle) -> String {
         .join("\n")
 }
 
+/// The "This week" position chip: flowering weeks count themselves,
+/// every other phase shows the day only.
+#[must_use]
 fn week_chip(locale: Locale, week: &feed::ThisWeek) -> String {
     let phase = labels::fitted_phase_label(locale, week.phase);
     match (week.week, week.total_weeks) {
@@ -500,8 +493,6 @@ mod tests {
         }
     }
 
-    /// The recipe text numbers the week's doses in chart order (D168):
-    /// the mix order the schedule prescribes, one line per product.
     #[test]
     fn recipe_text_numbers_doses_in_mix_order() {
         let week = ThisWeek {

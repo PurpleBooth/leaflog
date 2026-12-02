@@ -9,10 +9,12 @@
 
 use crate::i18n::Locale;
 use leaflog_core::Phase;
-use leaflog_core::actions::ActionType;
+use leaflog_core::actions::{ActionType, FactField};
 use leaflog_core::appearance;
 use leaflog_core::feed::FittedPhase;
 use leaflog_core::grows::GrowStatus;
+use leaflog_core::role::Role;
+use leaflog_core::units::{Measure, UnitSystem};
 use leptos_i18n::td_string;
 
 /// The display label for a grow phase in the given locale.
@@ -62,6 +64,41 @@ pub fn action_label_for_kind(locale: Locale, kind: &str) -> String {
         .iter()
         .find(|known| known.label() == kind)
         .map_or_else(|| kind.to_owned(), |&known| action_label(locale, known))
+}
+
+/// The caption of one fact field, shared by the form that captures
+/// it and the timeline that shows it; measure captions name the
+/// unit system's symbol (D177).
+#[must_use]
+pub fn fact_label(locale: Locale, field: FactField, units: UnitSystem) -> String {
+    match field {
+        FactField::VolumeMl => {
+            td_string!(locale, fact.volume, unit = Measure::Volume.symbol(units))
+        }
+        FactField::InputPh => td_string!(locale, fact.input_ph).to_owned(),
+        FactField::RunoffPh => td_string!(locale, fact.runoff_ph).to_owned(),
+        FactField::InputEcUs => td_string!(locale, fact.input_ec).to_owned(),
+        FactField::RunoffEcUs => td_string!(locale, fact.runoff_ec).to_owned(),
+        FactField::Recipe => td_string!(locale, fact.recipe).to_owned(),
+        FactField::CanopyHeightCm => td_string!(
+            locale,
+            fact.canopy_height,
+            unit = Measure::Length.symbol(units)
+        ),
+        FactField::PlantHeightCm => td_string!(
+            locale,
+            fact.plant_height,
+            unit = Measure::Length.symbol(units)
+        ),
+        FactField::DimPct => td_string!(locale, fact.dim_pct).to_owned(),
+        FactField::WetWeightG => td_string!(
+            locale,
+            fact.wet_weight,
+            unit = Measure::Weight.symbol(units)
+        ),
+        FactField::CloudyPct => td_string!(locale, fact.cloudy_pct).to_owned(),
+        FactField::AmberPct => td_string!(locale, fact.amber_pct).to_owned(),
+    }
 }
 
 /// How an appearance tag renders in the given locale: the catalog
@@ -142,44 +179,38 @@ pub fn fitted_phase_label(locale: Locale, phase: FittedPhase) -> String {
 }
 
 /// The display label for a binding role in the given locale; the
-/// seven canonical roles map to catalog strings, unknown ones echo
-/// through (matching the entity map's tolerant rendering).
+/// seven bindable roles map to catalog strings, every other role
+/// echoes its wire label (matching the entity map's tolerant
+/// rendering).
 #[must_use]
-pub fn binding_role_label(locale: Locale, role: &str) -> String {
+pub fn binding_role_label(locale: Locale, role: Role) -> String {
     match role {
-        crate::bindings::ROLE_TEMPERATURE => {
-            td_string!(locale, binding.role_temperature).to_owned()
-        }
-        crate::bindings::ROLE_HUMIDITY => td_string!(locale, binding.role_humidity).to_owned(),
-        crate::bindings::ROLE_CO2 => td_string!(locale, binding.role_co2).to_owned(),
-        crate::bindings::ROLE_SOIL_MOISTURE => {
-            td_string!(locale, binding.role_soil_moisture).to_owned()
-        }
-        crate::bindings::ROLE_LIGHT => td_string!(locale, binding.role_light).to_owned(),
-        crate::bindings::ROLE_RESERVOIR_PH => {
-            td_string!(locale, binding.role_reservoir_ph).to_owned()
-        }
-        crate::bindings::ROLE_RESERVOIR_EC => {
-            td_string!(locale, binding.role_reservoir_ec).to_owned()
-        }
-        other => other.to_owned(),
+        Role::Temperature => td_string!(locale, binding.role_temperature).to_owned(),
+        Role::Humidity => td_string!(locale, binding.role_humidity).to_owned(),
+        Role::Co2 => td_string!(locale, binding.role_co2).to_owned(),
+        Role::SoilMoisture => td_string!(locale, binding.role_soil_moisture).to_owned(),
+        Role::Light => td_string!(locale, binding.role_light).to_owned(),
+        Role::ReservoirPh => td_string!(locale, binding.role_reservoir_ph).to_owned(),
+        Role::ReservoirEc => td_string!(locale, binding.role_reservoir_ec).to_owned(),
+        other => other.label().to_owned(),
     }
 }
 
 /// The chart card title for a history role in the given locale; the
 /// titles double as the not-measured card's chip labels, so both go
-/// through this one mapping. Unknown roles echo through.
+/// through this one mapping. Roles without a card echo their wire
+/// label.
 #[must_use]
-pub fn chart_title(locale: Locale, role: &str) -> String {
+pub fn chart_title(locale: Locale, role: Role) -> String {
     match role {
-        "temperature" => td_string!(locale, env.chart_temperature).to_owned(),
-        "humidity" => td_string!(locale, env.chart_humidity).to_owned(),
-        "vpd" => td_string!(locale, env.chart_vpd).to_owned(),
-        "co2" => td_string!(locale, env.chart_co2).to_owned(),
-        "soil_moisture" => td_string!(locale, env.chart_soil_moisture).to_owned(),
-        "ph" => td_string!(locale, env.chart_ph).to_owned(),
-        "ec" => td_string!(locale, env.chart_ec).to_owned(),
-        other => other.to_owned(),
+        Role::Temperature => td_string!(locale, env.chart_temperature).to_owned(),
+        Role::Humidity => td_string!(locale, env.chart_humidity).to_owned(),
+        Role::Vpd => td_string!(locale, env.chart_vpd).to_owned(),
+        Role::Co2 => td_string!(locale, env.chart_co2).to_owned(),
+        Role::SoilMoisture => td_string!(locale, env.chart_soil_moisture).to_owned(),
+        Role::Ph => td_string!(locale, env.chart_ph).to_owned(),
+        Role::Ec => td_string!(locale, env.chart_ec).to_owned(),
+        other => other.label().to_owned(),
     }
 }
 
@@ -187,13 +218,15 @@ pub fn chart_title(locale: Locale, role: &str) -> String {
 mod tests {
     use super::{
         Locale, action_label, action_label_for_kind, appearance_category_label, appearance_label,
-        binding_role_label, chart_title, fitted_phase_label, phase_label, status_label,
+        binding_role_label, chart_title, fact_label, fitted_phase_label, phase_label, status_label,
         substrate_label,
     };
     use leaflog_core::Phase;
-    use leaflog_core::actions::ActionType;
+    use leaflog_core::actions::{ActionType, FactField};
     use leaflog_core::feed::FittedPhase;
     use leaflog_core::grows::GrowStatus;
+    use leaflog_core::role::Role;
+    use leaflog_core::units::UnitSystem;
 
     /// English reproduces the core spellings one-to-one: the charts,
     /// timeline and pickers showed these exact strings before keying.
@@ -210,6 +243,36 @@ mod tests {
         }
         assert_eq!(status_label(Locale::en, GrowStatus::Active), "Active");
         assert_eq!(status_label(Locale::en, GrowStatus::Archived), "Archived");
+    }
+
+    /// A fact caption names the unit system's symbol when the field
+    /// is a measure, and the form and the timeline read the same text.
+    #[test]
+    fn fact_labels_carry_the_unit_symbol() {
+        assert_eq!(
+            fact_label(Locale::en, FactField::VolumeMl, UnitSystem::Metric),
+            "Volume (ml)"
+        );
+        assert_eq!(
+            fact_label(Locale::en, FactField::VolumeMl, UnitSystem::Imperial),
+            "Volume (fl oz)"
+        );
+        assert_eq!(
+            fact_label(Locale::en, FactField::CanopyHeightCm, UnitSystem::Metric),
+            "Height above canopy (cm)"
+        );
+        assert_eq!(
+            fact_label(Locale::en, FactField::InputEcUs, UnitSystem::Metric),
+            "EC in (µS/cm)"
+        );
+        assert_eq!(
+            fact_label(Locale::de, FactField::WetWeightG, UnitSystem::Metric),
+            "Nassgewicht (g)"
+        );
+        assert_eq!(
+            fact_label(Locale::de, FactField::CloudyPct, UnitSystem::Metric),
+            "Trüb (%)"
+        );
     }
 
     /// The German catalog is reachable through the same helpers.
@@ -251,12 +314,15 @@ mod tests {
     }
 
     /// Chart titles spell the card headings (and chip labels); roles
-    /// outside the known set echo through.
+    /// without a card echo their wire label.
     #[test]
     fn chart_titles_cover_every_role() {
-        assert_eq!(chart_title(Locale::en, "temperature"), "Temperature");
-        assert_eq!(chart_title(Locale::de, "soil_moisture"), "Substratfeuchte");
-        assert_eq!(chart_title(Locale::en, "mystery"), "mystery");
+        assert_eq!(chart_title(Locale::en, Role::Temperature), "Temperature");
+        assert_eq!(
+            chart_title(Locale::de, Role::SoilMoisture),
+            "Substratfeuchte"
+        );
+        assert_eq!(chart_title(Locale::en, Role::Light), "light");
     }
 
     /// Stored action labels render localised; unknown ones echo.
@@ -315,16 +381,19 @@ mod tests {
     /// through.
     #[test]
     fn binding_role_labels_map_and_echo() {
-        assert_eq!(binding_role_label(Locale::en, "temperature"), "Temperature");
         assert_eq!(
-            binding_role_label(Locale::en, "reservoir_ph"),
+            binding_role_label(Locale::en, Role::Temperature),
+            "Temperature"
+        );
+        assert_eq!(
+            binding_role_label(Locale::en, Role::ReservoirPh),
             "Reservoir pH"
         );
         assert_eq!(
-            binding_role_label(Locale::de, "soil_moisture"),
+            binding_role_label(Locale::de, Role::SoilMoisture),
             "Substratfeuchte"
         );
-        assert_eq!(binding_role_label(Locale::de, "reservoir_ec"), "Tank-EC");
-        assert_eq!(binding_role_label(Locale::en, "mystery"), "mystery");
+        assert_eq!(binding_role_label(Locale::de, Role::ReservoirEc), "Tank-EC");
+        assert_eq!(binding_role_label(Locale::en, Role::Vpd), "vpd");
     }
 }

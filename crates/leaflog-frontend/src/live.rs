@@ -9,8 +9,8 @@
 //! quiet-degradation rule: backend values or "—", never an alarm).
 
 use crate::api;
-use crate::bindings::{ROLE_CO2, ROLE_HUMIDITY, ROLE_SOIL_MOISTURE, ROLE_TEMPERATURE};
 use crate::dashboard::{BindingStatus, EnvSnapshot};
+use leaflog_core::role::Role;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -90,7 +90,7 @@ pub struct StripValues {
 fn live_number(
     live: Option<&api::LiveData>,
     bindings: &[BindingStatus],
-    role: &str,
+    role: Role,
 ) -> Option<f64> {
     let entity_id = bindings
         .iter()
@@ -99,7 +99,7 @@ fn live_number(
         .as_str();
     let entity = live?.entities.get(entity_id)?;
     let value = entity.state.parse::<f64>().ok()?;
-    if role == ROLE_TEMPERATURE {
+    if role == Role::Temperature {
         let unit = entity
             .attributes
             .get("unit_of_measurement")
@@ -135,7 +135,7 @@ pub const fn tile_class(ok: Option<bool>) -> &'static str {
 /// binding yields `None` — unbound is the not-measured card's word,
 /// not dead data.
 #[must_use]
-pub fn dead_entity(bindings: &[BindingStatus], role: &str) -> Option<String> {
+pub fn dead_entity(bindings: &[BindingStatus], role: Role) -> Option<String> {
     bindings
         .iter()
         .find(|binding| binding.role == role)
@@ -150,8 +150,8 @@ pub fn dead_entity(bindings: &[BindingStatus], role: &str) -> Option<String> {
 #[must_use]
 pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripValues {
     let band = env.vpd_band;
-    let live_temperature = live_number(live, &env.bindings, ROLE_TEMPERATURE);
-    let live_humidity = live_number(live, &env.bindings, ROLE_HUMIDITY);
+    let live_temperature = live_number(live, &env.bindings, Role::Temperature);
+    let live_humidity = live_number(live, &env.bindings, Role::Humidity);
     // The SSE snapshot wins when it carries the bound entity; the
     // backend snapshot stands in for everything else (and for the
     // readings it never carries — CO₂ and soil moisture — the tile
@@ -188,8 +188,8 @@ pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripVal
         humidity_pct,
         vpd_kpa,
         rh_window,
-        co2_ppm: live_number(live, &env.bindings, ROLE_CO2),
-        soil_moisture_pct: live_number(live, &env.bindings, ROLE_SOIL_MOISTURE),
+        co2_ppm: live_number(live, &env.bindings, Role::Co2),
+        soil_moisture_pct: live_number(live, &env.bindings, Role::SoilMoisture),
         temp_ok,
         vpd_ok,
     }
@@ -200,6 +200,7 @@ mod tests {
     use super::strip_values;
     use crate::api::{LiveData, LiveEntity};
     use crate::dashboard::{BindingStatus, EnvSnapshot, Thresholds};
+    use leaflog_core::role::Role;
     use std::collections::BTreeMap;
 
     /// A snapshot with every reading present and healthy: temp 24.3 °C
@@ -209,22 +210,22 @@ mod tests {
         EnvSnapshot {
             bindings: vec![
                 BindingStatus {
-                    role: "temperature".to_owned(),
+                    role: Role::Temperature,
                     entity_id: "sensor.grow_temperature".to_owned(),
                     available: true,
                 },
                 BindingStatus {
-                    role: "humidity".to_owned(),
+                    role: Role::Humidity,
                     entity_id: "sensor.grow_humidity".to_owned(),
                     available: true,
                 },
                 BindingStatus {
-                    role: "co2".to_owned(),
+                    role: Role::Co2,
                     entity_id: "sensor.grow_co2".to_owned(),
                     available: true,
                 },
                 BindingStatus {
-                    role: "soil_moisture".to_owned(),
+                    role: Role::SoilMoisture,
                     entity_id: "sensor.grow_soil_moisture".to_owned(),
                     available: true,
                 },
@@ -376,28 +377,28 @@ mod tests {
     fn dead_entity_only_names_dead_bound_roles() {
         let bindings = vec![
             BindingStatus {
-                role: "temperature".to_owned(),
+                role: Role::Temperature,
                 entity_id: "sensor.ghost".to_owned(),
                 available: false,
             },
             BindingStatus {
-                role: "humidity".to_owned(),
+                role: Role::Humidity,
                 entity_id: "sensor.grow_humidity".to_owned(),
                 available: true,
             },
         ];
         assert_eq!(
-            super::dead_entity(&bindings, "temperature").as_deref(),
+            super::dead_entity(&bindings, Role::Temperature).as_deref(),
             Some("sensor.ghost"),
             "a dead bound role names its entity"
         );
         assert_eq!(
-            super::dead_entity(&bindings, "humidity"),
+            super::dead_entity(&bindings, Role::Humidity),
             None,
             "a healthy binding never marks its tile"
         );
         assert_eq!(
-            super::dead_entity(&bindings, "co2"),
+            super::dead_entity(&bindings, Role::Co2),
             None,
             "an unbound role is not dead data"
         );

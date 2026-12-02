@@ -1,89 +1,39 @@
-//! Last-used structured values per action type (D167): the quick-add
-//! bar opens the form the way the grower left it last time. Each
-//! field keeps its latest non-empty value, so one entry logged
-//! without a volume does not wipe the 250 ml logged before it.
-//! Stored per browser under `leaflog.quick-add-last`, keyed by the
-//! actions' stable `snake_case` wire keys — the recents' encoding
-//! (D127). Notes and appearance tags never carry over.
+//! The structured values logged last per action type, pre-filled by the
+//! entry draft (D167).
 
 use std::collections::BTreeMap;
 
-use leaflog_core::actions::{ActionDetails, ActionType};
+use crate::storage::{self, StorageKey};
+use leaflog_core::actions::{ActionDetails, ActionType, FactField};
 use serde_json::Value;
 
-/// localStorage key holding the remembered details per action key.
-const KEY: &str = "leaflog.quick-add-last";
-
-/// The remembered details for `kind`; nothing stored is an empty set.
 pub fn load(kind: ActionType) -> ActionDetails {
     all().remove(kind.label()).unwrap_or_default()
 }
 
-/// Remembers `details` as the latest values for `kind`, field by
-/// field. A locked-down storage area is ignored — the prefill then
-/// simply stays empty.
 pub fn store(kind: ActionType, details: &ActionDetails) {
     let mut map = all();
     remember(&mut map, kind.label(), details);
-    save(&map);
+    storage::store(StorageKey::QuickAddLast, &map);
 }
 
-/// Folds `details` into the remembered entry for `key`: a field takes
-/// the new value when the entry carries one and keeps the remembered
-/// value otherwise. `target_phase` is never remembered — the phase
-/// pick composes it at save time (D148).
 fn remember(map: &mut BTreeMap<String, ActionDetails>, key: &str, details: &ActionDetails) {
     let entry = map.entry(key.to_owned()).or_default();
-    macro_rules! keep {
-        ($($field:ident),* $(,)?) => {
-            $(
-                if details.$field.is_some() {
-                    entry.$field = details.$field.clone();
-                }
-            )*
-        };
+    for field in FactField::all() {
+        if let Some(value) = details.get(field) {
+            entry.set(field, Some(value));
+        }
     }
-    keep!(
-        volume_ml,
-        input_ph,
-        runoff_ph,
-        input_ec_us,
-        runoff_ec_us,
-        recipe,
-        height_cm,
-        plant_height_cm,
-        dim_pct,
-        weight_g,
-        cloudy_pct,
-        amber_pct,
-    );
     entry.target_phase = None;
 }
 
-/// The stored map; a missing or locked-down storage area is empty.
 fn all() -> BTreeMap<String, ActionDetails> {
-    let stored = web_sys::window()
-        .and_then(|window| window.local_storage().ok().flatten())
-        .and_then(|storage| storage.get_item(KEY).ok().flatten());
-    stored.as_deref().map_or_else(BTreeMap::new, parse)
+    parse(storage::load::<BTreeMap<String, Value>>(
+        StorageKey::QuickAddLast,
+    ))
 }
 
-/// Persists the map; a locked-down storage area is ignored.
-fn save(map: &BTreeMap<String, ActionDetails>) {
-    if let Some(storage) =
-        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-        && let Ok(raw) = serde_json::to_string(map)
-    {
-        let _ = storage.set_item(KEY, &raw);
-    }
-}
-
-/// Reads stored JSON: an entry that is not an [`ActionDetails`] object
-/// is dropped on its own, so one bad entry never clears the rest.
-fn parse(raw: &str) -> BTreeMap<String, ActionDetails> {
-    let Ok(values) = serde_json::from_str::<BTreeMap<String, Value>>(raw) else {
-        return BTreeMap::new();
-    };
+fn parse(values: BTreeMap<String, Value>) -> BTreeMap<String, ActionDetails> {
     values
         .into_iter()
         .filter_map(|(key, value)| {
@@ -98,7 +48,6 @@ fn parse(raw: &str) -> BTreeMap<String, ActionDetails> {
 mod tests {
     use super::*;
 
-    /// A details set carrying every field, for the merge checks.
     fn full(value: f64) -> ActionDetails {
         ActionDetails {
             volume_ml: Some(value),
@@ -117,9 +66,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_storage_key_is_namespaced_to_leaflog() {
-        assert_eq!(KEY, "leaflog.quick-add-last");
+    fn object(raw: &str) -> BTreeMap<String, Value> {
+        serde_json::from_str(raw).expect("an object of raw values")
     }
 
     #[test]
@@ -166,17 +114,10 @@ mod tests {
     #[test]
     fn parse_drops_bad_entries_and_keeps_the_rest() {
         let raw = r#"{"water": {"volume_ml": 250}, "feed": 5, "note": "x", "trim_defoliate": {"weight_g": 12.5}}"#;
-        let map = parse(raw);
+        let map = parse(object(raw));
         assert_eq!(map.len(), 2);
         assert_eq!(map["water"].volume_ml, Some(250.0));
         assert_eq!(map["trim_defoliate"].weight_g, Some(12.5));
-    }
-
-    #[test]
-    fn parse_returns_empty_for_non_object_json() {
-        assert!(parse("[1, 2]").is_empty());
-        assert!(parse("not json").is_empty());
-        assert!(parse("").is_empty());
     }
 
     #[test]
@@ -184,7 +125,7 @@ mod tests {
         let mut map = BTreeMap::new();
         remember(&mut map, "water", &full(250.0));
         let raw = serde_json::to_string(&map).expect("map serializes");
-        let back = parse(&raw);
+        let back = parse(object(&raw));
         assert_eq!(back["water"].volume_ml, Some(250.0));
         assert_eq!(back["water"].recipe.as_deref(), Some("recipe 250"));
     }

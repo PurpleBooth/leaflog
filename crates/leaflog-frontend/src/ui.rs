@@ -5,6 +5,7 @@
 //! emits.
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 /// The full-card tier (the section and form surface): daisyUI card
 /// chrome with the spec's `px-5 py-4` padding. Rhythm margins (the
@@ -87,6 +88,20 @@ pub fn live_undo<T>(
 #[must_use]
 pub fn now_ms() -> u64 {
     js_sys::Date::now() as u64
+}
+
+/// Focuses and scrolls to the element with `id` on the next animation
+/// frame: a form the caller is still opening does not exist in this
+/// frame yet.
+pub fn focus_soon(id: &'static str) {
+    request_animation_frame(move || {
+        if let Some(card) = document().get_element_by_id(id)
+            && let Some(el) = card.dyn_ref::<web_sys::HtmlElement>()
+        {
+            let _ = el.focus();
+            el.scroll_into_view();
+        }
+    });
 }
 
 /// A tag chip: the `badge badge-ghost` recipe (DESIGN.md chips) around

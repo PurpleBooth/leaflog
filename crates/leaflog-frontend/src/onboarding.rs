@@ -11,6 +11,7 @@ use leaflog_core::grows::GrowInput;
 use leaflog_core::grows::GrowStatus;
 use leaflog_core::grows::PhotoperiodType;
 use leaflog_core::grows::Tolerance;
+use leaflog_core::role::Role;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
@@ -18,10 +19,10 @@ use serde_json::json;
 
 use crate::ErrorIf;
 use crate::api;
-use crate::bindings::BINDING_ROLES;
 use crate::grows::photoperiod_options;
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels::binding_role_label;
+use crate::loader::{Loader, get};
 use crate::non_empty;
 use crate::ui;
 use crate::ui::CardTitle;
@@ -44,8 +45,9 @@ pub struct OnboardingState {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn OnboardingWizard() -> impl IntoView {
     let i18n = use_i18n();
-    let state = RwSignal::<Option<OnboardingState>>::new(None);
-    let error = RwSignal::<Option<String>>::new(None);
+    let onboarding = Loader::new(i18n, move || get::<OnboardingState>(i18n, "api/onboarding"));
+    let state = onboarding.data();
+    let error = onboarding.error();
     let step = RwSignal::<u8>::new(1);
     // Captured here, not inside spawn_local: the router hook needs the
     // component's reactive context. Stored in a Copy wrapper so the
@@ -65,38 +67,25 @@ pub fn OnboardingWizard() -> impl IntoView {
     let photoperiod = RwSignal::<PhotoperiodType>::new(PhotoperiodType::default());
     let started_on = RwSignal::<String>::new(default_start());
 
-    let refresh_state = move || {
-        spawn_local(async move {
-            match api::get::<OnboardingState>("api/onboarding").await {
-                Ok(fetched) => state.set(Some(fetched)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
-
     Effect::new(move |_| {
-        refresh_state();
+        onboarding.load();
         spawn_local(async move {
-            if let Ok(value) = api::get::<serde_json::Value>("api/ha/entities").await {
+            if let Ok(value) =
+                crate::loader::get::<serde_json::Value>(i18n, "api/ha/entities").await
+            {
                 entities.set(value["entities"].as_array().cloned().unwrap_or_default());
             }
         });
     });
 
     let set_dismissed = move |value: bool| {
-        spawn_local(async move {
-            let body = json!({ "onboarding_dismissed": value });
-            match api::put::<serde_json::Value, serde_json::Value>("api/settings", &body).await {
-                Ok(_) => refresh_state(),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        onboarding.run(
+            async move {
+                let body = json!({ "onboarding_dismissed": value });
+                api::put::<serde_json::Value, serde_json::Value>("api/settings", &body).await
+            },
+            move |_| onboarding.refresh(),
+        );
     };
 
     // Every step can be skipped: "skip" just advances; finishing with
@@ -159,10 +148,7 @@ pub fn OnboardingWizard() -> impl IntoView {
                             )
                             .await
                             {
-                                error.set(Some(api::failure_text(
-                                    &failure,
-                                    i18n.get_locale_untracked(),
-                                )));
+                                onboarding.fail(&failure);
                                 return;
                             }
                         }
@@ -176,19 +162,13 @@ pub fn OnboardingWizard() -> impl IntoView {
                             )
                             .await
                         {
-                            error.set(Some(api::failure_text(
-                                &failure,
-                                i18n.get_locale_untracked(),
-                            )));
+                            onboarding.fail(&failure);
                             return;
                         }
                         grow_id = Some(grow.id);
                     }
                     Err(failure) => {
-                        error.set(Some(api::failure_text(
-                            &failure,
-                            i18n.get_locale_untracked(),
-                        )));
+                        onboarding.fail(&failure);
                         return;
                     }
                 }
@@ -206,7 +186,7 @@ pub fn OnboardingWizard() -> impl IntoView {
                     leptos_router::NavigateOptions::default(),
                 );
             } else {
-                refresh_state();
+                onboarding.load();
             }
         });
     };
@@ -256,7 +236,7 @@ pub fn OnboardingWizard() -> impl IntoView {
                             {t!(i18n, onboarding.sensors_intro)}
                         </p>
                         <div class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
-                            {BINDING_ROLES
+                            {Role::BINDABLE
                                 .iter()
                                 .map(|&role| {
                                     let label = Signal::derive(move || binding_role_label(i18n.get_locale(), role));
@@ -266,15 +246,15 @@ pub fn OnboardingWizard() -> impl IntoView {
                                         <ui::Field label=label>
                                             <select class="select"
                                                 prop:value=move || {
-                                                    current.get().get(role).cloned().unwrap_or_default()
+                                                    current.get().get(role.label()).cloned().unwrap_or_default()
                                                 }
                                                 on:change=move |ev| {
                                                     let value = event_target_value(&ev);
                                                     picks.update(|map| {
                                                         if value.is_empty() {
-                                                            map.remove(role);
+                                                            map.remove(role.label());
                                                         } else {
-                                                            map.insert(role.to_owned(), value);
+                                                            map.insert(role.label().to_owned(), value);
                                                         }
                                                     });
                                                 }

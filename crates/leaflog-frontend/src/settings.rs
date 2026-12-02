@@ -117,7 +117,7 @@ pub fn SettingsPage() -> impl IntoView {
 
     Effect::new(move |_| {
         spawn_local(async move {
-            match api::get::<Value>("api/settings").await {
+            match crate::loader::get::<Value>(i18n, "api/settings").await {
                 Ok(settings) => {
                     draft.set(Draft::from_settings(&settings));
                     loaded.set(true);

@@ -1,30 +1,22 @@
-//! Quick add (D167): the four everyday entries — water, feed, photo,
-//! note — sit on the grow page as a bar, in the header on desktop and
-//! as a sticky dock on phones. Each tap opens the inline form
-//! pre-filled with the values logged last time (two taps to a logged
-//! entry). "More…" opens the native modal dialog that groups all
-//! seventeen actions by grow work (D122, D148) with Lucide SVG icons
-//! (ticket 06, spec 95b2e66).
+//! Quick add: the bar's direct taps, the dialog behind "More…" and the
+//! recents row; every pick opens the grow's entry draft (D122, D148, D178).
 
-use crate::grows::empty_action;
+use crate::entry_draft::EntryDraft;
 use crate::i18n::{Locale, t, t_string, use_i18n};
 use crate::labels;
 use crate::last_used;
+use crate::storage::{self, StorageKey};
+use crate::ui;
 use leaflog_core::Phase;
-use leaflog_core::actions::{ActionDetails, ActionType};
-use leaflog_core::grows::ActionInput;
+use leaflog_core::actions::ActionType;
 use leptos::callback::Callback;
 use leptos::prelude::*;
 use leptos_i18n::td_string;
 use leptos_icons::Icon;
 use wasm_bindgen::JsCast;
 
-/// The dialog element's id: the bars' "More…" triggers point at it
-/// with `aria-controls`.
 pub const DIALOG_ID: &str = "quick-add-dialog";
 
-/// The actions the bar offers directly (D167), in tap order: the
-/// watering-can and phone-camera loop that covers most entries.
 pub const DIRECT: [ActionType; 4] = [
     ActionType::Water,
     ActionType::Feed,
@@ -136,12 +128,9 @@ fn icon_for(kind: ActionType) -> icondata_core::Icon {
     }
 }
 
-/// localStorage key holding the most recent quick-add picks, most
-/// recent first, as the actions' stable `snake_case` keys — the same
-/// wire encoding the database and API use (D127).
-const RECENTS_KEY: &str = "leaflog.quick-add-recents";
-
-/// How many recent picks the dialog remembers (D127).
+/// The recent picks live under [`StorageKey::QuickAddRecents`] as the
+/// actions' stable `snake_case` keys — the same wire encoding the
+/// database and API use (D127).
 const RECENTS_MAX: usize = 3;
 
 /// The updated recents list after picking `picked`: most recent
@@ -180,32 +169,16 @@ fn load_recents() -> Vec<ActionType> {
         .collect()
 }
 
-/// The stored recents keys as written; an unreadable store reads
-/// empty (the list starts over).
 fn stored_keys() -> Vec<String> {
-    web_sys::window()
-        .and_then(|window| window.local_storage().ok().flatten())
-        .and_then(|storage| storage.get_item(RECENTS_KEY).ok().flatten())
-        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-        .unwrap_or_default()
+    storage::load(StorageKey::QuickAddRecents)
 }
 
-/// Persists the recent picks per browser; a locked-down storage area
-/// is ignored (the session keeps its recents in memory).
-fn save_recents(keys: &[String]) {
-    if let Some(storage) =
-        web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-        && let Ok(raw) = serde_json::to_string(keys)
-    {
-        let _ = storage.set_item(RECENTS_KEY, &raw);
-    }
-}
-
-/// Remembers `kind` as the latest pick (D127), whatever path led to
-/// it — a bar tap or a dialog chip.
 fn record_recent(kind: ActionType) {
     let stored = stored_keys();
-    save_recents(&update_recents(&stored, kind.label(), RECENTS_MAX));
+    storage::store(
+        StorageKey::QuickAddRecents,
+        &update_recents(&stored, kind.label(), RECENTS_MAX),
+    );
 }
 
 /// The button label for a picker action: `PhaseChange` reads "Set
@@ -218,26 +191,6 @@ fn picker_label(locale: Locale, kind: ActionType) -> String {
     labels::action_label(locale, kind)
 }
 
-/// The draft a pick opens (D167): the picked type on a fresh draft,
-/// the grow page's selected plants, and the structured values logged
-/// last time for that type. The stamp stays "now" and notes never
-/// carry over.
-#[must_use]
-pub fn prefilled(
-    kind: ActionType,
-    timezone: &str,
-    plants: &[String],
-    remembered: ActionDetails,
-) -> ActionInput {
-    let mut draft = empty_action(timezone);
-    draft.action_type = kind;
-    draft.plant_ids = plants.to_vec();
-    draft.details = remembered;
-    draft
-}
-
-/// Closes the dialog natively when it is open. Closing a closed
-/// dialog is a no-op, so a bar tap shares the call.
 fn close_dialog() {
     if let Some(el) = document().get_element_by_id(DIALOG_ID)
         && let Ok(dialog) = el.dyn_into::<web_sys::HtmlDialogElement>()
@@ -246,57 +199,29 @@ fn close_dialog() {
     }
 }
 
-/// Hands focus to the card that just opened, on the next frame, so
-/// the click that started the flow continues in the form.
-fn focus_soon(id: &'static str) {
-    request_animation_frame(move || {
-        if let Some(card) = document().get_element_by_id(id)
-            && let Some(el) = card.dyn_ref::<web_sys::HtmlElement>()
-        {
-            let _ = el.focus();
-            el.scroll_into_view();
-        }
-    });
-}
-
-/// The pick handlers the bar and the dialog share. Picking sets the
-/// entry's type on a pre-filled draft (D167) and opens the form card;
-/// the Set-phase branch (D148) opens the grow page's phase form
-/// instead. Both lower `open` — the dialog's own signal — and close
-/// it natively, which is a no-op for a bar tap.
+/// The bar's and dialog's callbacks: a pick opens `entry` on that action
+/// (recording it as recent) and the Set-phase entry swaps the draft form
+/// for the phase-picker form; both close the dialog and move focus to
+/// the form they opened.
 pub fn pickers(
-    chip: RwSignal<Option<ActionType>>,
-    draft: RwSignal<ActionInput>,
+    entry: EntryDraft,
     pick_phase: RwSignal<Option<Phase>>,
     pick_date: RwSignal<String>,
-    selected_plants: RwSignal<Vec<String>>,
-    timezone: Signal<String>,
     open: RwSignal<bool>,
 ) -> (Callback<ActionType>, Callback<Phase>) {
     let pick = Callback::new(move |kind: ActionType| {
-        let remembered = last_used::load(kind);
-        draft.set(prefilled(
-            kind,
-            &timezone.get_untracked(),
-            &selected_plants.get_untracked(),
-            remembered,
-        ));
-        chip.set(Some(kind));
+        entry.open(kind, None, last_used::load(kind));
         record_recent(kind);
         open.set(false);
         close_dialog();
-        focus_soon("quick-add-form");
     });
-    // The Set-phase branch (D148): seed the phase form (flower is
-    // the common boundary; the select changes it), clear the
-    // backdate field and open the same inline card loop.
     let pick_phase_action = Callback::new(move |phase: Phase| {
         pick_phase.set(Some(phase));
         pick_date.set(String::new());
-        chip.set(None);
+        entry.close();
         open.set(false);
         close_dialog();
-        focus_soon("phase-picker");
+        ui::focus_soon(crate::grows::PHASE_PICKER_ID);
     });
     (pick, pick_phase_action)
 }
@@ -348,12 +273,8 @@ fn action_group(
     }
 }
 
-/// The dock's icon size: a toolbar glyph reads a step larger than
-/// the header row's inline one.
 const DOCK_ICON: &str = "1.375rem";
 
-/// One bar button: icon plus label in the header row, icon over label
-/// in the phone dock.
 fn bar_button(
     kind: ActionType,
     label: String,
@@ -374,19 +295,10 @@ fn bar_button(
     }
 }
 
-/// The quick-add bar (D167): Water · Feed · Photo · Note as direct
-/// taps, then "More…" for the dialog. `dock` selects the phone
-/// layout — a hairline-topped toolbar of icon-over-label segments
-/// that sticks to the bottom edge while the page scrolls — while the
-/// header layout is a row of outline buttons beside the grow actions.
-/// The grow page renders both and shows one per breakpoint.
 #[component]
 pub(crate) fn QuickAddBar(
-    /// Opens the pre-filled form for the tapped action.
     pick: Callback<ActionType>,
-    /// The dialog's open signal; "More…" raises it.
     open: RwSignal<bool>,
-    /// The phone dock layout instead of the header row.
     dock: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
@@ -425,31 +337,16 @@ pub(crate) fn QuickAddBar(
     }
 }
 
-/// The quick-add dialog (ticket 06, D122, D148): a native modal
-/// `<dialog>` — the browser owns the focus trap, the Escape cancel
-/// and the focus restore to the trigger, while daisyUI's `modal`
-/// chrome draws backdrop and box. Actions sit in labelled groups of
-/// 44px buttons, one Lucide SVG each; the last three picks resurface
-/// in a "Recent" group at the top (D127). Opening is signal-driven
-/// (D167): the header bar and the phone dock both raise `open`, and
-/// every close path lowers it.
 #[component]
 pub(crate) fn QuickAddDialog(
-    /// Opens the pre-filled form for the picked action.
     pick: Callback<ActionType>,
-    /// Opens the grow page's phase form (Set phase, D148).
     pick_phase: Callback<Phase>,
-    /// Raised by any "More…" trigger; the dialog opens on it.
     open: RwSignal<bool>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let recents = RwSignal::new(Vec::<ActionType>::new());
 
-    // showModal puts the dialog in the top layer: the browser then
-    // traps Tab, closes on Escape and restores focus to the trigger
-    // on its own — no manual key handling needed. The stored recents
-    // are read once per open (D127), not reactively.
     Effect::new(move |_| {
         if !open.get() {
             return;
@@ -463,8 +360,6 @@ pub(crate) fn QuickAddDialog(
         }
         recents.set(load_recents());
         let _ = el.show_modal();
-        // Focus the first action on the next frame, after the top
-        // layer has rendered (focusing a hidden element is a no-op).
         request_animation_frame(move || {
             if let Some(first) = el.query_selector("button").ok().flatten()
                 && let Some(btn) = first.dyn_ref::<web_sys::HtmlElement>()
@@ -481,8 +376,6 @@ pub(crate) fn QuickAddDialog(
             class="modal"
             aria-modal="true"
             aria-labelledby="quick-add-dialog-title"
-            // Escape (cancel), the backdrop form and a pick all close
-            // natively; this event lowers the signal on every path.
             on:close=move |_| open.set(false)
         >
             <div class="modal-box">
@@ -495,8 +388,6 @@ pub(crate) fn QuickAddDialog(
                         .into_iter()
                         .map(|(key, actions)| action_group(locale, key.label(locale), actions, pick, pick_phase))
                         .collect::<Vec<_>>();
-                    // The recents group leads only when there is
-                    // something remembered (D127).
                     let recent = recents.get();
                     let recents_group = (!recent.is_empty()).then(|| {
                         action_group(
@@ -515,8 +406,6 @@ pub(crate) fn QuickAddDialog(
                     }
                 }}
             </div>
-            // Clicking the backdrop submits this method=dialog form,
-            // which closes the dialog natively (HTML spec behaviour).
             <form method="dialog" class="modal-backdrop">
                 <button aria-label=move || t_string!(i18n, quick_add.close).into_owned()></button>
             </form>
@@ -527,11 +416,6 @@ pub(crate) fn QuickAddDialog(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_recents_storage_key_is_namespaced_to_leaflog() {
-        assert_eq!(RECENTS_KEY, "leaflog.quick-add-recents");
-    }
 
     #[test]
     fn empty_history_gains_the_pick() {
@@ -649,28 +533,5 @@ mod tests {
         for kind in DIRECT {
             assert_ne!(kind, ActionType::PhaseChange, "set phase is not a bar tap");
         }
-    }
-
-    #[test]
-    fn a_prefilled_draft_carries_type_plants_and_last_values() {
-        let remembered = ActionDetails {
-            volume_ml: Some(250.0),
-            ..ActionDetails::default()
-        };
-        let plants = vec!["p-1".to_owned(), "p-2".to_owned()];
-        let draft = prefilled(ActionType::Water, "UTC", &plants, remembered);
-        assert_eq!(draft.action_type, ActionType::Water);
-        assert_eq!(draft.plant_ids, plants);
-        assert_eq!(draft.details.volume_ml, Some(250.0));
-        assert_eq!(draft.details.target_phase, None);
-        assert!(draft.notes.is_none(), "notes never carry over");
-        assert!(!draft.occurred_at.is_empty(), "the stamp stays now");
-    }
-
-    #[test]
-    fn a_prefilled_draft_copies_the_plant_list() {
-        let plants = vec!["p-1".to_owned()];
-        let draft = prefilled(ActionType::Note, "UTC", &plants, ActionDetails::default());
-        assert_eq!(draft.plant_ids, vec!["p-1".to_owned()]);
     }
 }

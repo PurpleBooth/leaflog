@@ -301,6 +301,20 @@ impl<V: IntoView + 'static> Mounted<V> {
     pub(crate) fn has(&self, selector: &str) -> bool {
         self.q(selector).is_some()
     }
+
+    /// Elements matching `selector` whose whole trimmed text is exactly
+    /// `caption` — how a user finds a control: by what it says.
+    pub(crate) fn labelled(&self, selector: &str, caption: &str) -> Vec<web_sys::HtmlElement> {
+        self.q_all(selector)
+            .into_iter()
+            .filter(|element| {
+                element
+                    .text_content()
+                    .is_some_and(|text| text.trim() == caption)
+            })
+            .map(wasm_bindgen::JsCast::unchecked_into::<web_sys::HtmlElement>)
+            .collect()
+    }
 }
 
 impl<V: IntoView> std::fmt::Debug for Mounted<V> {
