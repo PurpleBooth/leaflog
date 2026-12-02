@@ -1,10 +1,6 @@
 # Leaflog — Agent Instructions
 
-Self-hosted cannabis grow diary packaged as a **Home Assistant app** (sidebar tab via ingress).
-Backend and frontend are both **Rust**. Hosted on **GitHub** (CI via GitHub Actions).
-Licensed under the **Unlicense** (`UNLICENSE` file at root; SPDX `Unlicense` in Cargo.toml).
-Greenfield project; the full spec is the source of truth
-for features, seed data, and acceptance criteria.
+Self-hosted cannabis grow diary packaged as a **Home Assistant app** (sidebar tab via ingress). Backend and frontend are both **Rust**. Hosted on **GitHub** (CI via GitHub Actions). Licensed under the **Unlicense** (`UNLICENSE` file at root; SPDX `Unlicense` in Cargo.toml). Greenfield project; the full spec is the source of truth for features, seed data, and acceptance criteria.
 
 ## Status
 
@@ -18,8 +14,7 @@ conventional commits, so it cannot drift).
 
 ## Architecture
 
-Record architectural decisions as ADRs in `docs/adr/`, referenced from
-`docs/ARCHITECTURE.md`; one-off choices go in `docs/DECISIONS.md`.
+Record architectural decisions as ADRs in `docs/adr/`, referenced from `docs/ARCHITECTURE.md`; one-off choices go in `docs/DECISIONS.md`.
 
 ## Mandatory lint policy (never weaken)
 
@@ -52,29 +47,20 @@ Every crate root (`lib.rs`/`main.rs`) starts with its `//!` crate doc, then this
 
 ## Commands
 
-Automation lives in a `justfile` (or `xtask` crate) — no bash-only scripts.
+Automation lives in a `justfile` — no bash-only scripts.
 - `devbox run just dev` — Start a dev server
 - `devbox run just ci` - Tests, lints, etc
 - Cutting a release — `docs/RELEASE.md`.
 
 ## Dev environment
 
-- **Devbox** (Nix-based): commit `devbox.json`, `devbox.lock`, `rust-toolchain.toml`
-  (stable ≥ 1.88). `rustup` as a Devbox package; wasm32 target + clippy/rustfmt via init_hook.
-- **GitHub Actions** builds and publishes the multi-arch image, plus a local-build path via
-  Podman. CI (`devbox run just ci` gate: fmt, clippy native + wasm, tests, WASM build) also runs on
-  GitHub Actions.
+- **Devbox** (Nix-based): commit `devbox.json`, `devbox.lock`, `rust-toolchain.toml` (stable ≥ 1.88). `rustup` as a Devbox package; wasm32 target + clippy/rustfmt via init_hook.
+- **GitHub Actions** builds and publishes the multi-arch image, plus a local-build path via Podman. CI (`devbox run just ci` gate: fmt, clippy native + wasm, tests, WASM build) also runs on GitHub Actions.
 
 ## Working agreements
 
-- **Self-explanatory UI and code**: a control teaches its own use through its affordances (label,
-  numbers, chevrons, pre-filled values); explainer sentences, legends and descriptive placeholders
-  are removed, not written (D137). Code carries no comments restating what it does — a non-obvious
-  *why* belongs in `docs/DECISIONS.md`, referenced from the code as `(Dnnn)`. Comments go stale;
-  the UI and the code have to stand on their own.
-- **No vendoring**: manage third-party code as real dependencies (crates.io / git), not
-  copies in the repo. Vendoring is not preferred — avoid it, and remove existing vendored
-  code when a proper dependency can replace it.
+- **Self-explanatory UI and code**: a control teaches its own use through its affordances. Comments go stale; the UI and the code have to stand on their own.
+- **No vendoring**: manage third-party code as real dependencies (crates.io / git)
 
 ## Agent skills
 
@@ -92,17 +78,12 @@ Most important for architecture
 
 ### Issue tracker
 
-Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` /
-`git bug push`); reference tickets by shortId. Wayfinder maps stay local under
-`.scratch/`. See `docs/agents/issue-tracker.md`.
+Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` / `git bug push`); reference tickets by shortId. Wayfinder maps stay local under `.scratch/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`,
-`ready-for-human`, `wontfix`), applied as git-bug labels. See
-`docs/agents/triage-labels.md`.
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), applied as git-bug labels. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` (created lazily) + decisions in
-`docs/DECISIONS.md`. See `docs/agents/domain.md`.
+Single-context: root `GLOSSARY.md` (created lazily) + decisions in `docs/DECISIONS.md`. See `docs/agents/domain.md`.
