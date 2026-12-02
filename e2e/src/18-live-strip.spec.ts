@@ -153,6 +153,7 @@ test('tile colours follow a live push across the threshold', async ({
   // `reading` moves the tile twice: an in-band value first (success
   // tint), then one past the ceiling (warning tint).
   let reading = round1(env!.thresholds.ceiling_c - 5);
+  let humidity = '60';
   await page.route('**/api/live*', (route) =>
     route.fulfill({
       status: 200,
@@ -170,7 +171,7 @@ test('tile colours follow a live push across the threshold', async ({
           },
           'sensor.grow_humidity': {
             entity_id: 'sensor.grow_humidity',
-            state: '60',
+            state: humidity,
             attributes: {},
           },
         },
@@ -186,10 +187,19 @@ test('tile colours follow a live push across the threshold', async ({
   // snapshot's flags.
   await expect(tileValue(page, 'Temp')).toContainText(String(reading));
   await expect(tileFrame(page, 'Temp')).toHaveClass(/border-success/);
+  await expect(tileFrame(page, 'RH')).toHaveClass(/border-success/);
 
   reading = round1(env!.thresholds.ceiling_c + 10);
   await expect(tileValue(page, 'Temp')).toContainText(String(reading));
   await expect(tileFrame(page, 'Temp')).toHaveClass(/border-warning/);
+
+  // A saturated room leaves the RH window with the temperature back in
+  // band: only the RH tile warns.
+  reading = round1(env!.thresholds.ceiling_c - 5);
+  humidity = '99';
+  await expect(tileValue(page, 'RH')).toContainText('99');
+  await expect(tileFrame(page, 'Temp')).toHaveClass(/border-success/);
+  await expect(tileFrame(page, 'RH')).toHaveClass(/border-warning/);
 });
 
 test('a dead SSE stream degrades quietly, without an alarm banner', async ({

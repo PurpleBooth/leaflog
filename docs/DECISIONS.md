@@ -3599,9 +3599,9 @@ Implements §4.9's notification routing:
 - **Opt-in** (`env_alert_notifications`, default off): a background
   evaluator ticks every minute, computes each active grow's
   environment snapshot (the same shared `snapshot` the env route
-  serves) and routes out-of-band verdicts — temperature and VPD, the
-  two verdicts the snapshot carries — as persistent notifications via
-  the documented `notify/persistent_notification` service.
+  serves) and routes the temperature and VPD verdicts out of band as
+  persistent notifications via the documented
+  `notify/persistent_notification` service.
 - **Rate limit**: at most one notification per grow and alert kind
   per hour, in-memory (a restart clears it, which still honours the
   bound).
