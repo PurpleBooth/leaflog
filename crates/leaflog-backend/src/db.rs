@@ -7,7 +7,8 @@
 //! applies in its own transaction; the applied history in
 //! `refinery_schema_history` is checksum-verified against the embedded
 //! set on every open, and a divergent, gapped, or newer-than-binary
-//! history refuses to start.
+//! history refuses to start — as does a file whose `PRAGMA quick_check`
+//! does not answer `ok` (D169).
 //!
 //! Databases from the earlier hand-rolled runner (D001, table
 //! `schema_migrations`) are adopted once: the versions recorded there
@@ -23,10 +24,11 @@
 //! [refinery]: https://crates.io/crates/refinery
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use refinery::Target;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
+use tracing::{error, info, warn};
 
 /// The embedded SQL migration set (refinery; spec §3). The macro
 /// collects every `migrations/V<n>__<name>.sql` file at compile time;
@@ -59,9 +61,10 @@ pub enum StoreError {
     /// does not know).
     #[error("migration error: {0}")]
     Migration(String),
-    /// The connection mutex was poisoned by a panic in another task.
-    #[error("database connection poisoned")]
-    Poisoned,
+    /// `PRAGMA quick_check` did not answer `ok` at open (D169): the
+    /// file is damaged and the app refuses to touch it further.
+    #[error("database integrity check failed: {0}")]
+    Integrity(String),
     /// A stored timestamp does not parse, so a derived value (a grow
     /// day under a new anchor) cannot be recomputed.
     #[error("unparsable stored timestamp: {0}")]
@@ -104,16 +107,21 @@ pub struct Db(Arc<Mutex<Connection>>);
 
 impl Db {
     /// Opens (creating parent directories and the file as needed) and
-    /// migrates the database at `path`.
+    /// migrates the database at `path`. A file that fails
+    /// `PRAGMA quick_check` refuses to open; the WAL is checkpointed
+    /// once the migrations have run (D169).
     ///
     /// # Errors
     ///
     /// Returns a [`StoreError`] when the file cannot be created, opened,
-    /// or migrated — including a refusal to start when the applied
-    /// history diverges from the embedded migration set.
+    /// checked, or migrated — including a refusal to start when the
+    /// applied history diverges from the embedded migration set.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         let conn = open_connection(path)?;
-        Self::init(conn)
+        quick_check(&conn)?;
+        let db = Self::init(conn)?;
+        db.checkpoint_wal();
+        Ok(db)
     }
 
     /// Opens a private in-memory database (tests, tooling).
@@ -136,12 +144,14 @@ impl Db {
 
     /// Runs a closure with the connection on Tokio's blocking pool. The
     /// mutex guard never crosses an `.await` — this method guarantees it
-    /// by construction.
+    /// by construction. A panic inside a closure surfaces as
+    /// [`StoreError::Join`] for that call and never reaches later ones
+    /// (D169).
     ///
     /// # Errors
     ///
-    /// Returns whatever error type the closure produces, with lock
-    /// poisoning and join failures folded in via [`StoreError`].
+    /// Returns whatever error type the closure produces, with join
+    /// failures folded in via [`StoreError`].
     pub async fn with<T, E, F>(&self, f: F) -> Result<T, E>
     where
         F: FnOnce(&Connection) -> Result<T, E> + Send + 'static,
@@ -150,10 +160,44 @@ impl Db {
     {
         let db = Arc::clone(&self.0);
         let work = tokio::task::spawn_blocking(move || {
-            let conn = lock(&db)?;
+            let conn = lock(&db);
             f(&conn)
         });
         work.await.map_err(|e| E::from(StoreError::from(e)))?
+    }
+
+    /// Runs `f` inside one transaction: it commits when `f` returns
+    /// `Ok`, and rolls back when `f` returns `Err` or panics. This is
+    /// the only place a transaction starts (D172); a store function
+    /// that writes more than one row takes the [`Transaction`] it is
+    /// handed.
+    ///
+    /// # Errors
+    ///
+    /// Returns the closure's error, or a [`StoreError`] when beginning
+    /// or committing the transaction fails.
+    pub async fn with_tx<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce(&Transaction<'_>) -> Result<T, E> + Send + 'static,
+        E: From<StoreError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let db = Arc::clone(&self.0);
+        let work = tokio::task::spawn_blocking(move || {
+            let conn = lock(&db);
+            let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
+            let result = f(&tx)?;
+            tx.commit().map_err(StoreError::from)?;
+            drop(conn);
+            Ok(result)
+        });
+        work.await.map_err(|e| E::from(StoreError::from(e)))?
+    }
+
+    /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and logs the
+    /// `(busy, log, checkpointed)` row (D169).
+    pub fn checkpoint_wal(&self) {
+        checkpoint_wal(&lock(&self.0));
     }
 
     /// The current schema version (highest applied migration).
@@ -193,12 +237,45 @@ fn open_connection(path: &Path) -> Result<Connection, StoreError> {
     Ok(Connection::open(path)?)
 }
 
-/// Locks the connection, mapping poisoning to [`StoreError::Poisoned`].
-fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>, StoreError> {
-    db.lock().map_err(|poisoned| {
-        drop(poisoned.into_inner());
-        StoreError::Poisoned
-    })
+/// Locks the connection, recovering the guard after a poisoned lock
+/// (D169).
+fn lock(db: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    db.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Refuses a database file whose `PRAGMA quick_check` does not answer
+/// exactly `ok` (D169); every reported row — or the pragma's own
+/// failure — goes into the error.
+fn quick_check(conn: &Connection) -> Result<(), StoreError> {
+    let check = || -> Result<Vec<String>, rusqlite::Error> {
+        let mut statement = conn.prepare("PRAGMA quick_check")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect()
+    };
+    let results = check().unwrap_or_else(|error| vec![error.to_string()]);
+    if results == ["ok"] {
+        info!("database quick_check: ok");
+        return Ok(());
+    }
+    let results = results.join("; ");
+    error!("database quick_check failed: {results}");
+    Err(StoreError::Integrity(results))
+}
+
+fn checkpoint_wal(conn: &Connection) {
+    let row = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    });
+    match row {
+        Ok((busy, wal_pages, checkpointed_pages)) => {
+            info!(busy, wal_pages, checkpointed_pages, "WAL checkpoint");
+        }
+        Err(error) => warn!(%error, "WAL checkpoint failed"),
+    }
 }
 
 /// Applies all pending migrations (adopting a legacy history first if
@@ -379,7 +456,7 @@ pub fn new_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Db, StoreError, embedded};
+    use super::{Db, StoreError, embedded, now_rfc3339};
 
     fn embedded_count() -> i64 {
         i64::try_from(embedded::migrations::runner().get_migrations().len())
@@ -417,6 +494,84 @@ mod tests {
         .await?;
         assert!(path.exists(), "database file must be created");
         std::fs::remove_dir_all(&dir).ok();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_panicking_closure_does_not_break_the_next_call() -> Result<(), StoreError> {
+        let db = Db::open_in_memory()?;
+        let outcome = db
+            .with(|_conn| -> Result<(), StoreError> { panic!("a bug in one closure") })
+            .await;
+        assert!(
+            matches!(outcome, Err(StoreError::Join(_))),
+            "the panic must surface as a join error, got {outcome:?}"
+        );
+        assert_eq!(db.with(Db::version).await?, latest_version());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_failing_closure_leaves_no_partial_rows() -> Result<(), StoreError> {
+        use leaflog_core::feed::{DoseUnit, FeedSchedule, ProductDoses, ScheduleProduct};
+
+        let db = Db::open_in_memory()?;
+        let schedule = |id: &str, product_id: &str| FeedSchedule {
+            id: id.to_owned(),
+            name: "BioBizz".to_owned(),
+            source: None,
+            flower_weeks: 8,
+            products: vec![ScheduleProduct {
+                id: product_id.to_owned(),
+                name: "Bio·Grow".to_owned(),
+                unit: DoseUnit::Milliliters,
+                group: String::new(),
+                note: None,
+                doses: ProductDoses {
+                    propagation: None,
+                    veg: None,
+                    flower: Vec::new(),
+                    water: None,
+                },
+            }],
+            created_at: now_rfc3339(),
+            updated_at: now_rfc3339(),
+        };
+        // The second schedule's product re-uses the first one's id:
+        // its INSERT collides with the primary key after the schedule
+        // row already went in.
+        let outcome = db
+            .with_tx(move |tx| -> Result<(), StoreError> {
+                crate::store::feeds::put_schedule(
+                    tx,
+                    &schedule("01SCHEDULEFIRST0000000", "01PRODUCTSHARED0000000"),
+                )?;
+                crate::store::feeds::put_schedule(
+                    tx,
+                    &schedule("01SCHEDULESECOND000000", "01PRODUCTSHARED0000000"),
+                )?;
+                Ok(())
+            })
+            .await;
+        assert!(
+            matches!(outcome, Err(StoreError::Sqlite(_))),
+            "the colliding product must fail the write"
+        );
+        let (schedules, products) = db
+            .with(|conn| -> Result<(usize, i64), StoreError> {
+                let schedules = crate::store::feeds::list_schedules(conn)?.len();
+                let products =
+                    conn.query_row("SELECT COUNT(*) FROM feed_schedule_product", [], |row| {
+                        row.get(0)
+                    })?;
+                Ok((schedules, products))
+            })
+            .await?;
+        assert_eq!(
+            (schedules, products),
+            (0, 0),
+            "the rollback must drop the first schedule's rows too"
+        );
         Ok(())
     }
 

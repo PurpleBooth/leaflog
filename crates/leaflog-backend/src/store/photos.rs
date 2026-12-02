@@ -3,7 +3,7 @@
 
 use leaflog_core::Phase;
 use leaflog_core::grows::Photo;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
@@ -11,20 +11,20 @@ use crate::db::{StoreError, new_id, now_rfc3339};
 /// Re-dates every photo of `grow_id` under `day_of`.
 ///
 /// `day_of` maps a stored `captured_at` to its grow day under a new
-/// anchor — the Germination pick's recompute (ticket 04). Callers
-/// run this inside the pick's transaction; an unmappable timestamp
-/// aborts it before any row moves.
+/// anchor — the Germination pick's recompute (ticket 04), run in the
+/// pick's transaction; an unmappable timestamp aborts it before any
+/// row moves.
 ///
 /// # Errors
 ///
 /// Returns [`StoreError::Unparsable`] when a stored `captured_at`
 /// does not parse, and SQLite failures as-is.
 pub fn redate(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     grow_id: &str,
     day_of: &dyn Fn(&str) -> Option<u16>,
 ) -> Result<usize, StoreError> {
-    let rows: Vec<(String, String)> = conn
+    let rows: Vec<(String, String)> = tx
         .prepare("SELECT id, captured_at FROM photo WHERE grow_id = ?1")?
         .query_map(params![grow_id], |row| {
             Ok((
@@ -38,13 +38,45 @@ pub fn redate(
     for (row_id, captured_at) in rows {
         let day =
             day_of(&captured_at).ok_or_else(|| StoreError::Unparsable(captured_at.clone()))?;
-        conn.execute(
+        tx.execute(
             "UPDATE photo SET grow_day = ?2, updated_at = ?3 WHERE id = ?1",
             params![row_id, i64::from(day), stamp],
         )?;
         moved += 1;
     }
     Ok(moved)
+}
+
+/// Rewrites the cached `phase` of every photo of `grow_id` from the
+/// grow day the row carries, under `phase_of` (the timeline's rule,
+/// D171).
+///
+/// Runs in the moving write's transaction. Returns the number of rows
+/// rewritten.
+///
+/// # Errors
+///
+/// Returns a [`StoreError`] on SQLite failures.
+pub fn rephase(
+    tx: &Transaction<'_>,
+    grow_id: &str,
+    phase_of: &dyn Fn(u16) -> Phase,
+) -> Result<usize, StoreError> {
+    let rows: Vec<(String, u16)> = tx
+        .prepare("SELECT id, grow_day FROM photo WHERE grow_id = ?1")?
+        .query_map(params![grow_id], |row| {
+            Ok((row.get::<_, String>("id")?, row.get::<_, u16>("grow_day")?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut rewritten = 0;
+    for (row_id, day) in rows {
+        tx.execute(
+            "UPDATE photo SET phase = ?2 WHERE id = ?1",
+            params![row_id, phase_of(day).label()],
+        )?;
+        rewritten += 1;
+    }
+    Ok(rewritten)
 }
 
 /// The facts the API layer derives before inserting a photo row.
@@ -72,13 +104,13 @@ pub struct NewPhoto {
     pub bytes_stored: u64,
 }
 
-/// Inserts a photo row and returns it.
+/// Inserts a photo row in the caller's transaction and returns it.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 #[allow(clippy::missing_panics_doc)] // JSON of plain lists cannot fail
-pub fn create(conn: &Connection, new: &NewPhoto) -> Result<Photo, StoreError> {
+pub fn create(tx: &Transaction<'_>, new: &NewPhoto) -> Result<Photo, StoreError> {
     let photo = Photo {
         id: new_id(),
         grow_id: new.grow_id.clone(),
@@ -95,7 +127,7 @@ pub fn create(conn: &Connection, new: &NewPhoto) -> Result<Photo, StoreError> {
         created_at: now_rfc3339(),
         updated_at: now_rfc3339(),
     };
-    conn.execute(
+    tx.execute(
         "INSERT INTO photo
              (id, grow_id, plant_id, action_log_id, captured_at, grow_day, phase,
               tags, original_name, thumbnail_name, bytes_stored, created_at, updated_at)
@@ -117,7 +149,7 @@ pub fn create(conn: &Connection, new: &NewPhoto) -> Result<Photo, StoreError> {
         ],
     )?;
     for plant_id in &photo.plant_ids {
-        conn.execute(
+        tx.execute(
             "INSERT INTO photo_plant (photo_id, plant_id) VALUES (?1, ?2)",
             params![photo.id, plant_id],
         )?;

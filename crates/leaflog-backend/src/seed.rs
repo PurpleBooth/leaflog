@@ -30,12 +30,10 @@ pub async fn seed_feed_presets(db: &Db) -> Result<(), SeedError> {
     let profiles = db.with(store::feeds::profile_count).await?;
     if profiles == 0 {
         let presets = leaflog_core::feed::substrate_presets();
-        db.with(move |conn| -> Result<(), crate::db::StoreError> {
-            let tx = conn.unchecked_transaction()?;
+        db.with_tx(move |tx| -> Result<(), StoreError> {
             for profile in &presets {
-                store::feeds::upsert_profile(&tx, profile)?;
+                store::feeds::upsert_profile(tx, profile)?;
             }
-            tx.commit()?;
             Ok(())
         })
         .await?;

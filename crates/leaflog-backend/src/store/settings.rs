@@ -1,6 +1,6 @@
 //! Settings persistence: a JSON key-value table (spec §8 `settings`).
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 
 use super::NotFound;
@@ -31,9 +31,9 @@ pub fn get(conn: &Connection, key: &str) -> Result<Value, super::StoreOrNotFound
 /// # Panics
 ///
 /// Cannot panic: a `serde_json::Value` always serializes.
-pub fn put(conn: &Connection, key: &str, value: &Value) -> Result<(), StoreError> {
+pub fn put(tx: &Transaction<'_>, key: &str, value: &Value) -> Result<(), StoreError> {
     let raw = serde_json::to_string(value).expect("JSON value serializes");
-    conn.execute(
+    tx.execute(
         "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = ?3",
         params![key, raw, now_rfc3339()],

@@ -745,7 +745,8 @@ async fn action_log_derives_phase_and_day() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // Day 3: seedling.
+    // Day 3: germination — the chips follow the forecast windows
+    // (D171), whose germination window runs to day 6.
     let entry: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("water", "2026-10-04T10:00:00Z"))
@@ -756,7 +757,7 @@ async fn action_log_derives_phase_and_day() {
         .await
         .unwrap();
     assert_eq!(entry["grow_day"], 3);
-    assert_eq!(entry["phase"], "seedling");
+    assert_eq!(entry["phase"], "germination");
 
     // Day 30: still vegetative without a flip.
     let entry: Value = client
@@ -1123,6 +1124,128 @@ async fn delete_flip_refits_the_feed_plan() {
     );
 }
 
+/// The grow edit goes through the same pipeline as the action edit:
+/// dropping the planned veg weeks of a photoperiod grow leaves the
+/// forecast open-ended, so the fitted plan is cleared, not kept
+/// stale (D173).
+#[tokio::test]
+async fn update_grow_dropping_planned_veg_weeks_clears_the_feed_plan() {
+    let (base, _root) = spawn_seeded().await;
+    let client = reqwest::Client::new();
+
+    let schedule: Value = client
+        .post(format!("{base}/api/schedules"))
+        .json(&schedule_payload("Veg-plan run"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut payload = grow_with_schedule_payload("Veg-plan grow", schedule["id"].as_str().unwrap());
+    payload["planned_veg_weeks"] = json!(4);
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = grow["id"].as_str().unwrap().to_owned();
+    let fitted: Value = client
+        .get(format!("{base}/api/grows/{id}/feed/plan"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        fitted["days"]
+            .as_array()
+            .is_some_and(|days| !days.is_empty()),
+        "four planned veg weeks bound the veg phase: the plan fits"
+    );
+
+    payload["planned_veg_weeks"] = Value::Null;
+    let response = client
+        .put(format!("{base}/api/grows/{id}"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let cleared: Value = client
+        .get(format!("{base}/api/grows/{id}/feed/plan"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        cleared.get("days"),
+        None,
+        "an open-ended forecast has no plan to fit: the stored one is cleared"
+    );
+}
+
+/// Editing the start date moves every stored grow day; the phase
+/// cache follows in the same write (D171).
+#[tokio::test]
+async fn editing_the_start_date_redates_entries_and_rederives_their_phases() {
+    let (base, _root) = spawn().await;
+    let client = reqwest::Client::new();
+
+    let mut payload = grow_payload("Re-anchored run");
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = grow["id"].as_str().unwrap().to_owned();
+    let entry: Value = client
+        .post(format!("{base}/api/grows/{id}/actions"))
+        .json(&action_payload("water", "2026-10-04T10:00:00Z"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(entry["grow_day"], 3);
+    assert_eq!(entry["phase"], "germination");
+
+    payload["started_on"] = json!("2026-09-22");
+    let response = client
+        .put(format!("{base}/api/grows/{id}"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let grow: Value = response.json().await.unwrap();
+    assert_eq!(grow["started_on"], "2026-09-22");
+
+    let entries: Vec<Value> = client
+        .get(format!("{base}/api/grows/{id}/actions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["grow_day"], 12);
+    assert_eq!(entries[0]["phase"], "seedling");
+}
+
 #[tokio::test]
 async fn photo_upload_strips_exif_and_serves() {
     let (base, root) = spawn().await;
@@ -1276,46 +1399,43 @@ async fn photo_upload_rejects_garbage() {
 /// A small file whose header declares gigantic dimensions must be
 /// rejected before the decoder allocates for it (audit D145 /
 /// threat-model R1). The dimensions live in a real PNG header, so a
-/// 57-byte input would otherwise ask for a ~90 GB allocation.
+/// 45-byte input would otherwise ask for a ~90 GB allocation.
 #[tokio::test]
 async fn photo_upload_rejects_huge_declared_dimensions() {
     let (base, _root) = spawn().await;
     let client = reqwest::Client::new();
-    let grow: Value = client
-        .post(format!("{base}/api/grows"))
-        .json(&grow_payload("Bomb run"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let id = grow["id"].as_str().unwrap().to_owned();
+    let id = grow_id(&client, &base, "Bomb run").await;
 
-    // A hand-built PNG: signature + one IHDR chunk declaring
-    // 100000x100000, RGB8, no interlace. No pixel data — the guard
-    // must fire on the header alone.
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&100_000_u32.to_be_bytes());
-    ihdr.extend_from_slice(&100_000_u32.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    let mut bomb = Vec::new();
-    bomb.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
-    bomb.extend_from_slice(&(ihdr.len() as u32).to_be_bytes());
-    bomb.extend_from_slice(b"IHDR");
-    bomb.extend_from_slice(&ihdr);
-    bomb.extend_from_slice(&png_crc32(b"IHDR", &ihdr).to_be_bytes());
-    assert_eq!(
-        bomb.len(),
-        8 + 4 + 4 + 13 + 4,
-        "sanity: the PNG is header-only"
+    let response = upload_png(&client, &base, &id, header_only_png(100_000, 100_000)).await;
+    assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+    let text = response.text().await.unwrap();
+    assert!(
+        text.contains("100000x100000") && text.contains("9504 pixels or less"),
+        "the rejection must name the measured size and the limit: {text}"
+    );
+}
+
+/// The limit is the decoder's own (D169): an edge one pixel over is
+/// refused by name, and the edge itself is stored.
+#[tokio::test]
+async fn photo_upload_names_the_edge_limit() {
+    let (base, _root) = spawn().await;
+    let client = reqwest::Client::new();
+    let id = grow_id(&client, &base, "Edge run").await;
+
+    let response = upload_png(&client, &base, &id, header_only_png(9505, 1)).await;
+    assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+    let text = response.text().await.unwrap();
+    assert!(
+        text.contains("9505x1") && text.contains("9504 pixels or less"),
+        "the rejection must name the measured size and the limit: {text}"
     );
 
     let form = reqwest::multipart::Form::new().part(
         "file",
-        reqwest::multipart::Part::bytes(bomb)
-            .file_name("bomb.png")
-            .mime_str("image/png")
+        reqwest::multipart::Part::bytes(plain_jpeg(9504, 1, [200, 30, 30]))
+            .file_name("edge.jpg")
+            .mime_str("image/jpeg")
             .unwrap(),
     );
     let response = client
@@ -1324,7 +1444,62 @@ async fn photo_upload_rejects_huge_declared_dimensions() {
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), reqwest::StatusCode::CREATED);
+}
+
+async fn grow_id(client: &reqwest::Client, base: &str, name: &str) -> String {
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&grow_payload(name))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    grow["id"].as_str().unwrap().to_owned()
+}
+
+async fn upload_png(
+    client: &reqwest::Client,
+    base: &str,
+    id: &str,
+    bytes: Vec<u8>,
+) -> reqwest::Response {
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(bytes)
+            .file_name("edge.png")
+            .mime_str("image/png")
+            .unwrap(),
+    );
+    client
+        .post(format!("{base}/api/grows/{id}/photos"))
+        .multipart(form)
+        .send()
+        .await
+        .unwrap()
+}
+
+/// A hand-built PNG: signature, one IHDR chunk declaring
+/// `width`x`height` (RGB8, no interlace) and an empty IDAT chunk —
+/// the header parses, but there is no pixel data.
+fn header_only_png(width: u32, height: u32) -> Vec<u8> {
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut png = Vec::new();
+    png.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    png.extend_from_slice(&(ihdr.len() as u32).to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&ihdr);
+    png.extend_from_slice(&png_crc32(b"IHDR", &ihdr).to_be_bytes());
+    png.extend_from_slice(&0_u32.to_be_bytes());
+    png.extend_from_slice(b"IDAT");
+    png.extend_from_slice(&png_crc32(b"IDAT", &[]).to_be_bytes());
+    assert_eq!(png.len(), 8 + 4 + 4 + 13 + 4 + 12, "sanity: no pixel data");
+    png
 }
 
 /// The PNG chunk CRC (ISO 3309 / ITU-T V.42): a table-less bitwise

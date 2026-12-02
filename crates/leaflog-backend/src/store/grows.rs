@@ -4,7 +4,7 @@ use leaflog_core::grows::{
     Grow, GrowInput, GrowStatus, PhotoperiodType, Plant, PlantInput, Tolerance,
 };
 use leaflog_core::light_cycle::LightCycle;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
@@ -15,8 +15,8 @@ use crate::db::{StoreError, new_id, now_rfc3339};
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
-pub fn set_started_on(conn: &Connection, id: &str, started_on: &str) -> Result<(), StoreError> {
-    conn.execute(
+pub fn set_started_on(tx: &Transaction<'_>, id: &str, started_on: &str) -> Result<(), StoreError> {
+    tx.execute(
         "UPDATE grow SET started_on = ?2, updated_at = ?3 WHERE id = ?1",
         params![id, started_on, now_rfc3339()],
     )?;

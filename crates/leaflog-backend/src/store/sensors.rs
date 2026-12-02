@@ -2,20 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, params};
+use leaflog_core::role::Role;
+use rusqlite::{Connection, Transaction, params};
 
 use crate::db::{StoreError, new_id, now_rfc3339};
-
-/// The binding roles the app understands (spec §4.2 auto-capture list).
-pub const ROLES: &[&str] = &[
-    "temperature",
-    "humidity",
-    "co2",
-    "soil_moisture",
-    "light",
-    "reservoir_ph",
-    "reservoir_ec",
-];
 
 /// A grow's bindings: role → entity id.
 pub type Bindings = BTreeMap<String, String>;
@@ -33,23 +23,23 @@ pub struct BindingsInput {
     pub light_unavailable_as_off: Option<bool>,
 }
 
-/// Replaces a grow's bindings wholesale.
+/// Replaces a grow's bindings wholesale in the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures or unknown roles.
-pub fn replace(conn: &Connection, grow_id: &str, input: &BindingsInput) -> Result<(), StoreError> {
+pub fn replace(
+    tx: &Transaction<'_>,
+    grow_id: &str,
+    input: &BindingsInput,
+) -> Result<(), StoreError> {
     for role in input.bindings.keys() {
-        if !ROLES.contains(&role.as_str()) {
+        if Role::from_label(role).is_none_or(|role| !Role::BINDABLE.contains(&role)) {
             return Err(StoreError::Sqlite(rusqlite::Error::InvalidParameterName(
                 format!("unknown binding role {role}"),
             )));
         }
     }
-    // One transaction: a failed INSERT must roll back the DELETE so the
-    // grow keeps its previous bindings (D012 single-connection design,
-    // hence `unchecked_transaction` on the shared `&Connection`).
-    let tx = conn.unchecked_transaction()?;
     tx.execute(
         "DELETE FROM sensor_binding WHERE grow_id = ?1",
         params![grow_id],
@@ -61,7 +51,6 @@ pub fn replace(conn: &Connection, grow_id: &str, input: &BindingsInput) -> Resul
             params![grow_id, role, entity_id, now_rfc3339()],
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 

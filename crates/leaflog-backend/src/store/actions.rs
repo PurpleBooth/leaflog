@@ -4,7 +4,7 @@ use leaflog_core::Phase;
 use leaflog_core::actions::{ActionDetails, ActionType};
 use leaflog_core::grows::ActionEntry;
 use leaflog_core::grows::ActionInput;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
@@ -12,20 +12,20 @@ use crate::db::{StoreError, new_id, now_rfc3339};
 /// Re-dates every entry of `grow_id` under `day_of`.
 ///
 /// `day_of` maps a stored `occurred_at` to its grow day under a new
-/// anchor — the Germination pick's recompute (ticket 04). Callers
-/// run this inside the pick's transaction; an unmappable timestamp
-/// aborts it before any row moves.
+/// anchor — the Germination pick's recompute (ticket 04), run in the
+/// pick's transaction; an unmappable timestamp aborts it before any
+/// row moves.
 ///
 /// # Errors
 ///
 /// Returns [`StoreError::Unparsable`] when a stored `occurred_at`
 /// does not parse, and SQLite failures as-is.
 pub fn redate(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     grow_id: &str,
     day_of: &dyn Fn(&str) -> Option<u16>,
 ) -> Result<usize, StoreError> {
-    let rows: Vec<(String, String)> = conn
+    let rows: Vec<(String, String)> = tx
         .prepare("SELECT id, occurred_at FROM action_log WHERE grow_id = ?1")?
         .query_map(params![grow_id], |row| {
             Ok((
@@ -39,7 +39,7 @@ pub fn redate(
     for (row_id, occurred_at) in rows {
         let day =
             day_of(&occurred_at).ok_or_else(|| StoreError::Unparsable(occurred_at.clone()))?;
-        conn.execute(
+        tx.execute(
             "UPDATE action_log SET grow_day = ?2, updated_at = ?3 WHERE id = ?1",
             params![row_id, i64::from(day), stamp],
         )?;
@@ -246,20 +246,20 @@ pub fn get(conn: &Connection, id: &str) -> Result<ActionEntry, StoreOrNotFound> 
 
 /// Replaces an entry (full update), recomputing nothing (phase and day
 /// were derived at creation; edits keep them unless the API says
-/// otherwise).
+/// otherwise). Runs in the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns [`super::NotFound`] when the id does not exist.
 #[allow(clippy::missing_panics_doc)] // JSON of plain values cannot fail
 pub fn update(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     id: &str,
     input: &ActionInput,
     phase: Phase,
     grow_day: u16,
 ) -> Result<ActionEntry, StoreOrNotFound> {
-    let existing = get(conn, id)?;
+    let existing = get(tx, id)?;
     let mut updated = existing;
     updated.updated_at = now_rfc3339();
     updated.plant_ids.clone_from(&input.plant_ids);
@@ -270,7 +270,7 @@ pub fn update(
     updated.details.clone_from(&input.details);
     updated.notes.clone_from(&input.notes);
     updated.appearance_tags.clone_from(&input.appearance_tags);
-    conn.execute(
+    tx.execute(
         "UPDATE action_log SET plant_ids = ?2, occurred_at = ?3, action_type = ?4,
              phase = ?5, grow_day = ?6, details = ?7, notes = ?8,
              appearance_tags = ?9, updated_at = ?10
@@ -291,13 +291,13 @@ pub fn update(
     Ok(updated)
 }
 
-/// Deletes an entry.
+/// Deletes an entry in the caller's transaction.
 ///
 /// # Errors
 ///
 /// Returns [`super::NotFound`] when the id does not exist.
-pub fn delete(conn: &Connection, id: &str) -> Result<(), StoreOrNotFound> {
-    let affected = conn.execute("DELETE FROM action_log WHERE id = ?1", params![id])?;
+pub fn delete(tx: &Transaction<'_>, id: &str) -> Result<(), StoreOrNotFound> {
+    let affected = tx.execute("DELETE FROM action_log WHERE id = ?1", params![id])?;
     if affected == 0 {
         return Err(NotFound.into());
     }
@@ -305,8 +305,8 @@ pub fn delete(conn: &Connection, id: &str) -> Result<(), StoreOrNotFound> {
 }
 
 /// The earliest grow day of the given action type in a grow, at or
-/// before `up_to_day` (used to derive phase from logged flips and
-/// harvests).
+/// before `up_to_day`: the forecast actuals (D073) and the history
+/// recommendation read these.
 ///
 /// # Errors
 ///
@@ -327,8 +327,11 @@ pub fn first_event_day(
 }
 
 /// The latest grow day of a Phase-change entry that moved the grow to
-/// `target_phase` (D073): those rows carry the target label in the
-/// `phase` column.
+/// `target_phase` (D073).
+///
+/// The pick is read from the row's `details`, never from its `phase`
+/// column: that column is a cache of the timeline's rule (D171) and
+/// may name another phase for a pin the forecast clamps.
 ///
 /// # Errors
 ///
@@ -340,11 +343,44 @@ pub fn latest_phase_change_day(
 ) -> Result<Option<u16>, StoreError> {
     let day: Option<i64> = conn.query_row(
         "SELECT MAX(grow_day) FROM action_log
-         WHERE grow_id = ?1 AND action_type = 'phase_change' AND phase = ?2",
+         WHERE grow_id = ?1 AND action_type = 'phase_change'
+           AND json_extract(details, '$.target_phase') = ?2",
         params![grow_id, target_phase],
         |row| row.get(0),
     )?;
     Ok(day.and_then(|value| u16::try_from(value).ok()))
+}
+
+/// Rewrites the cached `phase` of every entry of `grow_id` from the
+/// grow day the row carries, under `phase_of` (the timeline's rule,
+/// D171).
+///
+/// Runs in the moving write's transaction. Returns the number of rows
+/// rewritten.
+///
+/// # Errors
+///
+/// Returns a [`StoreError`] on SQLite failures.
+pub fn rephase(
+    tx: &Transaction<'_>,
+    grow_id: &str,
+    phase_of: &dyn Fn(u16) -> Phase,
+) -> Result<usize, StoreError> {
+    let rows: Vec<(String, u16)> = tx
+        .prepare("SELECT id, grow_day FROM action_log WHERE grow_id = ?1")?
+        .query_map(params![grow_id], |row| {
+            Ok((row.get::<_, String>("id")?, row.get::<_, u16>("grow_day")?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut rewritten = 0;
+    for (row_id, day) in rows {
+        tx.execute(
+            "UPDATE action_log SET phase = ?2 WHERE id = ?1",
+            params![row_id, phase_of(day).label()],
+        )?;
+        rewritten += 1;
+    }
+    Ok(rewritten)
 }
 
 /// Maps one `action_log` row. Labels are written only by this module;
@@ -365,7 +401,7 @@ fn map_row(row: &rusqlite::Row<'_>) -> Result<ActionEntry, rusqlite::Error> {
             .into_iter()
             .find(|kind| kind.label() == action_type)
             .unwrap_or(ActionType::Note),
-        phase: phase.and_then(|label| phase_from_label(&label)),
+        phase: phase.and_then(|label| Phase::from_label(&label)),
         grow_day: u16::try_from(grow_day.max(0)).unwrap_or(0),
         details: serde_json::from_str::<ActionDetails>(&details).unwrap_or_default(),
         notes: row.get("notes")?,
@@ -373,13 +409,6 @@ fn map_row(row: &rusqlite::Row<'_>) -> Result<ActionEntry, rusqlite::Error> {
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
-}
-
-/// Parses a stored phase label.
-fn phase_from_label(label: &str) -> Option<Phase> {
-    Phase::all()
-        .into_iter()
-        .find(|phase| phase.label() == label)
 }
 
 /// Occurred-at + details JSON for the grow's feed and water entries

@@ -42,17 +42,9 @@ async fn ha_entities(
     State(state): State<AppState>,
     Query(query): Query<EntitiesQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let source = if let Ok(entities) = state.ha.list_entities().await {
-        let filtered = match &query.device_class {
-            Some(class) => entities
-                .into_iter()
-                .filter(|entity| {
-                    entity["attributes"]["device_class"].as_str() == Some(class.as_str())
-                })
-                .collect::<Vec<_>>(),
-            None => entities,
-        };
-        json!({ "source": "supervisor", "entities": filtered })
+    let class = query.device_class.as_deref();
+    let source = if let Ok(entities) = state.ha.list_entities(class).await {
+        json!({ "source": "supervisor", "entities": entities })
     } else {
         // Supervisor unreachable: fall back to the live map so pickers
         // still work offline.
@@ -60,15 +52,7 @@ async fn ha_entities(
         let filtered: Vec<_> = live
             .entities
             .values()
-            .filter(|entity| {
-                query.device_class.as_ref().is_none_or(|class| {
-                    entity
-                        .attributes
-                        .get("device_class")
-                        .and_then(Value::as_str)
-                        == Some(class.as_str())
-                })
-            })
+            .filter(|entity| class.is_none_or(|class| entity.device_class() == Some(class)))
             .collect();
         json!({ "source": "live", "entities": filtered })
     };
@@ -88,7 +72,7 @@ struct HistoryQuery {
 async fn ha_history(
     State(state): State<AppState>,
     Query(query): Query<HistoryQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Vec<crate::ha::HistoryPoint>>, ApiError> {
     let entity = query
         .entity_id
         .ok_or_else(|| ApiError::BadRequest("entity_id query parameter is required".to_owned()))?;
@@ -185,12 +169,20 @@ async fn put_bindings(
     }
     let bridge = state.ha.clone();
     let observed_id = id.clone();
+    let stance = input.light_unavailable_as_off;
+    let replace_id = id.clone();
+    state
+        .db
+        .with_tx(move |tx| -> Result<(), ApiError> {
+            store::grows::get(tx, &replace_id)?;
+            store::sensors::replace(tx, &replace_id, &input)?;
+            Ok(())
+        })
+        .await?;
     let view = state
         .db
         .with(move |conn| -> Result<_, ApiError> {
-            store::grows::get(conn, &id)?;
-            store::sensors::replace(conn, &id, &input)?;
-            if let Some(flag) = input.light_unavailable_as_off {
+            if let Some(flag) = stance {
                 store::grows::set_light_unavailable_as_off(conn, &id, flag)?;
             }
             let bindings = store::sensors::list(conn, &id)?;
@@ -225,10 +217,7 @@ pub async fn capture_into(state: &AppState, grow_id: &str, action_log_id: &str) 
             let bindings = store::sensors::list(conn, &grow)?;
             for (role, entity_id) in &bindings {
                 if let Some(entity) = live.entities.get(entity_id) {
-                    let unit = entity
-                        .attributes
-                        .get("unit_of_measurement")
-                        .and_then(Value::as_str);
+                    let unit = entity.unit();
                     let (value, unit) = if role == "temperature" {
                         let Some(celsius) = entity.temperature_c() else {
                             continue;

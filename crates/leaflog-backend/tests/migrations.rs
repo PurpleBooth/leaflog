@@ -239,6 +239,41 @@ fn legacy_history_newer_than_binary_refuses_to_start() {
     );
 }
 
+/// A damaged file refuses to start (D169): `PRAGMA quick_check` must
+/// answer exactly `ok` before any migration or request touches it.
+#[tokio::test]
+async fn a_corrupt_file_refuses_to_start() {
+    let temp = TempDb::new("corrupt");
+    let path = temp.path();
+    let db = Db::open(&path).expect("fresh database");
+    db.with(|conn| -> Result<(), StoreError> {
+        for index in 0..2000 {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, '1', '2026-12-02T00:00:00Z')",
+                [format!("key{index}")],
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .expect("seed rows");
+    drop(db);
+
+    // Pages 3 onwards (4 KiB pages) are blanked; page 1 keeps the
+    // schema root readable so the check runs and reports the damage.
+    let mut bytes = std::fs::read(&path).expect("read database file");
+    let from = 2 * 4096;
+    let to = bytes.len().min(12 * 4096).max(from);
+    bytes[from..to].fill(0xFF);
+    std::fs::write(&path, &bytes).expect("damage the file");
+
+    let error = Db::open(&path).expect_err("a corrupt file must refuse to start");
+    assert!(
+        matches!(&error, StoreError::Integrity(report) if !report.is_empty()),
+        "expected an integrity refusal, got {error}"
+    );
+}
+
 #[tokio::test]
 async fn partially_adopted_history_is_completed() {
     let temp = TempDb::new("interrupted");

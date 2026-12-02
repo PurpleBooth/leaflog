@@ -60,15 +60,30 @@ pub struct LiveEntity {
 }
 
 impl LiveEntity {
+    /// The raw state, classified.
+    #[must_use]
+    pub fn reading(&self) -> Reading {
+        Reading::parse(&self.state)
+    }
+
+    /// The reported `unit_of_measurement`, when the entity has one.
+    #[must_use]
+    pub fn unit(&self) -> Option<&str> {
+        self.attributes
+            .get("unit_of_measurement")
+            .and_then(Value::as_str)
+    }
+
+    /// The reported `device_class`, when the entity has one.
+    #[must_use]
+    pub fn device_class(&self) -> Option<&str> {
+        self.attributes.get("device_class").and_then(Value::as_str)
+    }
+
     /// Reads a temperature sensor in canonical Celsius.
     #[must_use]
     pub fn temperature_c(&self) -> Option<f64> {
-        let value = self.state.parse().ok()?;
-        let unit = self
-            .attributes
-            .get("unit_of_measurement")
-            .and_then(Value::as_str);
-        leaflog_core::units::sensor_celsius(value, unit)
+        leaflog_core::units::sensor_celsius(self.reading().number()?, self.unit())
     }
 
     /// A dimmable light's level in percent of full output: HA reports
@@ -80,6 +95,134 @@ impl LiveEntity {
         let brightness = self.attributes.get("brightness")?.as_u64()?;
         u8::try_from(brightness.min(255) * 100 / 255).ok()
     }
+}
+
+/// A Supervisor state string, classified.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum Reading {
+    /// HA's `unavailable`: the entity is offline.
+    Unavailable,
+    /// HA's `unknown`: no value yet.
+    Unknown,
+    /// A numeric state.
+    Number(f64),
+    /// `on` or `off`.
+    Binary(bool),
+    /// A state Leaflog cannot read (another domain's word, `open`).
+    Text,
+}
+
+impl Reading {
+    /// Classifies a raw Supervisor state string.
+    #[must_use]
+    pub fn parse(state: &str) -> Self {
+        match state.trim().to_ascii_lowercase().as_str() {
+            "unavailable" => Self::Unavailable,
+            "unknown" => Self::Unknown,
+            "on" => Self::Binary(true),
+            "off" => Self::Binary(false),
+            _ => state.trim().parse().map_or(Self::Text, Self::Number),
+        }
+    }
+
+    /// Whether the entity is a Dead binding (GLOSSARY): HA reports it
+    /// `unavailable` or `unknown`.
+    #[must_use]
+    pub const fn is_dead(self) -> bool {
+        matches!(self, Self::Unavailable | Self::Unknown)
+    }
+
+    /// The numeric state, when the reading is one.
+    #[must_use]
+    pub const fn number(self) -> Option<f64> {
+        match self {
+            Self::Number(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The reading under the grow's dead-light stance (D159): a dead
+    /// light reads as off when the grow says so.
+    #[must_use]
+    pub const fn under_stance(self, dead_light_as_off: bool) -> Self {
+        match self {
+            Self::Unavailable | Self::Unknown if dead_light_as_off => Self::Binary(false),
+            _ => self,
+        }
+    }
+
+    /// The reading as a light value: `on`/`off` as 1/0, a numeric
+    /// state as itself (a dimmer's percentage), a dead light as 0
+    /// under the stance; `None` when there is no value to plot.
+    #[must_use]
+    pub fn light_value(self, dead_light_as_off: bool) -> Option<f64> {
+        match self.under_stance(dead_light_as_off) {
+            Self::Binary(on) => Some(f64::from(u8::from(on))),
+            reading => reading.number(),
+        }
+    }
+}
+
+/// One recorded state of an entity, from the Supervisor's history.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryPoint {
+    /// When HA recorded the state, RFC 3339 UTC.
+    pub at: String,
+    /// The recorded state, classified.
+    pub reading: Reading,
+    /// The entity's `unit_of_measurement` at that time, if any.
+    pub unit: Option<String>,
+}
+
+/// Reads a `history/period` body: one array per entity, each the
+/// entity's recorded states. With `minimal_response` only the first
+/// object is full; the rest are `{s, lu}` and inherit its unit.
+/// Objects without a usable timestamp are dropped; the points come in
+/// chronological order.
+fn history_points(history: &Value) -> Vec<HistoryPoint> {
+    let mut points = Vec::new();
+    for series in history.as_array().into_iter().flatten() {
+        let mut unit = None;
+        for state in series.as_array().into_iter().flatten() {
+            if let Some(reported) = state
+                .pointer("/attributes/unit_of_measurement")
+                .and_then(Value::as_str)
+            {
+                unit = Some(reported.to_owned());
+            }
+            let reading = Reading::parse(
+                state
+                    .get("state")
+                    .or_else(|| state.get("s"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            let second = ["lu", "last_changed", "last_updated"]
+                .into_iter()
+                .find_map(|key| state.get(key).and_then(recorded_second));
+            if let Some(second) = second {
+                points.push((second, reading, unit.clone()));
+            }
+        }
+    }
+    points.sort_by_key(|(second, _, _)| *second);
+    points
+        .into_iter()
+        .filter_map(|(second, reading, unit)| {
+            let at = jiff::Timestamp::from_second(second).ok()?.to_string();
+            Some(HistoryPoint { at, reading, unit })
+        })
+        .collect()
+}
+
+/// The epoch second of a history object's `lu` (short for
+/// `last_updated`), `last_changed` or `last_updated`: an RFC 3339
+/// string or a float Unix timestamp.
+fn recorded_second(value: &Value) -> Option<i64> {
+    value
+        .as_str()
+        .and_then(leaflog_core::chart::parse_epoch)
+        .or_else(|| value.as_f64().and_then(leaflog_core::chart::parse_ha_epoch))
 }
 
 /// The shared live-state map plus connection status.
@@ -291,13 +434,14 @@ impl HaBridge {
         let _ = self.updates_tx.send(Update::Entities(entity_ids));
     }
 
-    /// `GET /core/api/states` — entity picker list.
+    /// `GET /core/api/states` — the entity picker list, kept to the
+    /// entities whose `device_class` is `device_class` when given.
     ///
     /// # Errors
     ///
     /// Returns an [`HaError`] when the Supervisor is unreachable or
     /// refuses the call.
-    pub async fn list_entities(&self) -> Result<Vec<Value>, HaError> {
+    pub async fn list_entities(&self, device_class: Option<&str>) -> Result<Vec<Value>, HaError> {
         let url = format!("{}/core/api/states", self.rest_base());
         let response = self
             .inner
@@ -307,7 +451,14 @@ impl HaBridge {
             .send()
             .await
             .map_err(|error| HaError::Unreachable(error.to_string()))?;
-        Self::json_response(response).await
+        let entities: Vec<Value> = Self::json_response(response).await?;
+        Ok(match device_class {
+            Some(class) => entities
+                .into_iter()
+                .filter(|entity| entity["attributes"]["device_class"].as_str() == Some(class))
+                .collect(),
+            None => entities,
+        })
     }
 
     /// History for charts: the documented
@@ -318,7 +469,7 @@ impl HaBridge {
     ///
     /// Returns an [`HaError`] when the Supervisor is unreachable or
     /// refuses the call.
-    pub async fn history(&self, entity_id: &str, hours: u32) -> Result<Value, HaError> {
+    pub async fn history(&self, entity_id: &str, hours: u32) -> Result<Vec<HistoryPoint>, HaError> {
         use time::format_description::well_known::Rfc3339;
         let from = (time::OffsetDateTime::now_utc() - time::Duration::hours(i64::from(hours)))
             .format(&Rfc3339)
@@ -340,7 +491,7 @@ impl HaBridge {
         entity_id: &str,
         from: &str,
         to: Option<&str>,
-    ) -> Result<Value, HaError> {
+    ) -> Result<Vec<HistoryPoint>, HaError> {
         let url = format!("{}/core/api/history/period/{from}", self.rest_base());
         let mut query = vec![("filter_entity_id", entity_id), ("minimal_response", "")];
         if let Some(to) = to {
@@ -355,7 +506,8 @@ impl HaBridge {
             .send()
             .await
             .map_err(|error| HaError::Unreachable(error.to_string()))?;
-        Self::json_response(response).await
+        let history: Value = Self::json_response(response).await?;
+        Ok(history_points(&history))
     }
 
     /// The REST base URL.
@@ -884,23 +1036,10 @@ async fn auto_log_light_change(
                 // UTC math when no zone is known.
                 let day = timezone
                     .as_deref()
-                    .and_then(|tz| crate::app::day_number_in(&grow.started_on, &occurred_at, tz))
-                    .or_else(|| crate::app::day_number_utc(&grow.started_on, &occurred_at))
+                    .and_then(|tz| crate::timeline::grow_day(&grow.started_on, &occurred_at, tz))
+                    .or_else(|| crate::timeline::grow_day_utc(&grow.started_on, &occurred_at))
                     .unwrap_or(0);
-                let flip = crate::store::actions::first_event_day(
-                    conn,
-                    &grow_id,
-                    leaflog_core::actions::ActionType::Flip,
-                    day,
-                )?;
-                let harvested = crate::store::actions::first_event_day(
-                    conn,
-                    &grow_id,
-                    leaflog_core::actions::ActionType::Harvest,
-                    day,
-                )?
-                .is_some();
-                let phase = leaflog_core::actions::derive_phase(day, flip, harvested);
+                let phase = crate::timeline::phase_on_day(conn, &grow, day)?;
                 let input = crate::store::actions::from_input(
                     &grow_id,
                     &leaflog_core::grows::ActionInput {
@@ -933,7 +1072,9 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use super::{LiveData, LiveEntity, apply_event, backoff_for};
+    use super::{
+        HistoryPoint, LiveData, LiveEntity, Reading, apply_event, backoff_for, history_points,
+    };
 
     #[test]
     fn brightness_is_reported_while_the_light_is_off() {
@@ -952,6 +1093,144 @@ mod tests {
             attributes: BTreeMap::new(),
         };
         assert_eq!(plain.brightness_pct(), None);
+    }
+
+    #[test]
+    fn readings_classify_the_supervisor_state_strings() {
+        assert_eq!(Reading::parse("24.3"), Reading::Number(24.3));
+        assert_eq!(Reading::parse(" UNAVAILABLE "), Reading::Unavailable);
+        assert_eq!(Reading::parse("Unknown"), Reading::Unknown);
+        assert_eq!(Reading::parse("on"), Reading::Binary(true));
+        assert_eq!(Reading::parse("OFF"), Reading::Binary(false));
+        assert_eq!(Reading::parse("open"), Reading::Text);
+        assert_eq!(Reading::parse(""), Reading::Text);
+
+        assert!(Reading::Unavailable.is_dead());
+        assert!(Reading::Unknown.is_dead());
+        assert!(!Reading::parse("0.0").is_dead());
+        assert!(!Reading::parse("off").is_dead());
+
+        assert_eq!(Reading::parse("-1.5").number(), Some(-1.5));
+        assert_eq!(Reading::Binary(true).number(), None);
+        assert_eq!(Reading::Unavailable.number(), None);
+        assert_eq!(Reading::Text.number(), None);
+    }
+
+    #[test]
+    fn a_dead_light_reads_as_off_only_under_the_stance() {
+        for dead in [Reading::Unavailable, Reading::Unknown] {
+            assert_eq!(dead.under_stance(false), dead);
+            assert_eq!(dead.under_stance(true), Reading::Binary(false));
+        }
+        for live in [
+            Reading::Binary(true),
+            Reading::Binary(false),
+            Reading::Number(42.0),
+            Reading::Text,
+        ] {
+            assert_eq!(live.under_stance(true), live);
+        }
+        assert_eq!(Reading::parse("on").light_value(true), Some(1.0));
+        assert_eq!(Reading::parse("OFF").light_value(false), Some(0.0));
+        assert_eq!(Reading::parse("42").light_value(true), Some(42.0));
+        assert_eq!(Reading::parse("unavailable").light_value(false), None);
+        assert_eq!(Reading::parse("unknown").light_value(true), Some(0.0));
+        assert_eq!(Reading::Text.light_value(true), None);
+    }
+
+    #[test]
+    fn a_live_entity_exposes_its_classified_state_and_attributes() {
+        let mut attributes = BTreeMap::new();
+        attributes.insert("unit_of_measurement".to_owned(), json!("°F"));
+        attributes.insert("device_class".to_owned(), json!("temperature"));
+        let sensor = LiveEntity {
+            entity_id: "sensor.grow_temperature".to_owned(),
+            state: " 77 ".to_owned(),
+            attributes,
+        };
+        assert_eq!(sensor.reading(), Reading::Number(77.0));
+        assert_eq!(sensor.unit(), Some("°F"));
+        assert_eq!(sensor.device_class(), Some("temperature"));
+        assert_eq!(sensor.temperature_c(), Some(25.0));
+
+        let plain = LiveEntity {
+            entity_id: "sensor.grow_temperature".to_owned(),
+            state: "unavailable".to_owned(),
+            attributes: BTreeMap::new(),
+        };
+        assert!(plain.reading().is_dead());
+        assert_eq!(plain.unit(), None);
+        assert_eq!(plain.device_class(), None);
+        assert_eq!(plain.temperature_c(), None);
+    }
+
+    fn point(at: &str, reading: Reading, unit: Option<&str>) -> HistoryPoint {
+        HistoryPoint {
+            at: at.to_owned(),
+            reading,
+            unit: unit.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn history_points_parse_full_and_minimal_objects() {
+        let history = json!([
+            [
+                {
+                    "entity_id": "sensor.grow_temperature",
+                    "state": "24.3",
+                    "attributes": {"unit_of_measurement": "°C"},
+                    "last_changed": "2026-11-08T12:00:00.000000+00:00",
+                    "last_updated": "2026-11-08T12:00:00.000000+00:00"
+                },
+                {"s": "24.2", "lu": 1_778_213_200},
+                {"s": "24.1", "lu": "2026-11-08T10:00:00+00:00"},
+                {"s": "unavailable", "lu": "2026-11-08T09:00:00+00:00"},
+                {"s": "on", "lu": "garbage", "last_updated": "2026-11-08T08:00:00Z"},
+                {"s": "24.0"}
+            ],
+            "not-an-array"
+        ]);
+        // Chronological whatever order the body listed, unit carried
+        // from the full object, a dead state kept as a reading.
+        let points = history_points(&history);
+        assert_eq!(
+            points,
+            vec![
+                point("2026-05-08T04:06:40Z", Reading::Number(24.2), Some("°C")),
+                point("2026-11-08T08:00:00Z", Reading::Binary(true), Some("°C")),
+                point("2026-11-08T09:00:00Z", Reading::Unavailable, Some("°C")),
+                point("2026-11-08T10:00:00Z", Reading::Number(24.1), Some("°C")),
+                point("2026-11-08T12:00:00Z", Reading::Number(24.3), Some("°C")),
+            ]
+        );
+    }
+
+    #[test]
+    fn history_points_carry_the_unit_of_the_full_object() {
+        let history = json!([[
+            {"state": "77", "attributes": {"unit_of_measurement": "°F"}, "lu": 1},
+            {"s": "86", "lu": 2},
+            {"s": "300.15", "attributes": {"unit_of_measurement": "K"}, "lu": 3},
+            {"s": "50", "attributes": {"unit_of_measurement": "%"}, "lu": 4}
+        ]]);
+        let units: Vec<String> = history_points(&history)
+            .into_iter()
+            .map(|point| point.unit.unwrap_or_default())
+            .collect();
+        assert_eq!(units, ["°F", "°F", "K", "%"]);
+    }
+
+    #[test]
+    fn history_points_fail_closed_on_garbage() {
+        assert_eq!(history_points(&json!("nope")), Vec::new());
+        assert_eq!(history_points(&json!({})), Vec::new());
+        assert_eq!(history_points(&json!([[]])), Vec::new());
+        assert_eq!(
+            history_points(&json!([[{"s": "24.0", "lu": "x"}]])),
+            Vec::new()
+        );
+        assert_eq!(history_points(&json!([[{"s": "24.0"}]])), Vec::new());
     }
 
     #[test]

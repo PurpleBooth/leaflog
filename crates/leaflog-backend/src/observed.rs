@@ -128,7 +128,12 @@ pub async fn observed_for(
             move |conn| -> Result<(crate::api_chart::RolePoints, bool), crate::api::ApiError> {
                 let stance =
                     crate::store::grows::get(conn, &role_grow_id)?.light_unavailable_as_off;
-                let loaded = crate::api_chart::load_role(conn, &role_grow_id, "light", stance)?;
+                let loaded = crate::api_chart::load_role(
+                    conn,
+                    &role_grow_id,
+                    leaflog_core::role::Role::Light,
+                    stance,
+                )?;
                 Ok((loaded, stance))
             },
         )
@@ -147,7 +152,11 @@ pub async fn observed_for(
 
     let derived = match state.ha.history(&entity_id, OBSERVED_WINDOW_HOURS).await {
         Ok(history) => {
-            let ha_points = crate::api_chart::ha_history_points("light", &history, stance);
+            let ha_points = crate::api_chart::ha_history_points(
+                leaflog_core::role::Role::Light,
+                &history,
+                stance,
+            );
             let merged = chart::merge_series_span(
                 now,
                 i64::from(OBSERVED_WINDOW_HOURS),
