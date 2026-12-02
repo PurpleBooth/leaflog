@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 pub mod actions;
 pub mod appearance;
 pub mod chart;
+pub mod chart_pipeline;
 pub mod env;
 pub mod feed;
 pub mod forecast;
@@ -38,6 +39,7 @@ pub mod format;
 pub mod grows;
 pub mod history;
 pub mod light_cycle;
+pub mod role;
 pub mod story;
 pub mod theme;
 pub mod tz;
@@ -93,11 +95,35 @@ impl Phase {
             Self::Curing => "curing",
         }
     }
+
+    /// The phase for a code label (D174); the inverse of [`Phase::label`].
+    /// `None` for any other string, including a differently cased label.
+    #[must_use]
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "germination" => Some(Self::Germination),
+            "seedling" => Some(Self::Seedling),
+            "vegetative" => Some(Self::Vegetative),
+            "flower" => Some(Self::Flower),
+            "drying" => Some(Self::Drying),
+            "curing" => Some(Self::Curing),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Phase;
+
+    #[test]
+    fn from_label_is_the_inverse_of_label() {
+        for phase in Phase::all() {
+            assert_eq!(Phase::from_label(phase.label()), Some(phase));
+        }
+        assert_eq!(Phase::from_label("Flower"), None);
+        assert_eq!(Phase::from_label(""), None);
+    }
 
     #[test]
     fn labels_are_stable_and_unique() {

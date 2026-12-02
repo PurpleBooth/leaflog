@@ -14,9 +14,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
-use crate::actions::ActionType;
 use crate::forecast::PhaseWindow;
 use crate::grows::ActionEntry;
+use crate::role::Role;
 
 /// The rolling window length behind a chart (day/week/month toggles
 /// map to rolling 24 h / 7 d / 30 d).
@@ -841,55 +841,23 @@ pub struct EventMarker {
     pub kind: String,
 }
 
-/// Which chart group a sensor role renders in.
+/// Which chart group a role renders in.
 ///
-/// The single source of truth for role membership: the backend gates
-/// its Air-group light-timeline work on it and the frontend lays out
-/// its card grid from it, so a role's group lives in exactly one
-/// place.
+/// A role's membership is its [`RoleSpec`](crate::role::RoleSpec)
+/// row's `group`: the backend gates its Air-group light-timeline work
+/// on it and the frontend lays out its card grid from it, so a role's
+/// group lives in exactly one place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChartGroup {
-    /// Above-ground concerns: temperature, humidity, vpd, co2. Air
+    /// Above-ground concerns: temperature, humidity, VPD, CO₂. Air
     /// charts shade their nights and share the crosshair group.
     Air,
-    /// Below-ground concerns: `soil_moisture`, `ph`, `ec`, mounted
-    /// lazily below the Air cards.
+    /// Below-ground concerns: soil moisture, pH, EC, mounted lazily
+    /// below the Air cards.
     RootZone,
-    /// Not charted in the environment section (light, the reservoir
-    /// roles, unknown labels).
+    /// Not charted in the environment section: light, the reservoir
+    /// roles and the log-detail roles.
     Untracked,
-}
-
-/// A role's chart group membership (see [`ChartGroup`]).
-#[must_use]
-pub fn chart_group(role: &str) -> ChartGroup {
-    match role {
-        "temperature" | "humidity" | "vpd" | "co2" => ChartGroup::Air,
-        "soil_moisture" | "ph" | "ec" => ChartGroup::RootZone,
-        _ => ChartGroup::Untracked,
-    }
-}
-
-/// Marker kinds for one role.
-///
-/// Root-zone charts correlate with substrate interventions (water,
-/// feed, repot), air charts with light transitions and phase picks;
-/// every other role takes none. The split follows [`chart_group`]:
-/// the group decides which interventions correlate with a chart.
-#[must_use]
-pub fn marker_kinds(role: &str) -> &'static [ActionType] {
-    const ROOT_ZONE: &[ActionType] = &[ActionType::Water, ActionType::Feed, ActionType::Transplant];
-    const AIR: &[ActionType] = &[
-        ActionType::Lights,
-        ActionType::LightChange,
-        ActionType::Flip,
-        ActionType::PhaseChange,
-    ];
-    match chart_group(role) {
-        ChartGroup::RootZone => ROOT_ZONE,
-        ChartGroup::Air => AIR,
-        ChartGroup::Untracked => &[],
-    }
 }
 
 /// The role-relevant action-log events inside `[from, to]`
@@ -901,7 +869,7 @@ pub fn marker_kinds(role: &str) -> &'static [ActionType] {
 /// no markers (fail closed, like [`merge_series`]).
 #[must_use]
 pub fn event_markers(
-    role: &str,
+    role: Role,
     from: &str,
     to: &str,
     entries: &[ActionEntry],
@@ -909,7 +877,7 @@ pub fn event_markers(
     let (Some(from_epoch), Some(to_epoch)) = (parse_epoch(from), parse_epoch(to)) else {
         return Vec::new();
     };
-    let kinds = marker_kinds(role);
+    let kinds = role.spec().markers;
     let mut markers: Vec<(i64, EventMarker)> = entries
         .iter()
         .filter(|entry| kinds.contains(&entry.action_type))
@@ -933,6 +901,7 @@ pub fn event_markers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::ActionType;
 
     const NOW: &str = "2026-11-16T12:00:00Z";
 
@@ -962,6 +931,34 @@ mod tests {
         let week = window_from(NOW, ChartWindow::Week).unwrap();
         assert_eq!(parse_epoch(&week), parse_epoch("2026-11-09T12:00:00Z"));
         assert_eq!(window_from("not-a-time", ChartWindow::Day), None);
+    }
+
+    /// The chart wire types carry their enums as the lowercase labels
+    /// (D174): the frontend deserializes these same definitions, so the
+    /// labels are the contract.
+    #[test]
+    fn wire_enums_serialize_as_their_labels() {
+        let segment = BandSegment {
+            start: "2026-11-16T00:00:00Z".to_owned(),
+            end: "2026-11-16T01:00:00Z".to_owned(),
+            min: 0.4,
+            max: 0.8,
+            phase: Phase::Flower,
+            light_on: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&segment).expect("serializes"),
+            r#"{"start":"2026-11-16T00:00:00Z","end":"2026-11-16T01:00:00Z","min":0.4,"max":0.8,"phase":"flower","light_on":null}"#
+        );
+        let point = SeriesPoint {
+            at: "2026-11-16T00:00:00Z".to_owned(),
+            value: 21.0,
+            source: PointSource::Snapshot,
+        };
+        assert_eq!(
+            serde_json::to_string(&point).expect("serializes"),
+            r#"{"at":"2026-11-16T00:00:00Z","value":21.0,"source":"snapshot"}"#
+        );
     }
 
     #[test]
@@ -1227,75 +1224,6 @@ mod tests {
     }
 
     #[test]
-    fn marker_kinds_split_root_zone_from_air() {
-        // Root-zone roles correlate with substrate interventions.
-        for role in ["soil_moisture", "ph", "ec"] {
-            assert_eq!(
-                marker_kinds(role),
-                &[ActionType::Water, ActionType::Feed, ActionType::Transplant],
-                "role {role}"
-            );
-        }
-        // Air roles correlate with light transitions and phase picks.
-        for role in ["temperature", "humidity", "vpd", "co2"] {
-            assert_eq!(
-                marker_kinds(role),
-                &[
-                    ActionType::Lights,
-                    ActionType::LightChange,
-                    ActionType::Flip,
-                    ActionType::PhaseChange
-                ],
-                "role {role}"
-            );
-        }
-        // Roles outside the environment section take none.
-        assert_eq!(marker_kinds("light"), &[] as &[ActionType]);
-        assert_eq!(marker_kinds("reservoir_ph"), &[] as &[ActionType]);
-        assert_eq!(marker_kinds("mystery"), &[] as &[ActionType]);
-    }
-
-    #[test]
-    fn chart_group_splits_the_section_roles_as_marker_kinds_do() {
-        for (role, group) in [
-            ("temperature", ChartGroup::Air),
-            ("humidity", ChartGroup::Air),
-            ("vpd", ChartGroup::Air),
-            ("co2", ChartGroup::Air),
-            ("soil_moisture", ChartGroup::RootZone),
-            ("ph", ChartGroup::RootZone),
-            ("ec", ChartGroup::RootZone),
-            ("light", ChartGroup::Untracked),
-            ("reservoir_ph", ChartGroup::Untracked),
-            ("mystery", ChartGroup::Untracked),
-        ] {
-            assert_eq!(chart_group(role), group, "role {role}");
-        }
-    }
-
-    #[test]
-    fn every_charted_group_takes_markers_and_untracked_takes_none() {
-        // marker_kinds keys off chart_group: a charted role always
-        // correlates with some event kind, an untracked one never
-        // does. If these drift apart a chart loses its markers or
-        // draws someone else's.
-        for role in [
-            "temperature",
-            "humidity",
-            "vpd",
-            "co2",
-            "soil_moisture",
-            "ph",
-            "ec",
-        ] {
-            assert!(!marker_kinds(role).is_empty(), "role {role}");
-        }
-        for role in ["light", "reservoir_ph", "reservoir_ec", "mystery"] {
-            assert!(marker_kinds(role).is_empty(), "role {role}");
-        }
-    }
-
-    #[test]
     fn event_markers_pick_role_kinds_inside_the_window_ascending() {
         let entries = [
             entry(ActionType::Water, "2026-11-16T08:30:00Z"),
@@ -1306,7 +1234,7 @@ mod tests {
             entry(ActionType::Water, "2026-11-16T12:00:00Z"),
             entry(ActionType::Transplant, "not-a-time"),
         ];
-        let markers = event_markers("soil_moisture", "2026-11-15T12:00:00Z", NOW, &entries);
+        let markers = event_markers(Role::SoilMoisture, "2026-11-15T12:00:00Z", NOW, &entries);
         // Ascending, window ends inclusive, notes and unparseable
         // timestamps dropped.
         assert_eq!(
@@ -1342,7 +1270,7 @@ mod tests {
             entry(ActionType::LightChange, "2026-11-16T03:00:00Z"),
             entry(ActionType::Harvest, "2026-11-16T02:00:00Z"),
         ];
-        let markers = event_markers("temperature", "2026-11-15T12:00:00Z", NOW, &entries);
+        let markers = event_markers(Role::Temperature, "2026-11-15T12:00:00Z", NOW, &entries);
         let kinds: Vec<&str> = markers.iter().map(|marker| marker.kind.as_str()).collect();
         assert_eq!(kinds, ["light_change", "phase_change", "flip", "lights"]);
     }
@@ -1351,11 +1279,11 @@ mod tests {
     fn event_markers_fail_closed_on_unparseable_window_bounds() {
         let entries = [entry(ActionType::Water, "2026-11-16T08:30:00Z")];
         assert_eq!(
-            event_markers("soil_moisture", "not-a-time", NOW, &entries),
+            event_markers(Role::SoilMoisture, "not-a-time", NOW, &entries),
             Vec::new()
         );
         assert_eq!(
-            event_markers("soil_moisture", "2026-11-15T12:00:00Z", "soon", &entries),
+            event_markers(Role::SoilMoisture, "2026-11-15T12:00:00Z", "soon", &entries),
             Vec::new()
         );
     }

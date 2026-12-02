@@ -1,12 +1,15 @@
-//! Action log domain types (spec §4.2): the quick-add chips, their
-//! structured fields, and the M3 phase/day derivation.
+//! Action log domain types (spec §4.2): the quick-add chips and
+//! their structured fields.
 //!
-//! The M3 derivation is replaced by the forecast engine (M5). The
-//! appearance vocabulary lives in [`crate::appearance`].
+//! A phase on a grow day is the forecast engine's answer (M5), never
+//! a rule of this module. The appearance vocabulary lives in
+//! [`crate::appearance`].
 
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
+use crate::format::DecimalStyle;
+use crate::units::{Measure, ReadingUnit, UnitSystem};
 
 /// One quick-add chip in the action log. Labels are the stable
 /// `snake_case` identifiers stored in the database and used by the API.
@@ -124,6 +127,22 @@ impl ActionType {
             Self::DryCureCheck => "Dry/cure",
         }
     }
+
+    /// The fact table for this type (D177): the fields its form
+    /// offers, in entry order, and the only facts a logged entry of
+    /// this type carries. Types without structured fields have none.
+    #[must_use]
+    pub const fn facts(self) -> &'static [FactSpec] {
+        match self {
+            Self::Water => &CAN_FACTS,
+            Self::Feed => &FEED_FACTS,
+            Self::LightChange => &LIGHT_FACTS,
+            Self::Measurement => &[PLANT_HEIGHT],
+            Self::TrichomeCheck => &TRICHOME_FACTS,
+            Self::Harvest => &[WET_WEIGHT],
+            _ => &[],
+        }
+    }
 }
 
 /// The structured fields of an action entry.
@@ -145,7 +164,7 @@ pub struct ActionDetails {
     pub input_ec_us: Option<u32>,
     /// Runoff EC, µS/cm.
     pub runoff_ec_us: Option<u32>,
-    /// Recipe name (feed) or schedule text (lights).
+    /// The recipe that went into the can (feed).
     pub recipe: Option<String>,
     /// Light height above canopy, centimetres (also used for
     /// transplant depth notes).
@@ -164,28 +183,298 @@ pub struct ActionDetails {
     pub target_phase: Option<Phase>,
 }
 
-/// Derives the phase label for an action on `grow_day`.
-///
-/// Naive on purpose — the M5 forecast engine replaces it (see
-/// docs/DECISIONS.md): germination is folded into seedling, `flip_day`
-/// is the grow day of the `Flip` entry, `harvested` is true once a
-/// `Harvest` entry exists at or before this action.
-#[must_use]
-pub fn derive_phase(grow_day: u16, flip_day: Option<u16>, harvested: bool) -> Phase {
-    if harvested {
-        Phase::Drying
-    } else if flip_day.is_some_and(|flip| grow_day >= flip) {
-        Phase::Flower
-    } else if grow_day <= 14 {
-        Phase::Seedling
-    } else {
-        Phase::Vegetative
+/// One structured field of an [`ActionDetails`] — the key into the
+/// fact table (D177).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FactField {
+    /// Water or feed volume, millilitres.
+    VolumeMl,
+    /// Input (irrigation) pH.
+    InputPh,
+    /// Runoff pH.
+    RunoffPh,
+    /// Input EC, µS/cm.
+    InputEcUs,
+    /// Runoff EC, µS/cm.
+    RunoffEcUs,
+    /// The recipe that went into the can (feed).
+    Recipe,
+    /// Light height above canopy, centimetres.
+    CanopyHeightCm,
+    /// Plant height at measurement, centimetres.
+    PlantHeightCm,
+    /// Dimmer percentage.
+    DimPct,
+    /// Harvested wet weight, grams.
+    WetWeightG,
+    /// Cloudy trichome percentage.
+    CloudyPct,
+    /// Amber trichome percentage.
+    AmberPct,
+}
+
+impl FactField {
+    /// Every field, in [`ActionDetails`] order.
+    #[must_use]
+    pub const fn all() -> [Self; 12] {
+        [
+            Self::VolumeMl,
+            Self::InputPh,
+            Self::RunoffPh,
+            Self::InputEcUs,
+            Self::RunoffEcUs,
+            Self::Recipe,
+            Self::CanopyHeightCm,
+            Self::PlantHeightCm,
+            Self::DimPct,
+            Self::WetWeightG,
+            Self::CloudyPct,
+            Self::AmberPct,
+        ]
+    }
+
+    /// The field's table row.
+    #[must_use]
+    pub const fn spec(self) -> FactSpec {
+        match self {
+            Self::VolumeMl => VOLUME,
+            Self::InputPh => INPUT_PH,
+            Self::RunoffPh => RUNOFF_PH,
+            Self::InputEcUs => INPUT_EC,
+            Self::RunoffEcUs => RUNOFF_EC,
+            Self::Recipe => RECIPE,
+            Self::CanopyHeightCm => CANOPY_HEIGHT,
+            Self::PlantHeightCm => PLANT_HEIGHT,
+            Self::DimPct => DIM,
+            Self::WetWeightG => WET_WEIGHT,
+            Self::CloudyPct => CLOUDY,
+            Self::AmberPct => AMBER,
+        }
+    }
+}
+
+/// How a fact's number is entered and shown.
+#[derive(Debug, Clone, Copy)]
+pub enum FactUnit {
+    /// A measure the unit system converts (ml ↔ fl oz, cm ↔ in, g ↔ oz).
+    Measure(Measure),
+    /// A 0–100 share with a `%` suffix.
+    Percent,
+    /// Electrical conductivity in µS/cm.
+    MicroSiemens,
+    /// pH on the 0–14 scale, one decimal.
+    Ph,
+    /// Free text, shown verbatim.
+    Text,
+}
+
+/// One row of the fact table: a [`FactField`] with how the form
+/// enters it and the timeline shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct FactSpec {
+    /// The field this row describes.
+    pub field: FactField,
+    /// How the value is shown.
+    pub unit: FactUnit,
+    /// The number input's step; empty for text.
+    pub step: &'static str,
+    /// The number input's lower bound, if any.
+    pub min: Option<&'static str>,
+}
+
+impl FactSpec {
+    /// A number row.
+    const fn number(
+        field: FactField,
+        unit: FactUnit,
+        step: &'static str,
+        min: Option<&'static str>,
+    ) -> Self {
+        Self {
+            field,
+            unit,
+            step,
+            min,
+        }
+    }
+
+    /// `value` for display: converted to `units`, with `style`'s
+    /// separators and the unit's suffix — the one formatter behind
+    /// the timeline and every other fact renderer.
+    #[must_use]
+    pub fn format(self, value: &FactValue, units: UnitSystem, style: DecimalStyle) -> String {
+        match value {
+            FactValue::Text(text) => text.clone(),
+            FactValue::Number(number) => match self.unit {
+                FactUnit::Text => number.to_string(),
+                FactUnit::Measure(measure) => measure.format(*number, units, style),
+                FactUnit::Percent => ReadingUnit::Percent.format(*number, units, style),
+                FactUnit::MicroSiemens => {
+                    ReadingUnit::MicrosiemensPerCm.format(*number, units, style)
+                }
+                FactUnit::Ph => ReadingUnit::Ph.format(*number, units, style),
+            },
+        }
+    }
+}
+
+const VOLUME: FactSpec = FactSpec::number(
+    FactField::VolumeMl,
+    FactUnit::Measure(Measure::Volume),
+    "any",
+    Some("0"),
+);
+const INPUT_PH: FactSpec = FactSpec::number(FactField::InputPh, FactUnit::Ph, "0.1", None);
+const RUNOFF_PH: FactSpec = FactSpec::number(FactField::RunoffPh, FactUnit::Ph, "0.1", None);
+const INPUT_EC: FactSpec =
+    FactSpec::number(FactField::InputEcUs, FactUnit::MicroSiemens, "10", None);
+const RUNOFF_EC: FactSpec =
+    FactSpec::number(FactField::RunoffEcUs, FactUnit::MicroSiemens, "10", None);
+const RECIPE: FactSpec = FactSpec {
+    field: FactField::Recipe,
+    unit: FactUnit::Text,
+    step: "",
+    min: None,
+};
+const CANOPY_HEIGHT: FactSpec = FactSpec::number(
+    FactField::CanopyHeightCm,
+    FactUnit::Measure(Measure::Length),
+    "any",
+    Some("0"),
+);
+const PLANT_HEIGHT: FactSpec = FactSpec::number(
+    FactField::PlantHeightCm,
+    FactUnit::Measure(Measure::Length),
+    "any",
+    Some("0"),
+);
+const DIM: FactSpec = FactSpec::number(FactField::DimPct, FactUnit::Percent, "5", None);
+const WET_WEIGHT: FactSpec = FactSpec::number(
+    FactField::WetWeightG,
+    FactUnit::Measure(Measure::Weight),
+    "any",
+    Some("0"),
+);
+const CLOUDY: FactSpec = FactSpec::number(FactField::CloudyPct, FactUnit::Percent, "5", None);
+const AMBER: FactSpec = FactSpec::number(FactField::AmberPct, FactUnit::Percent, "5", None);
+
+const CAN_FACTS: [FactSpec; 5] = [VOLUME, INPUT_PH, RUNOFF_PH, INPUT_EC, RUNOFF_EC];
+const FEED_FACTS: [FactSpec; 6] = [VOLUME, INPUT_PH, RUNOFF_PH, INPUT_EC, RUNOFF_EC, RECIPE];
+const LIGHT_FACTS: [FactSpec; 2] = [CANOPY_HEIGHT, DIM];
+const TRICHOME_FACTS: [FactSpec; 2] = [CLOUDY, AMBER];
+
+/// A fact's value, as [`ActionDetails::get`] returns it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FactValue {
+    /// A number in the field's canonical unit (ml, cm, g, µS/cm, %, pH).
+    Number(f64),
+    /// Free text.
+    Text(String),
+}
+
+impl FactValue {
+    /// The number, `None` for text.
+    #[must_use]
+    pub const fn number(&self) -> Option<f64> {
+        match self {
+            Self::Number(value) => Some(*value),
+            Self::Text(_) => None,
+        }
+    }
+
+    /// The text, `None` for a number.
+    #[must_use]
+    pub fn into_text(self) -> Option<String> {
+        match self {
+            Self::Number(_) => None,
+            Self::Text(text) => Some(text),
+        }
+    }
+
+    /// Whether anything would show: a number always, text only when
+    /// not blank.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        match self {
+            Self::Number(_) => true,
+            Self::Text(text) => !text.trim().is_empty(),
+        }
+    }
+}
+
+/// Rounds an optional form float into a whole-number field.
+// f64 -> i64 is the one unavoidable primitive cast; the saturating
+// cast plus the checked try_from turn out-of-range values into None
+// instead of a panic or a wrap.
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // see docs/DECISIONS.md
+fn round_to<T: TryFrom<i64>>(value: f64) -> Option<T> {
+    T::try_from(value.round() as i64).ok()
+}
+
+impl ActionDetails {
+    /// The value of `field`; `None` when it is not set.
+    #[must_use]
+    pub fn get(&self, field: FactField) -> Option<FactValue> {
+        let number = |value: Option<f64>| value.map(FactValue::Number);
+        match field {
+            FactField::VolumeMl => number(self.volume_ml),
+            FactField::InputPh => number(self.input_ph),
+            FactField::RunoffPh => number(self.runoff_ph),
+            FactField::InputEcUs => number(self.input_ec_us.map(f64::from)),
+            FactField::RunoffEcUs => number(self.runoff_ec_us.map(f64::from)),
+            FactField::Recipe => self
+                .recipe
+                .as_deref()
+                .map(|recipe| FactValue::Text(recipe.to_owned())),
+            FactField::CanopyHeightCm => number(self.height_cm),
+            FactField::PlantHeightCm => number(self.plant_height_cm),
+            FactField::DimPct => number(self.dim_pct.map(f64::from)),
+            FactField::WetWeightG => number(self.weight_g),
+            FactField::CloudyPct => number(self.cloudy_pct.map(f64::from)),
+            FactField::AmberPct => number(self.amber_pct.map(f64::from)),
+        }
+    }
+
+    /// Sets `field` to `value` (`None` clears it). A whole-number
+    /// field rounds and drops a value beyond its range; text only
+    /// takes text, numbers only numbers.
+    pub fn set(&mut self, field: FactField, value: Option<FactValue>) {
+        let number = value.as_ref().and_then(FactValue::number);
+        match field {
+            FactField::VolumeMl => self.volume_ml = number,
+            FactField::InputPh => self.input_ph = number,
+            FactField::RunoffPh => self.runoff_ph = number,
+            FactField::InputEcUs => self.input_ec_us = number.and_then(round_to),
+            FactField::RunoffEcUs => self.runoff_ec_us = number.and_then(round_to),
+            FactField::Recipe => self.recipe = value.and_then(FactValue::into_text),
+            FactField::CanopyHeightCm => self.height_cm = number,
+            FactField::PlantHeightCm => self.plant_height_cm = number,
+            FactField::DimPct => self.dim_pct = number.and_then(round_to),
+            FactField::WetWeightG => self.weight_g = number,
+            FactField::CloudyPct => self.cloudy_pct = number.and_then(round_to),
+            FactField::AmberPct => self.amber_pct = number.and_then(round_to),
+        }
+    }
+
+    /// Whether any fact carries something to show — an empty facts
+    /// list renders as dead margins, so the timeline omits it.
+    #[must_use]
+    pub fn has_facts(&self) -> bool {
+        FactField::all()
+            .into_iter()
+            .any(|field| self.get(field).is_some_and(|value| value.is_set()))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ActionType, Phase, derive_phase};
+    use super::{ActionDetails, ActionType, FactField, FactUnit, FactValue};
+    use crate::format::DecimalStyle;
+    use crate::units::UnitSystem;
+
+    fn fields(kind: ActionType) -> Vec<FactField> {
+        kind.facts().iter().map(|spec| spec.field).collect()
+    }
 
     #[test]
     fn labels_are_unique_and_stable() {
@@ -210,14 +499,151 @@ mod tests {
         assert_eq!(ActionType::all().len(), 17);
     }
 
+    /// D177: each type's form offers exactly its table rows, in entry
+    /// order; types without structured fields have none.
     #[test]
-    fn phase_derivation() {
-        assert_eq!(derive_phase(0, None, false), Phase::Seedling);
-        assert_eq!(derive_phase(14, None, false), Phase::Seedling);
-        assert_eq!(derive_phase(15, None, false), Phase::Vegetative);
-        assert_eq!(derive_phase(40, Some(30), false), Phase::Flower);
-        // A flip that has not happened yet does not count.
-        assert_eq!(derive_phase(20, Some(30), false), Phase::Vegetative);
-        assert_eq!(derive_phase(99, Some(30), true), Phase::Drying);
+    fn facts_tables_list_each_type_s_fields_in_entry_order() {
+        let can = [
+            FactField::VolumeMl,
+            FactField::InputPh,
+            FactField::RunoffPh,
+            FactField::InputEcUs,
+            FactField::RunoffEcUs,
+        ];
+        assert_eq!(fields(ActionType::Water), can);
+        let mut feed = can.to_vec();
+        feed.push(FactField::Recipe);
+        assert_eq!(fields(ActionType::Feed), feed);
+        assert_eq!(
+            fields(ActionType::LightChange),
+            [FactField::CanopyHeightCm, FactField::DimPct]
+        );
+        assert_eq!(fields(ActionType::Measurement), [FactField::PlantHeightCm]);
+        assert_eq!(
+            fields(ActionType::TrichomeCheck),
+            [FactField::CloudyPct, FactField::AmberPct]
+        );
+        assert_eq!(fields(ActionType::Harvest), [FactField::WetWeightG]);
+        assert!(ActionType::Note.facts().is_empty());
+        assert_eq!(ActionType::Water.facts()[0].field, FactField::VolumeMl);
+        assert_eq!(FactField::VolumeMl.spec().step, "any");
+        assert!(matches!(FactField::InputPh.spec().unit, FactUnit::Ph));
+        assert_eq!(FactField::DimPct.spec().step, "5");
+    }
+
+    /// D177: every field has its table row and a form home, and no
+    /// type's table lists a field twice (the can fields belong to
+    /// both Water and Feed).
+    #[test]
+    fn every_fact_field_has_a_row_and_a_form_home() {
+        let mut homes = Vec::new();
+        for kind in ActionType::all() {
+            let table = fields(kind);
+            for field in &table {
+                assert_eq!(
+                    table.iter().filter(|home| *home == field).count(),
+                    1,
+                    "{kind:?}"
+                );
+            }
+            homes.extend(table);
+        }
+        for field in FactField::all() {
+            assert_eq!(field.spec().field, field);
+            assert!(homes.contains(&field), "{field:?}");
+        }
+        assert_eq!(homes.len(), FactField::all().len() + super::CAN_FACTS.len());
+    }
+
+    /// D177: get/set are the one way to read and write a fact.
+    #[test]
+    fn facts_round_trip_through_get_and_set() {
+        let mut details = ActionDetails::default();
+        for field in FactField::all() {
+            assert_eq!(details.get(field), None, "{field:?}");
+        }
+        for field in FactField::all()
+            .into_iter()
+            .filter(|field| *field != FactField::Recipe)
+        {
+            details.set(field, Some(FactValue::Number(7.4)));
+            let whole = matches!(
+                field.spec().unit,
+                FactUnit::Percent | FactUnit::MicroSiemens
+            );
+            let expected = if whole { 7.0 } else { 7.4 };
+            assert_eq!(
+                details.get(field),
+                Some(FactValue::Number(expected)),
+                "{field:?}"
+            );
+            details.set(field, None);
+            assert_eq!(details.get(field), None, "{field:?} cleared");
+        }
+        details.set(FactField::DimPct, Some(FactValue::Number(300.0)));
+        assert_eq!(details.dim_pct, None);
+        details.set(FactField::Recipe, Some(FactValue::Text("Bio Bloom".into())));
+        assert_eq!(
+            details.get(FactField::Recipe),
+            Some(FactValue::Text("Bio Bloom".into()))
+        );
+        details.set(FactField::Recipe, Some(FactValue::Number(3.0)));
+        assert_eq!(details.recipe, None);
+        details.set(FactField::VolumeMl, Some(FactValue::Text("250".into())));
+        assert_eq!(details.volume_ml, None);
+    }
+
+    /// D177: the facts list shows only when a field carries something.
+    #[test]
+    fn facts_are_present_only_when_something_would_show() {
+        let mut details = ActionDetails::default();
+        assert!(!details.has_facts());
+        details.set(FactField::CloudyPct, Some(FactValue::Number(60.0)));
+        assert!(details.has_facts());
+        details.set(FactField::Recipe, Some(FactValue::Text("  ".into())));
+        details.set(FactField::CloudyPct, None);
+        assert!(!details.has_facts());
+    }
+
+    /// D177: one formatter, following the row's unit.
+    #[test]
+    fn facts_format_follows_their_unit() {
+        let metric = UnitSystem::Metric;
+        let dot = DecimalStyle::Dot;
+        let number = |value: f64| FactValue::Number(value);
+        assert_eq!(
+            FactField::VolumeMl
+                .spec()
+                .format(&number(500.0), UnitSystem::Imperial, dot),
+            "16.91 fl oz"
+        );
+        assert_eq!(
+            FactField::VolumeMl
+                .spec()
+                .format(&number(500.0), metric, dot),
+            "500 ml"
+        );
+        assert_eq!(
+            FactField::InputPh.spec().format(&number(6.3), metric, dot),
+            "6.3"
+        );
+        assert_eq!(
+            FactField::InputEcUs
+                .spec()
+                .format(&number(1_500.0), metric, DecimalStyle::Comma),
+            "1.500 µS/cm"
+        );
+        assert_eq!(
+            FactField::CloudyPct
+                .spec()
+                .format(&number(60.0), metric, dot),
+            "60 %"
+        );
+        assert_eq!(
+            FactField::Recipe
+                .spec()
+                .format(&FactValue::Text("a\nb".into()), metric, dot),
+            "a\nb"
+        );
     }
 }
