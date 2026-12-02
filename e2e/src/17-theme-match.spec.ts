@@ -111,14 +111,17 @@ test('adopts the harness theme inside the iframe', async ({ page }) => {
   );
   expectCloseTo(parseColor(bodyBg), oklchOfHex(HARNESS.light.background));
 
-  // Cards adopt the parent card background, text the parent text
-  // colour, and the semantic primary the parent primary (which reaches
-  // the app through the var() indirection on the harness root).
+  // Cards adopt the parent card background, the body text the parent
+  // text colour, and the semantic primary the parent primary (which
+  // reaches the app through the var() indirection on the harness root).
+  // The classes probed are the ones the stylesheet emits: since D181
+  // no element wears `text-primary`, so the primary is probed on
+  // `bg-primary`.
   const card = await probeColor(frame, 'bg-base-100', 'background-color');
   expectCloseTo(parseColor(card), oklchOfHex(HARNESS.light.card));
-  const text = await probeColor(frame, 'text-base-content', 'color');
+  const text = await frame.evaluate('getComputedStyle(document.body).color');
   expectCloseTo(parseColor(text), oklchOfHex(HARNESS.light.text));
-  const primary = await probeColor(frame, 'text-primary', 'color');
+  const primary = await probeColor(frame, 'bg-primary', 'background-color');
   expectCloseTo(parseColor(primary), oklchOfHex(HARNESS.light.primary));
 
   // Dark/light follows the parent implicitly: a light parent page sets
@@ -139,9 +142,9 @@ test('re-adopts live when the parent theme flips', async ({ page }) => {
     .toBe('dark');
   const bodyBg = await frame.evaluate('getComputedStyle(document.body).backgroundColor');
   expectCloseTo(parseColor(bodyBg), oklchOfHex(HARNESS.dark.background));
-  const primary = await probeColor(frame, 'text-primary', 'color');
+  const primary = await probeColor(frame, 'bg-primary', 'background-color');
   expectCloseTo(parseColor(primary), oklchOfHex(HARNESS.dark.primary));
-  const text = await probeColor(frame, 'text-base-content', 'color');
+  const text = await frame.evaluate('getComputedStyle(document.body).color');
   expectCloseTo(parseColor(text), oklchOfHex(HARNESS.dark.text));
 });
 

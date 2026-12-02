@@ -65,9 +65,6 @@ test('page template keeps route spacing and list actions consistent', async ({
     expect(growCardBox!.y - (growButton!.y + growButton!.height)).toBeGreaterThanOrEqual(16);
 
     await page.goto(url(`/grows/${growId}`));
-    // One quick-add bar per breakpoint (D167): the header row from lg
-    // up matches the grow button's height; below it the bottom dock
-    // takes over, where every segment is a 44px-min touch target.
     const quickAdd = page.getByRole('button', { name: 'More…', exact: true });
     await expect(page.getByRole('group', { name: 'Quick add', exact: true })).toHaveCount(1);
     await expect(quickAdd).toBeVisible();
