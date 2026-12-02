@@ -80,6 +80,8 @@ pub struct StripValues {
     pub soil_moisture_pct: Option<f64>,
     /// Whether the merged temperature sits inside the thresholds.
     pub temp_ok: Option<bool>,
+    /// Whether the merged humidity sits inside the RH window.
+    pub humidity_ok: Option<bool>,
     /// Whether the merged VPD sits inside the phase band.
     pub vpd_ok: Option<bool>,
 }
@@ -164,7 +166,7 @@ pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripVal
     // never lie about a stale snapshot. With no live reading the
     // backend's own derived values stand verbatim.
     let derived_live = live_temperature.is_some() || live_humidity.is_some();
-    let (vpd_kpa, rh_window, temp_ok, vpd_ok) = if derived_live {
+    let (vpd_kpa, rh_window, temp_ok, humidity_ok, vpd_ok) = if derived_live {
         let vpd_kpa = match (temperature_c, humidity_pct) {
             (Some(temp), Some(humidity)) => Some(leaflog_core::env::vpd_kpa(
                 temp,
@@ -178,10 +180,17 @@ pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripVal
         });
         let temp_ok = temperature_c
             .map(|temp| temp >= env.thresholds.floor_c && temp <= env.thresholds.ceiling_c);
+        let humidity_ok = humidity_ok(humidity_pct, rh_window);
         let vpd_ok = vpd_kpa.map(|vpd| vpd >= band.0 && vpd <= band.1);
-        (vpd_kpa, rh_window, temp_ok, vpd_ok)
+        (vpd_kpa, rh_window, temp_ok, humidity_ok, vpd_ok)
     } else {
-        (env.vpd_kpa, env.rh_window, env.temp_ok, env.vpd_ok)
+        (
+            env.vpd_kpa,
+            env.rh_window,
+            env.temp_ok,
+            env.humidity_ok,
+            env.vpd_ok,
+        )
     };
     StripValues {
         temperature_c,
@@ -191,13 +200,23 @@ pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripVal
         co2_ppm: live_number(live, &env.bindings, Role::Co2),
         soil_moisture_pct: live_number(live, &env.bindings, Role::SoilMoisture),
         temp_ok,
+        humidity_ok,
         vpd_ok,
     }
 }
 
+/// Whether a humidity sits inside its window; `None` when the room is
+/// too cold for any RH to satisfy the band (the tile shows a dash).
+fn humidity_ok(humidity_pct: Option<f64>, rh_window: (f64, f64)) -> Option<bool> {
+    if leaflog_core::env::rh_window_is_empty(rh_window) {
+        return None;
+    }
+    humidity_pct.map(|rh| rh >= rh_window.0 && rh <= rh_window.1)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::strip_values;
+    use super::{humidity_ok, strip_values};
     use crate::api::{LiveData, LiveEntity};
     use crate::dashboard::{BindingStatus, EnvSnapshot, Thresholds};
     use leaflog_core::role::Role;
@@ -241,6 +260,7 @@ mod tests {
             },
             phase: "Vegetative".to_owned(),
             temp_ok: Some(true),
+            humidity_ok: Some(true),
             vpd_ok: Some(true),
         }
     }
@@ -291,6 +311,18 @@ mod tests {
             "rh window {:?} follows the hotter reading",
             values.rh_window,
         );
+        // The flag follows the recomputed window, not the snapshot's.
+        assert_eq!(values.humidity_ok, Some(true));
+        let dry = live_data("30.5", "40.0", "850", "31");
+        assert_eq!(strip_values(&env, Some(&dry)).humidity_ok, Some(false));
+    }
+
+    #[test]
+    fn humidity_flag_tracks_the_rh_window() {
+        assert_eq!(humidity_ok(Some(50.0), (45.0, 65.0)), Some(true));
+        assert_eq!(humidity_ok(Some(70.0), (45.0, 65.0)), Some(false));
+        assert_eq!(humidity_ok(Some(50.0), (0.0, 0.0)), None);
+        assert_eq!(humidity_ok(None, (45.0, 65.0)), None);
     }
 
     #[test]
@@ -317,6 +349,7 @@ mod tests {
         assert_eq!(values.vpd_kpa, Some(1.0));
         assert_eq!(values.rh_window, (45.0, 65.0));
         assert_eq!(values.temp_ok, Some(true));
+        assert_eq!(values.humidity_ok, Some(true));
         assert_eq!(values.vpd_ok, Some(true));
         // No backend fallback exists for the live-only readings.
         assert_eq!(values.co2_ppm, None);

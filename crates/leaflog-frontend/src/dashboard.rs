@@ -47,6 +47,8 @@ pub struct EnvSnapshot {
     pub phase: String,
     /// Whether temp is OK.
     pub temp_ok: Option<bool>,
+    /// Whether humidity sits inside the RH window.
+    pub humidity_ok: Option<bool>,
     /// Whether VPD is OK.
     pub vpd_ok: Option<bool>,
 }
@@ -403,6 +405,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     // the page-load snapshot: a live push that crosses
                     // the threshold recolours the tile on the spot.
                     let temp_class = tile_class(v.temp_ok);
+                    let humidity_class = tile_class(v.humidity_ok);
                     let vpd_class = tile_class(v.vpd_ok);
                     // Entity drift, per tile (spec §4.1, D146): a role
                     // whose bound entity is dead marks its own tile
@@ -448,7 +451,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                             .into_any(),
                         view! {
                             <EnvTile
-                                class=format!("{} flex flex-wrap gap-x-1 gap-y-0.5", ui::tile())
+                                class=humidity_class.to_string()
                                 label=t_string!(i18n, env.rh).into_owned()
                                 value=rh_display
                                 band=rh_band

@@ -50,6 +50,8 @@ pub struct EnvSnapshot {
     pub phase: String,
     /// Whether the temperature is in range.
     pub temp_ok: Option<bool>,
+    /// Whether the humidity sits inside the RH window.
+    pub humidity_ok: Option<bool>,
     /// Whether the VPD is in range.
     pub vpd_ok: Option<bool>,
 }
@@ -147,6 +149,7 @@ pub(crate) fn snapshot(
     let thresholds = TempThresholds::default().shifted(grow.heat_tolerance, grow.cold_tolerance);
 
     let temp_ok = temperature_c.map(|t| t >= thresholds.floor_c && t <= thresholds.ceiling_c);
+    let humidity_ok = humidity_pct.map(|rh| rh >= rh_w.0 && rh <= rh_w.1);
     let vpd_ok = vpd.map(|v| v >= band.0 && v <= band.1);
 
     Ok(EnvSnapshot {
@@ -159,6 +162,7 @@ pub(crate) fn snapshot(
         thresholds,
         phase: phase.label().to_owned(),
         temp_ok,
+        humidity_ok,
         vpd_ok,
     })
 }
