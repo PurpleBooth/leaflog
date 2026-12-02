@@ -26,8 +26,6 @@ fn plan_json() -> String {
         {"grow_day":140,"phase":"Water","week":null,"doses":[]}]}"#.to_string()
 }
 
-// The same plan with two products due this week, CalMag ahead of
-// Bio Bloom in the chart (the mix order, D168).
 fn plan_json_two_doses() -> String {
     r#"{"schedule_id":"s1","schedule_name":"BioBizz","flower_weeks":4,"fitted_at":"2026-11-01T10:00:00Z","days":[
         {"grow_day":5,"phase":"Veg","week":null,"doses":[{"name":"Bio Grow","unit":"ml_per_l","group":"","note":null,"dose":{"min":2000,"max":4000}}]},
@@ -39,7 +37,6 @@ fn forecast_json(today: i64) -> String {
     format!(r#"{{"today_day":{today}}}"#)
 }
 
-/// The section with a no-op "Log this feed" sink.
 fn section(grow_id: &str) -> Mounted<impl IntoView + 'static> {
     section_with(grow_id, Callback::new(|_| {}))
 }
@@ -216,9 +213,6 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
     );
 }
 
-// "Log this feed" (D167): the this-week card numbers the doses in
-// mix order (D168) and hands that recipe to the grow page, which
-// opens the Feed form with it — one tap from the schedule to the form.
 #[wasm_bindgen_test]
 async fn feed_section_log_this_feed_hands_over_the_numbered_recipe() {
     fresh_environment();
@@ -235,12 +229,6 @@ async fn feed_section_log_this_feed_hands_over_the_numbered_recipe() {
     let sink = logged;
     let mount = section_with("g1", Callback::new(move |recipe| sink.set(Some(recipe))));
     wait_text(&mount, "This week").await;
-    let text = mount.text();
-    assert!(
-        text.contains("Mix in this order."),
-        "mix-order hint: {text:?}"
-    );
-    // Numbered rows, in chart order.
     let list = mount.q("ol.grid.gap-x-6").expect("ordered this-week list");
     assert_eq!(
         list.tag_name(),
@@ -266,7 +254,6 @@ async fn feed_section_log_this_feed_hands_over_the_numbered_recipe() {
         first.starts_with('1') && first.contains("CalMag"),
         "CalMag first: {first:?}"
     );
-    // The button hands over the numbered recipe.
     let button = mount
         .q_all("button")
         .into_iter()

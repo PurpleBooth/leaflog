@@ -22,15 +22,6 @@ pub const fn phase_display(phase: Phase) -> &'static str {
     }
 }
 
-/// The phase for a code label ("vegetative"), as the API serializes
-/// it.
-#[must_use]
-pub fn phase_from_label(label: &str) -> Option<Phase> {
-    Phase::all()
-        .into_iter()
-        .find(|phase| phase.label() == label)
-}
-
 /// All six phases in picker order with their interface labels.
 #[must_use]
 pub fn picker_phases() -> Vec<(Phase, &'static str)> {
@@ -76,7 +67,7 @@ pub fn pick_input(phase: Phase, photoperiod: PhotoperiodType, occurred_at: Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{event_for_pick, phase_display, phase_from_label, pick_input, picker_phases};
+    use super::{event_for_pick, phase_display, pick_input, picker_phases};
     use leaflog_core::Phase;
     use leaflog_core::actions::ActionType;
     use leaflog_core::grows::PhotoperiodType;
@@ -87,13 +78,6 @@ mod tests {
         assert_eq!(phase_display(Phase::Vegetative), "Vegetative");
         assert_eq!(phase_display(Phase::Germination), "Germination");
         assert_eq!(picker_phases().len(), 6);
-    }
-
-    #[test]
-    fn code_labels_round_trip() {
-        assert_eq!(phase_from_label("vegetative"), Some(Phase::Vegetative));
-        assert_eq!(phase_from_label("flower"), Some(Phase::Flower));
-        assert_eq!(phase_from_label("nonsense"), None);
     }
 
     #[test]

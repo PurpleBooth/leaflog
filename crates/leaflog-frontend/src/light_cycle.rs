@@ -151,7 +151,12 @@ pub fn LightCycleEditor(
     let reload = move || {
         let id = grow_id.get();
         spawn_local(async move {
-            match api::get::<LightCycleResponse>(&format!("api/grows/{id}/light-cycle")).await {
+            match crate::loader::get::<LightCycleResponse>(
+                i18n,
+                &format!("api/grows/{id}/light-cycle"),
+            )
+            .await
+            {
                 Ok(response) => {
                     let (time, fields) = fields_of(&response.cycle);
                     stored.set(response.cycle.has_override());

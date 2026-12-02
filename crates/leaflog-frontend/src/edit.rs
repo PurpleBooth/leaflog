@@ -10,7 +10,6 @@
 
 use leaflog_core::grows::{Grow, GrowInput, GrowStatus, PhotoperiodType, Tolerance};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
 use wasm_bindgen::{JsCast, closure::Closure};
 
@@ -20,6 +19,7 @@ use crate::bindings::EntityBindings;
 use crate::grows::{GrowForm, empty_grow};
 use crate::i18n::{t, t_string, use_i18n};
 use crate::light_cycle::LightCycleEditor;
+use crate::loader::{Loader, get};
 use crate::ui;
 
 /// The trim-normalized shape of every field the grow form can edit:
@@ -156,9 +156,7 @@ pub fn GrowEditRoute() -> impl IntoView {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
     let i18n = use_i18n();
-    let grow = RwSignal::<Option<Grow>>::new(None);
     let draft = RwSignal::<GrowInput>::new(empty_grow());
-    let error = RwSignal::<Option<String>>::new(None);
     let deleted = RwSignal::<bool>::new(false);
     // Bumped by the entity bindings on save: the Light Cycle editor
     // tracks it to re-derive its observed-reality caption (D102).
@@ -188,28 +186,22 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
             .unwrap_or(false)
     };
 
-    let refresh = move || {
-        let id = grow_id.get();
-        spawn_local(async move {
-            match api::get::<Grow>(&format!("api/grows/{id}")).await {
-                // The draft must carry the stored values before the
-                // gated body starts rendering the form.
-                Ok(value) => {
-                    pristine.set_value(Some(FormSnapshot::from_grow(&value)));
-                    draft.set(GrowInput::from_grow(&value));
-                    grow.set(Some(value));
-                    error.set(None);
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
+    let editor = Loader::new(i18n, move || {
+        let id = grow_id.get_untracked();
+        async move {
+            let value = get::<Grow>(i18n, &format!("api/grows/{id}")).await?;
+            // The draft must carry the stored values before the gated
+            // body starts rendering the form.
+            pristine.set_value(Some(FormSnapshot::from_grow(&value)));
+            draft.set(GrowInput::from_grow(&value));
+            Ok(value)
+        }
+    });
+    let grow = editor.data();
+    let error = editor.error();
     Effect::new(move |_| {
         grow_id.track();
-        refresh();
+        editor.load();
     });
 
     let grow_photoperiod = Signal::derive(move || {
@@ -223,31 +215,30 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let id = grow_id.get();
-        spawn_local(async move {
-            let input = draft.get();
-            match api::put::<GrowInput, Grow>(&format!("api/grows/{id}"), &input).await {
-                Ok(_) => {
-                    // Re-anchor the baseline before navigating: the
-                    // route change unmounts this page, but the guard
-                    // must already read clean if anything pokes the
-                    // form during the transition.
-                    pristine.set_value(Some(FormSnapshot::from_input(&input)));
-                    error.set(None);
-                    // The plain route path: navigate() resolves it
-                    // against the router base itself — a base-prefixed
-                    // path would double the ingress prefix.
-                    let navigate = navigate.get_value();
-                    navigate(
-                        &format!("/grows/{id}"),
-                        leptos_router::NavigateOptions::default(),
-                    );
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        let saved = id.clone();
+        editor.run(
+            async move {
+                let input = draft.get();
+                api::put::<GrowInput, Grow>(&format!("api/grows/{saved}"), &input)
+                    .await
+                    .map(|_| input)
+            },
+            move |input| {
+                // Re-anchor the baseline before navigating: the route
+                // change unmounts this page, but the guard must
+                // already read clean if anything pokes the form during
+                // the transition.
+                pristine.set_value(Some(FormSnapshot::from_input(&input)));
+                // The plain route path: navigate() resolves it
+                // against the router base itself — a base-prefixed
+                // path would double the ingress prefix.
+                let navigate = navigate.get_value();
+                navigate(
+                    &format!("/grows/{id}"),
+                    leptos_router::NavigateOptions::default(),
+                );
+            },
+        );
     };
 
     let cancel = move |_ev: leptos::ev::MouseEvent| {
@@ -280,15 +271,10 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
         if !confirmed {
             return;
         }
-        spawn_local(async move {
-            match api::delete(&format!("api/grows/{id}")).await {
-                Ok(()) => deleted.set(true),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        editor.run(
+            async move { api::delete(&format!("api/grows/{id}")).await },
+            move |()| deleted.set(true),
+        );
     };
 
     // The unsaved-changes guard (D125). leptos_router 0.8 ships no

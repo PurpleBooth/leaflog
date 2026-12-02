@@ -56,7 +56,12 @@ async fn grows_page_empty_state_without_data() {
         })
     });
     wait_text(&mount, "No grows yet").await;
-    assert!(mount.has("p.py-6.text-center"), "empty state paragraph");
+    assert!(
+        !mount
+            .labelled("p", "No grows yet — start your first one.")
+            .is_empty(),
+        "empty state paragraph"
+    );
 }
 
 #[wasm_bindgen_test]
@@ -90,7 +95,7 @@ async fn grows_page_lists_grows_with_data() {
         text.contains("Started 2026-04-01"),
         "started line: {text:?}"
     );
-    assert!(mount.has("ul > li.card"), "grow cards in a list");
+    assert_eq!(mount.q_all("ul > li").len(), 2, "grow cards in a list");
     assert!(mount.text().contains("Soil"), "substrate label");
 }
 
@@ -123,6 +128,65 @@ async fn grows_page_error_banner_and_retry() {
     assert!(gone, "dismiss hides the banner");
 }
 
+/// The detail page's four requests (grow, plants, actions, forecast)
+/// complete as one load cycle; the sections' own requests 404.
+#[wasm_bindgen_test]
+async fn grow_detail_renders_its_four_requests_from_one_load() {
+    fresh_environment();
+    let _stub = FetchStub::new(move |method, url, _body| {
+        if method == "GET" && url.ends_with("/api/grows/g1") {
+            return (200, grow_json("g1", "Balcony run"));
+        }
+        if method == "GET" && url.ends_with("/api/grows/g1/plants") {
+            return (
+                200,
+                r#"[{"id":"p-1","grow_id":"g1","name":"Plant one","created_at":"2026-04-01T00:00:00Z","updated_at":"2026-04-01T00:00:00Z"}]"#
+                    .to_owned(),
+            );
+        }
+        if method == "GET" && url.contains("/api/grows/g1/actions") {
+            let entries = [sample_entry("e1", 12)];
+            return (
+                200,
+                serde_json::to_string(&entries).expect("entries serialize"),
+            );
+        }
+        if method == "GET" && url.ends_with("/api/grows/g1/forecast") {
+            return (
+                200,
+                r#"{"today_day":10,"phase":"vegetative","phase_day":4,"windows":[
+                    {"phase":"germination","earliest_start":0,"likely_start":0,"latest_start":0,"earliest_end":4,"likely_end":5,"latest_end":6,"actual_start":true},
+                    {"phase":"vegetative","earliest_start":12,"likely_start":14,"latest_start":16,"earliest_end":30,"likely_end":40,"latest_end":50,"actual_start":false},
+                    {"phase":"flower","earliest_start":30,"likely_start":40,"latest_start":50,"earliest_end":95,"likely_end":105,"latest_end":115,"actual_start":false}
+                ]}"#
+                    .to_owned(),
+            );
+        }
+        (404, String::new())
+    });
+    let mount = Mounted::new(move || {
+        with_i18n(move || {
+            with_router(move || {
+                view! { <crate::grows::GrowDetail grow_id=Signal::derive(|| "g1".to_owned()) /> }
+            })
+        })
+    });
+    let settled = try_wait_for(&mut || mount.text().contains("Plant one")).await;
+    let text = mount.text();
+    assert!(settled, "plants reach the story filter: {text:?}");
+    for expected in [
+        "Balcony run",
+        "Started 2026-04-01",
+        "Vegetative · day 4",
+        "Flowering",
+    ] {
+        assert!(
+            text.contains(expected),
+            "{expected:?} in grow detail: {text:?}"
+        );
+    }
+}
+
 #[wasm_bindgen_test]
 async fn timeline_entry_renders_facts_and_notes() {
     fresh_environment();
@@ -143,8 +207,8 @@ async fn timeline_entry_renders_facts_and_notes() {
     // the phase-day split wording).
     assert!(text.contains("day 12"), "day badge: {text:?}");
     assert!(text.contains("Vegetative"), "phase badge: {text:?}");
-    assert!(mount.has("dl.facts"), "facts list present");
-    let facts = mount.q("dl.facts").expect("facts list").text_content();
+    assert!(mount.has("dl"), "facts list present");
+    let facts = mount.q("dl").expect("facts list").text_content();
     assert!(
         facts.as_deref().is_some_and(|f| f.contains("500")),
         "volume fact: {facts:?}"
@@ -166,6 +230,45 @@ async fn timeline_entry_renders_facts_and_notes() {
 }
 
 #[wasm_bindgen_test]
+async fn timeline_entry_shows_every_fact_of_its_type() {
+    fresh_environment();
+    let deletions = RwSignal::new(Vec::<String>::new());
+    let mut entry = sample_entry("e3", 70);
+    entry.action_type = ActionType::TrichomeCheck;
+    entry.details = ActionDetails {
+        cloudy_pct: Some(60),
+        amber_pct: Some(15),
+        ..ActionDetails::default()
+    };
+    let mount = Mounted::new(move || {
+        view! {
+            <ul>{crate::grows::timeline_entry(
+                crate::i18n::Locale::en,
+                entry.clone(),
+                move |removed| deletions.update(|list| list.push(removed.id)),
+            )}</ul>
+        }
+    });
+    let facts = mount
+        .q("dl")
+        .expect("facts list")
+        .text_content()
+        .expect("facts text");
+    assert!(
+        facts.contains("Cloudy (%)") && facts.contains("60 %"),
+        "cloudy fact: {facts:?}"
+    );
+    assert!(
+        facts.contains("Amber (%)") && facts.contains("15 %"),
+        "amber fact: {facts:?}"
+    );
+    assert!(
+        !facts.contains("Volume"),
+        "no facts outside the type's table: {facts:?}"
+    );
+}
+
+#[wasm_bindgen_test]
 async fn timeline_entry_minimal_without_data() {
     fresh_environment();
     let deletions = RwSignal::new(Vec::<String>::new());
@@ -182,10 +285,7 @@ async fn timeline_entry_minimal_without_data() {
             )}</ul>
         }
     });
-    assert!(
-        !mount.has("dl.facts"),
-        "no facts list when details are empty"
-    );
+    assert!(!mount.has("dl"), "no facts list when details are empty");
     let text = mount.text();
     assert!(!text.contains("Looking good"), "no notes paragraph");
     assert!(text.contains("day 3"), "day badge: {text:?}");

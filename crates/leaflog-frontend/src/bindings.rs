@@ -13,6 +13,7 @@ use crate::i18n::{t, t_string, use_i18n};
 use crate::labels::binding_role_label;
 use crate::ui;
 use crate::ui::CardTitle;
+use leaflog_core::role::Role;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -27,43 +28,6 @@ pub struct BindingsView {
     #[serde(default)]
     pub light_unavailable_as_off: bool,
 }
-
-/// The canonical sensor roles, as stored in the entity map and
-/// matched by the live merge: one spelling each, never re-typed
-/// literals.
-pub const ROLE_TEMPERATURE: &str = "temperature";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_HUMIDITY: &str = "humidity";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_CO2: &str = "co2";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_SOIL_MOISTURE: &str = "soil_moisture";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_LIGHT: &str = "light";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_RESERVOIR_PH: &str = "reservoir_ph";
-
-/// See [`ROLE_TEMPERATURE`].
-pub const ROLE_RESERVOIR_EC: &str = "reservoir_ec";
-
-/// The binding roles the UI offers (shared by the live tiles, the
-/// onboarding wizard's step 1 and this section's pickers). Display
-/// labels come from the catalogs via
-/// [`crate::labels::binding_role_label`], keyed per locale.
-pub const BINDING_ROLES: &[&str] = &[
-    ROLE_TEMPERATURE,
-    ROLE_HUMIDITY,
-    ROLE_CO2,
-    ROLE_SOIL_MOISTURE,
-    ROLE_LIGHT,
-    ROLE_RESERVOIR_PH,
-    ROLE_RESERVOIR_EC,
-];
 
 /// The Entity bindings section of the grow edit page: one picker per
 /// role. A change saves the whole map immediately — the endpoint and
@@ -82,7 +46,12 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
         move || {
             let grow_id = grow_id.clone();
             spawn_local(async move {
-                match api::get::<BindingsView>(&format!("api/grows/{grow_id}/bindings")).await {
+                match crate::loader::get::<BindingsView>(
+                    i18n,
+                    &format!("api/grows/{grow_id}/bindings"),
+                )
+                .await
+                {
                     Ok(data) => {
                         bindings.set(data.bindings);
                         light_stance.set(data.light_unavailable_as_off);
@@ -92,7 +61,7 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                         i18n.get_locale_untracked(),
                     ))),
                 }
-                match api::get::<serde_json::Value>("api/ha/entities").await {
+                match crate::loader::get::<serde_json::Value>(i18n, "api/ha/entities").await {
                     Ok(value) => {
                         entities.set(value["entities"].as_array().cloned().unwrap_or_default());
                     }
@@ -108,14 +77,14 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
     // The stance save needs its own grow-id: `save_binding` moves the
     // original into its closure.
     let stance_grow_id = grow_id.clone();
-    let save_binding = move |role: &'static str, entity_id: String| {
+    let save_binding = move |role: Role, entity_id: String| {
         let grow_id = grow_id.clone();
         spawn_local(async move {
             let mut current = bindings.get();
             if entity_id.is_empty() {
-                current.remove(role);
+                current.remove(role.label());
             } else {
-                current.insert(role.to_owned(), entity_id);
+                current.insert(role.label().to_owned(), entity_id);
             }
             let body = serde_json::json!({
                 "bindings": current,
@@ -185,7 +154,7 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                 {t!(i18n, binding.intro)}
             </p>
             <div class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
-                {BINDING_ROLES
+                {Role::BINDABLE
                     .iter()
                     .map(|&role| {
                         let label = Signal::derive(move || binding_role_label(i18n.get_locale(), role));
@@ -203,7 +172,7 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                                         // too: a value set before its option
                                         // exists clamps to the empty string.
                                         let _ = options.get();
-                                        current.get().get(role).cloned().unwrap_or_default()
+                                        current.get().get(role.label()).cloned().unwrap_or_default()
                                     }
                                     on:change=move |ev| {
                                         save(role, event_target_value(&ev));
@@ -236,8 +205,8 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                                 // row: only a bound light can be flaky
                                 // (D159).
                                 {move || {
-                                    if role == ROLE_LIGHT
-                                        && bound_roles.get().contains_key(ROLE_LIGHT)
+                                    if role == Role::Light
+                                        && bound_roles.get().contains_key(Role::Light.label())
                                     {
                                         let save_flip = save_flip.clone();
                                         view! {

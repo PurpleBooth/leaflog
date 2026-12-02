@@ -64,11 +64,8 @@ async fn schedules_page_lists_rows_with_badges() {
     assert!(text.contains("Unused"), "unused badge: {text:?}");
     assert!(text.contains('2'), "used-by count: {text:?}");
     // Every row has edit / duplicate / delete affordances.
-    assert_eq!(
-        mount.q_all("button.btn.btn-ghost.btn-sm").len(),
-        4,
-        "2 rows × (duplicate + delete)"
-    );
+    assert_eq!(mount.labelled("button", "Duplicate").len(), 2);
+    assert_eq!(mount.labelled("button", "Delete").len(), 2);
 }
 
 #[wasm_bindgen_test]
@@ -92,22 +89,20 @@ async fn schedules_page_delete_requires_confirm() {
         text = mount.text()
     );
     let delete = mount
-        .q_all("button.btn.btn-ghost.btn-sm.text-error")
-        .into_iter()
-        .next()
+        .labelled("button", "Delete")
+        .first()
+        .cloned()
         .expect("delete button");
     click(&delete);
     // Armed: the confirm button appears; nothing deleted yet.
-    let armed = try_wait_for(&mut || !mount.q_all("button.btn.btn-error.btn-sm").is_empty()).await;
+    let armed = try_wait_for(&mut || !mount.labelled("button", "Confirm delete").is_empty()).await;
     if armed {
         assert!(
             !fetch_calls().iter().any(|c| c.method == "DELETE"),
             "delete must wait for confirmation"
         );
     }
-    let confirm = mount
-        .q("button.btn.btn-error.btn-sm")
-        .expect("confirm button");
+    let confirm = mount.labelled("button", "Confirm delete").remove(0);
     click(&confirm);
     wait_for(&mut || {
         fetch_calls()
@@ -132,9 +127,9 @@ async fn schedules_page_duplicate_posts() {
     let mount = library();
     wait_text(&mount, "BioBizz").await;
     let duplicate = mount
-        .q_all("button.btn.btn-ghost.btn-sm")
-        .into_iter()
-        .find(|b| b.text_content().is_some_and(|t| t.contains("Duplicate")))
+        .labelled("button", "Duplicate")
+        .first()
+        .cloned()
         .expect("duplicate button");
     click(&duplicate);
     wait_for(&mut || {
@@ -164,7 +159,7 @@ async fn schedule_editor_new_defaults() {
     let mount = editor(None);
     wait_text(&mount, "New feeding schedule").await;
     // One empty row, PROPAGATION + VEG + 8 weeks + WATER.
-    let inputs = mount.q_all("input.input");
+    let inputs = mount.q_all("input[type='text']");
     // name + source + row fields (name/group/note) + dose cells.
     assert!(inputs.len() >= 14, "grid inputs: {}", inputs.len());
     assert!(mount.text().contains("Doses: number or range"));
@@ -198,16 +193,27 @@ async fn schedule_editor_existing_loads() {
         "stored schedule can be deleted"
     );
     let name = mount
-        .q("input.input")
+        .labelled("label", "Name")
+        .first()
+        .and_then(|field| field.query_selector("input").ok().flatten())
         .expect("name input")
         .unchecked_into::<web_sys::HtmlInputElement>();
-    assert_eq!(name.value(), "BioBizz", "loaded name");
+    assert_eq!(
+        name.value(),
+        "BioBizz",
+        "loaded name; labels: {:?}",
+        mount
+            .q_all("label")
+            .iter()
+            .map(|l| l.text_content())
+            .collect::<Vec<_>>()
+    );
     // 4 weeks → WK 1..WK 4 columns; "Bio Grow" row present. Product
     // names live in input values, not text content.
     let grid = mount.text();
     assert!(grid.contains("WK 4"), "week columns: {grid:?}");
     let products = mount
-        .q_all("table input.input")
+        .q_all("table input[placeholder='Product name']")
         .into_iter()
         .filter_map(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
         .collect::<Vec<_>>();
@@ -234,24 +240,15 @@ async fn schedule_editor_invalid_dose_blocks_save() {
     // The dose grid renders only once the stored schedule has loaded.
     wait_for(|| !mount.q_all("table input").is_empty()).await;
     // Type a non-dose into the first dose cell (PROPAGATION).
-    let cells = mount
-        .q_all("table input.input-sm.text-center")
-        .into_iter()
-        .collect::<Vec<_>>();
-    let cell = cells
-        .first()
-        .expect("dose cell input")
-        .clone()
-        .unchecked_into::<web_sys::HtmlInputElement>();
+    let cell = mount
+        .q("table input[inputmode='decimal']")
+        .expect("dose cell input");
     type_input(&cell, "x");
     fire_change(&cell);
     let save = mount
-        .q_all("button.btn.btn-primary")
-        .into_iter()
-        .find(|b| {
-            b.text_content()
-                .is_some_and(|t| t.contains("Save schedule"))
-        })
+        .labelled("button", "Save schedule")
+        .first()
+        .cloned()
         .expect("save button");
     click(&save);
     wait_text(&mount, "is not a dose").await;
@@ -283,12 +280,9 @@ async fn schedule_editor_save_puts_and_refits() {
     // The dose grid renders only once the stored schedule has loaded.
     wait_for(|| !mount.q_all("table input").is_empty()).await;
     let save = mount
-        .q_all("button.btn.btn-primary")
-        .into_iter()
-        .find(|b| {
-            b.text_content()
-                .is_some_and(|t| t.contains("Save schedule"))
-        })
+        .labelled("button", "Save schedule")
+        .first()
+        .cloned()
         .expect("save button");
     click(&save);
     wait_for(&mut || {

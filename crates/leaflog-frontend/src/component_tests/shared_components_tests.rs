@@ -24,16 +24,14 @@ async fn field_wraps_the_control_in_a_fieldset_label() {
             }
         })
     });
-    let fieldset = mount.q("label.fieldset").expect("fieldset label rendered");
-    let label = mount.q("span.fieldset-label").expect("label span");
+    let fieldset = mount.q("label").expect("the field is a label element");
     assert!(
-        label
+        fieldset
             .text_content()
             .unwrap_or_default()
             .contains("Plant width"),
         "label text renders above the control"
     );
-    // The control is the fieldset's child, directly after the label.
     let control = fieldset.query_selector("input").unwrap();
     assert!(
         control.is_some(),
@@ -286,23 +284,21 @@ async fn arm_confirm_button_walks_arm_then_confirm() {
         })
     });
     let quiet = mount
-        .q("button.btn-ghost")
+        .labelled("button", "Delete")
+        .first()
+        .cloned()
         .expect("quiet button while unarmed");
     assert!(
-        quiet.text_content().unwrap_or_default().contains("Delete"),
-        "unarmed caption is the quiet label"
+        mount.labelled("button", "Confirm delete").is_empty(),
+        "no confirm button before arming"
     );
-    let quiet_btn = quiet.unchecked_into::<web_sys::HtmlButtonElement>();
-    click(&quiet_btn);
-    wait_for(|| mount.text().contains("Confirm delete")).await;
+    click(&quiet);
+    wait_for(|| !mount.labelled("button", "Confirm delete").is_empty()).await;
     assert!(
-        mount.q("button.btn-error").is_some(),
-        "armed state swaps to the loud confirm button"
+        mount.labelled("button", "Delete").is_empty(),
+        "armed state swaps the quiet button for the confirm one"
     );
-    let loud = mount
-        .q("button.btn-error")
-        .expect("confirm button")
-        .unchecked_into::<web_sys::HtmlButtonElement>();
+    let loud = mount.labelled("button", "Confirm delete").remove(0);
     click(&loud);
     wait_for(|| confirmed.get()).await;
 }
@@ -325,11 +321,11 @@ async fn arm_confirm_button_stays_quiet_while_unarmed() {
         })
     });
     assert!(
-        mount.q("button.btn-ghost").is_some(),
-        "unarmed renders the ghost button"
+        !mount.labelled("button", "Delete").is_empty(),
+        "unarmed renders the quiet button"
     );
     assert!(
-        mount.q("button.btn-error").is_none(),
+        mount.labelled("button", "Confirm delete").is_empty(),
         "no confirm button before arming"
     );
 }

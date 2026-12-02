@@ -3,12 +3,15 @@
 use crate::{
     ErrorIf, api,
     i18n::{Locale, t, t_string, td_string, use_i18n},
-    labels, ui,
+    labels,
+    loader::{Loader, get},
+    ui,
 };
 use gloo_timers::callback::Timeout;
 use leaflog_core::actions::ActionType;
 use leaflog_core::grows::{ActionEntry, Photo, Plant};
 use leaflog_core::story::{Period, StoryDay, StoryPage};
+use leaflog_core::units::ReadingUnit;
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::components::A;
 use wasm_bindgen::JsCast;
@@ -31,14 +34,29 @@ pub fn Story(
     // Whole-grow photo calendar from the API: the Photos (n) button
     // jumps even to days no older-window load has fetched yet.
     let photo_dates = RwSignal::<Vec<String>>::new(Vec::new());
-    let loading = RwSignal::new(false);
-    let error = RwSignal::<Option<String>>::new(None);
+    let story = Loader::new(i18n, move || {
+        let id = grow_id.get_untracked();
+        async move {
+            // A kept date key would keep the stale row (D183).
+            pages.set(Vec::new());
+            let page = get::<StoryPage>(i18n, &format!("api/grows/{id}/story")).await?;
+            timezone.set(page.timezone);
+            pages.set(page.days);
+            cursor.set(page.before);
+            photo_dates.set(page.photo_dates);
+            Ok(())
+        }
+    });
+    let error = story.error();
+    // A window, an upload or a photo jump holds the busy flag; the
+    // controls stay disabled through all of them.
+    let loading = story.busy();
+    let loaded = story.settled();
     let armed_photo = RwSignal::<Option<String>>::new(None);
     // Photo deletes have no undo (the bytes are gone); without a
     // status line the card just vanished, so say so and auto-clear
     // on the same cadence as the undo window.
     let photo_status = RwSignal::<Option<String>>::new(None);
-    let loaded = RwSignal::new(false);
     Effect::new(move |_| {
         photo_status.track();
         // `forget` leaks a one-shot 8 s timer per delete; it only
@@ -49,44 +67,28 @@ pub fn Story(
         })
         .forget();
     });
-    let state = StoryState {
-        pages,
-        cursor,
-        photo_dates,
-        timezone,
-        loading,
-        error,
-    };
+    // The grow page's loader bumps the revision after every grow
+    // mutation, so the story re-fetches its first window with it.
     Effect::new(move |_| {
-        let id = grow_id.get();
         revision.track();
-        pages.set(Vec::new());
-        cursor.set(None);
-        photo_dates.set(Vec::new());
-        loaded.set(false);
-        loading.set(true);
-        spawn_local(async move {
-            match api::get::<StoryPage>(&format!("api/grows/{id}/story")).await {
-                Ok(page) => {
-                    timezone.set(page.timezone);
-                    pages.set(page.days);
-                    cursor.set(page.before);
-                    photo_dates.set(page.photo_dates);
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-            loading.set(false);
-            loaded.set(true);
-        });
+        story.load();
     });
     let older = move |_| {
         let Some(before) = cursor.get_untracked() else {
             return;
         };
-        state.load_older(grow_id.get_untracked(), before, i18n.get_locale_untracked());
+        let id = grow_id.get_untracked();
+        story.run(
+            async move {
+                get::<StoryPage>(i18n, &format!("api/grows/{id}/story?before={before}")).await
+            },
+            move |page| {
+                timezone.set(page.timezone);
+                pages.update(|days| days.extend(page.days));
+                cursor.set(page.before);
+                photo_dates.set(page.photo_dates);
+            },
+        );
     };
     // The photo calendar spans the whole grow while days arrive in
     // windows; jumping keeps loading older days until the target day
@@ -100,17 +102,15 @@ pub fn Story(
             return;
         };
         let id = grow_id.get_untracked();
-        let locale = i18n.get_locale_untracked();
         spawn_local(async move {
+            // Inline fetch loop under a busy guard: this task must
+            // await each window before deciding to load the next.
+            let _busy = story.busy_guard();
             while !page_loaded(&pages.get_untracked(), &target) {
                 let Some(before) = cursor.get_untracked() else {
                     break;
                 };
-                // Inline fetch loop: this task must await each window
-                // before deciding to load the next, so it cannot go
-                // through the fire-and-forget helper below.
-                loading.set(true);
-                match api::get::<StoryPage>(&format!("api/grows/{id}/story?before={before}")).await
+                match get::<StoryPage>(i18n, &format!("api/grows/{id}/story?before={before}")).await
                 {
                     Ok(page) => {
                         timezone.set(page.timezone);
@@ -120,11 +120,10 @@ pub fn Story(
                         error.set(None);
                     }
                     Err(failure) => {
-                        error.set(Some(api::failure_text(&failure, locale)));
+                        story.fail(&failure);
                         break;
                     }
                 }
-                loading.set(false);
             }
             // A plant filter can hide the target day's photographs;
             // fall back to the nearest day that is actually visible.
@@ -153,8 +152,8 @@ pub fn Story(
             return;
         };
         let id = grow_id.get_untracked();
-        loading.set(true);
         spawn_local(async move {
+            let _busy = story.busy_guard();
             let data = web_sys::FormData::new().expect("form data constructs");
             data.append_with_blob("file", &file)
                 .expect("file is a blob");
@@ -169,7 +168,6 @@ pub fn Story(
                     .expect("string field");
             }
             let result = api::post_form(&format!("api/grows/{id}/photos"), &data).await;
-            loading.set(false);
             match result {
                 Ok(()) => {
                     form.reset();
@@ -185,36 +183,28 @@ pub fn Story(
                     error.set(None);
                     // A capture date can put the photo in an already-loaded
                     // older day, so reload the story rather than guessing.
-                    state.reload(grow_id.get_untracked());
+                    story.load();
                 }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
+                Err(failure) => story.fail(&failure),
             }
         });
     };
     let delete_photo = move |id: String| {
         armed_photo.set(None);
-        spawn_local(async move {
-            match api::delete(&format!("api/photos/{id}")).await {
-                Ok(()) => {
-                    pages.update(|days| {
-                        for day in days {
-                            day.photos.retain(|photo| photo.id != id);
-                        }
-                    });
-                    error.set(None);
-                    photo_status.set(Some(
-                        td_string!(i18n.get_locale_untracked(), entries.photo_deleted).into_owned(),
-                    ));
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        let photo = id.clone();
+        story.run(
+            async move { api::delete(&format!("api/photos/{photo}")).await },
+            move |()| {
+                pages.update(|days| {
+                    for day in days {
+                        day.photos.retain(|photo| photo.id != id);
+                    }
+                });
+                photo_status.set(Some(
+                    td_string!(i18n.get_locale_untracked(), entries.photo_deleted).into_owned(),
+                ));
+            },
+        );
     };
     view! {
         <section aria-labelledby="story-heading">
@@ -421,11 +411,11 @@ fn PeriodLine(locale: Locale, period: Period, on: bool) -> impl IntoView {
     };
     let humidity = period.humidity.map_or_else(
         || "—".to_owned(),
-        |value| crate::chart::format_pct(value, style),
+        |value| ReadingUnit::Percent.format(value, units.get(), style),
     );
     let vpd = period.vpd.map_or_else(
         || "—".to_owned(),
-        |value| crate::chart::format_kpa(value, style),
+        |value| ReadingUnit::Kilopascal.format(value, units.get(), style),
     );
     let heading = if on {
         td_string!(locale, story.day_period).into_owned()
@@ -491,57 +481,6 @@ pub(crate) fn PhotoCard(
                 on_arm=move |_| armed_photo.set(Some(delete_id.clone()))
                 on_confirm=move |_| delete_photo(photo.id.clone()) />
         </li>
-    }
-}
-
-/// The story page's shared signals, bundled so the fetch helpers
-/// take one argument instead of six (`clippy::too_many_arguments`).
-#[derive(Debug, Clone, Copy)]
-struct StoryState {
-    pages: RwSignal<Vec<StoryDay>>,
-    cursor: RwSignal<Option<String>>,
-    photo_dates: RwSignal<Vec<String>>,
-    timezone: RwSignal<String>,
-    loading: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-}
-
-impl StoryState {
-    /// Re-fetches the first window, replacing the page's days.
-    fn reload(&self, id: String) {
-        let this = *self;
-        spawn_local(async move {
-            match api::get::<StoryPage>(&format!("api/grows/{id}/story")).await {
-                Ok(page) => {
-                    this.timezone.set(page.timezone);
-                    this.pages.set(page.days);
-                    this.cursor.set(page.before);
-                    this.photo_dates.set(page.photo_dates);
-                }
-                Err(failure) => this.error.set(Some(failure.message.unwrap_or_default())),
-            }
-        });
-    }
-
-    /// Loads one older window and appends it. Fire-and-forget; the
-    /// photo jump runs its own inline fetch loop because it must
-    /// await each window before deciding to load the next.
-    fn load_older(&self, id: String, before: String, locale: Locale) {
-        self.loading.set(true);
-        let this = *self;
-        spawn_local(async move {
-            match api::get::<StoryPage>(&format!("api/grows/{id}/story?before={before}")).await {
-                Ok(page) => {
-                    this.timezone.set(page.timezone);
-                    this.pages.update(|days| days.extend(page.days));
-                    this.cursor.set(page.before);
-                    this.photo_dates.set(page.photo_dates);
-                    this.error.set(None);
-                }
-                Err(failure) => this.error.set(Some(api::failure_text(&failure, locale))),
-            }
-            this.loading.set(false);
-        });
     }
 }
 

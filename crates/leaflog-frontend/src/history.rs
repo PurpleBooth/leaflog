@@ -3,7 +3,6 @@
 //! template, and one-tap "start next run".
 
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_i18n::td_string;
 use leptos_router::components::A;
 use serde::Deserialize;
@@ -12,10 +11,12 @@ use crate::ErrorIf;
 use crate::api;
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels::action_label_for_kind;
+use crate::loader::{Loader, get};
 use crate::route_href;
 use crate::ui;
 use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid};
 use leaflog_core::grows::{Plant, PlantInput};
+use leaflog_core::history::YieldAggregate;
 use leaflog_core::units::Measure;
 
 /// One logged-boundary comparison from the backend.
@@ -42,21 +43,6 @@ pub struct GrowAccuracy {
     pub strain: Option<String>,
     /// Comparisons.
     pub boundaries: Vec<BoundaryAccuracy>,
-}
-
-/// One yield aggregate row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct YieldAggregate {
-    /// Grouping label.
-    pub label: String,
-    /// Dry grams.
-    pub total_dry_g: f64,
-    /// Wet grams.
-    pub total_wet_g: f64,
-    /// Trimmed grams.
-    pub total_trimmed_g: f64,
-    /// Contributing grows.
-    pub grows: u32,
 }
 
 /// The whole history report.
@@ -148,38 +134,20 @@ fn summary(report: &HistoryReport) -> SummaryStats {
 pub fn HistoryPage() -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();
-    let report = RwSignal::<HistoryReport>::new(HistoryReport::default());
-    let error = RwSignal::<Option<String>>::new(None);
+    let history = Loader::new(i18n, move || get::<HistoryReport>(i18n, "api/history"));
+    let report = Signal::derive(move || history.data().get().unwrap_or_default());
+    let error = history.error();
 
-    let refresh = move || {
-        spawn_local(async move {
-            match api::get::<HistoryReport>("api/history").await {
-                Ok(fetched) => report.set(fetched),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
-
-    Effect::new(move |_| {
-        refresh();
-    });
+    Effect::new(move |_| history.load());
 
     let next_run = move |grow_id: &str| {
         let grow_id = grow_id.to_owned();
-        spawn_local(async move {
-            match api::post_empty::<serde_json::Value>(&format!("api/grows/{grow_id}/next-run"))
-                .await
-            {
-                Ok(_) => refresh(),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        history.run(
+            async move {
+                api::post_empty::<serde_json::Value>(&format!("api/grows/{grow_id}/next-run")).await
+            },
+            move |_| history.refresh(),
+        );
     };
 
     view! {
@@ -424,26 +392,18 @@ pub fn PlantView(plant_id: Signal<String>) -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();
     let locale = i18n.get_locale();
-    let view = RwSignal::<Option<PlantView>>::new(None);
-    let error = RwSignal::<Option<String>>::new(None);
+    let plant = Loader::new(i18n, move || {
+        let path = format!("api/plants/{}/view", plant_id.get_untracked());
+        async move { get::<PlantView>(i18n, &path).await }
+    });
+    let view = plant.data();
+    let error = plant.error();
     let edit_open = RwSignal::<bool>::new(false);
     let draft = RwSignal::<PlantInput>::new(empty_plant());
 
-    let refresh = move || {
-        let id = plant_id.get();
-        spawn_local(async move {
-            match api::get::<PlantView>(&format!("api/plants/{id}/view")).await {
-                Ok(fetched) => view.set(Some(fetched)),
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
     Effect::new(move |_| {
         plant_id.track();
-        refresh();
+        plant.load();
     });
 
     // Opens the edit form pre-filled from the payload the card cloned
@@ -457,20 +417,16 @@ pub fn PlantView(plant_id: Signal<String>) -> impl IntoView {
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let id = plant_id.get();
-        spawn_local(async move {
-            let input = draft.get();
-            match api::put::<PlantInput, Plant>(&format!("api/plants/{id}"), &input).await {
-                Ok(_) => {
-                    edit_open.set(false);
-                    error.set(None);
-                    refresh();
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        plant.run(
+            async move {
+                let input = draft.get();
+                api::put::<PlantInput, Plant>(&format!("api/plants/{id}"), &input).await
+            },
+            move |_| {
+                edit_open.set(false);
+                plant.refresh();
+            },
+        );
     };
 
     view! {

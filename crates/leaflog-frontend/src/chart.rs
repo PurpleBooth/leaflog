@@ -19,21 +19,16 @@ use crate::bindings::BindingsView;
 use crate::chart_option;
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels;
+use crate::theme_look::ChartLook;
 use crate::ui;
 use js_sys::{Function, Reflect};
-use leaflog_core::format::{DecimalStyle, format_decimal};
+use leaflog_core::format::DecimalStyle;
+use leaflog_core::role::Role;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::td_string;
 use serde::Serialize;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
-
-/// Axis formatter: relative humidity percent, separated per `style`
-/// (D123 — the locale's decimal style, mapped in [`crate::decimal_style`]).
-#[must_use]
-pub fn format_pct(value: f64, style: DecimalStyle) -> String {
-    format!("{} %", format_decimal(value, 0, style))
-}
 
 /// The soil-moisture band editor: two percent inputs with save and
 /// reset-to-default, stored under the `soil_moisture_band` settings
@@ -48,7 +43,7 @@ pub fn BandEditor() -> impl IntoView {
 
     Effect::new(move |_| {
         spawn_local(async move {
-            match api::get::<serde_json::Value>("api/settings").await {
+            match crate::loader::get::<serde_json::Value>(i18n, "api/settings").await {
                 Ok(settings) => {
                     let parsed = settings
                         .get("soil_moisture_band")
@@ -139,32 +134,8 @@ pub fn BandEditor() -> impl IntoView {
     }
 }
 
-/// Axis formatter: VPD kilopascals.
-#[must_use]
-pub fn format_kpa(value: f64, style: DecimalStyle) -> String {
-    format!("{} kPa", format_decimal(value, 2, style))
-}
-
-/// Axis formatter: CO₂ parts per million.
-#[must_use]
-pub fn format_ppm(value: f64, style: DecimalStyle) -> String {
-    format!("{} ppm", format_decimal(value, 0, style))
-}
-
-/// Axis formatter: pH values (dimensionless).
-#[must_use]
-pub fn format_ph(value: f64, style: DecimalStyle) -> String {
-    format_decimal(value, 1, style)
-}
-
-/// Axis formatter: EC in µS/cm (canonical, spec §5.3).
-#[must_use]
-pub fn format_ec_us(value: f64, style: DecimalStyle) -> String {
-    format!("{} µS/cm", format_decimal(value, 0, style))
-}
-
 /// One windowed chart for one sensor role on the grow overview.
-/// `format_value` renders axis and tooltip text (per the HA unit
+/// The role's unit renders axis and tooltip text (per the HA unit
 /// system). Every role draws through the `ECharts` option-builder
 /// seam: lines for the continuous roles, the staircase for the light,
 /// and the pair scatter (input plus runoff) for pH/EC. The
@@ -189,8 +160,7 @@ pub fn format_ec_us(value: f64, style: DecimalStyle) -> String {
 #[component]
 pub fn HistoryChart(
     grow_id: String,
-    #[prop(default = "temperature")] role: &'static str,
-    format_value: fn(f64, DecimalStyle) -> String,
+    #[prop(default = Role::Temperature)] role: Role,
     shared_window: RwSignal<String>,
     shared_markers: RwSignal<bool>,
     #[prop(optional)] children: Option<ChildrenFn>,
@@ -215,9 +185,13 @@ pub fn HistoryChart(
         let id = grow_id.clone();
         let window_label = shared_window.get();
         spawn_local(async move {
-            match api::get::<GrowHistory>(&format!(
-                "api/grows/{id}/history?role={role}&window={window_label}"
-            ))
+            match crate::loader::get::<GrowHistory>(
+                i18n,
+                &format!(
+                    "api/grows/{id}/history?role={}&window={window_label}",
+                    role.label()
+                ),
+            )
             .await
             {
                 Ok(value) => {
@@ -235,10 +209,13 @@ pub fn HistoryChart(
                     // independent source. A sensor role with a binding
                     // keeps its card (degraded); an unbound one stays
                     // hidden.
-                    if let Ok(bindings) =
-                        api::get::<BindingsView>(&format!("api/grows/{id}/bindings")).await
+                    if let Ok(bindings) = crate::loader::get::<BindingsView>(
+                        i18n,
+                        &format!("api/grows/{id}/bindings"),
+                    )
+                    .await
                     {
-                        fallback_bound.set(bindings.bindings.contains_key(role));
+                        fallback_bound.set(bindings.bindings.contains_key(role.label()));
                     }
                 }
             }
@@ -290,7 +267,7 @@ pub fn HistoryChart(
                             data.get()
                                 .filter(chart_option::series_is_empty)
                                 .map(|chart| {
-                                    let hint = if chart.role == "ph" || chart.role == "ec" {
+                                    let hint = if chart.role.is_pair() {
                                         t_string!(i18n, env.no_feed_entries)
                                     } else {
                                         t_string!(i18n, env.no_readings)
@@ -302,7 +279,6 @@ pub fn HistoryChart(
                         }}
                         <EChartsHistory
                             data=data
-                            format_value=format_value
                             markers=shared_markers
                         />
                         {footer}
@@ -361,11 +337,7 @@ pub(crate) fn WindowToggles(
 /// lifetime and the GC reclaims them when the chart is disposed. No
 /// application JavaScript exists — `js_sys` carries every call.
 #[component]
-fn EChartsHistory(
-    data: RwSignal<Option<GrowHistory>>,
-    format_value: fn(f64, DecimalStyle) -> String,
-    markers: RwSignal<bool>,
-) -> impl IntoView {
+fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) -> impl IntoView {
     let container = NodeRef::<leptos::html::Div>::new();
     let i18n = use_i18n();
     let instance = StoredValue::new_local(None::<JsValue>);
@@ -386,19 +358,10 @@ fn EChartsHistory(
         let decimal_style = crate::decimal_style(locale);
         let Some(el) = container.get() else { return };
         let system = units.get();
-        let mut style = chart_option::role_style(&chart.role);
-        let temperature = chart.role == "temperature";
-        if temperature {
-            style.axis_name = leaflog_core::units::temperature_symbol(system);
-        }
-        let format_reading = move |value, style| {
-            if temperature {
-                leaflog_core::units::temp_preferred(value, system, style)
-            } else {
-                format_value(value, style)
-            }
-        };
-        let option = chart_option::history_option(&chart, &theme_look(), &style, locale);
+        let style = chart_option::role_style(chart.role, system);
+        let unit = chart.role.spec().unit;
+        let format_reading = move |value, style| unit.format(value, system, style);
+        let option = chart_option::history_option(&chart, &ChartLook::resolve(), &style, locale);
         // serde_wasm_bindgen's default maps `serde_json::Value::Object`
         // through `serialize_map`, which produces a JS `Map` — and
         // `setOption` reads plain objects only, so a Map option renders
@@ -431,7 +394,7 @@ fn EChartsHistory(
                 "setOption",
                 &[&option_js, &JsValue::from_bool(true)],
             );
-            label_svg_root(el.as_ref(), &format!("{} history", chart.role));
+            label_svg_root(el.as_ref(), &format!("{} history", chart.role.label()));
             // The mounted chart joins the section's connect group so
             // a hover anywhere moves the crosshair on every chart at
             // the same timestamp — every remaining chart sits in one
@@ -564,7 +527,7 @@ fn label_svg_root(container: &JsValue, label: &str) {
 }
 
 /// The value-axis label closure: raw tick value in, localized string
-/// out (`format_value` is the HA-unit-system formatter the card gets
+/// out (`format_reading` is the role-unit formatter the card gets
 /// as a prop; `style` is the locale's decimal style, captured at the
 /// option build).
 fn axis_label_closure(
@@ -658,108 +621,4 @@ fn utc_minutes(epoch_ms: f64) -> String {
         .unwrap_or_default();
     let date = iso.get(..16).unwrap_or_default().replace('T', " ");
     format!("{date} UTC")
-}
-
-/// Reads the active theme's colours off hidden probe elements so the
-/// chart matches whichever daisyUI theme the browser picked. The
-/// fallbacks are the light `leaflog` palette.
-#[must_use]
-fn theme_look() -> chart_option::ChartLook {
-    chart_option::ChartLook {
-        accent: probe_color("text-primary")
-            .filter(|c| chart_safe_color(c))
-            .unwrap_or_else(|| "#2e7d4f".to_owned()),
-        compare: probe_color("text-secondary")
-            .filter(|c| chart_safe_color(c))
-            .unwrap_or_else(|| "#4c5f4e".to_owned()),
-        text: probe_color("text-base-content")
-            .filter(|c| chart_safe_color(c))
-            .unwrap_or_else(|| "#1d2b1f".to_owned()),
-        muted: probe_color("text-base-content/50")
-            .filter(|c| chart_safe_color(c))
-            .unwrap_or_else(|| "#1d2b1f80".to_owned()),
-    }
-}
-
-/// Resolves one Tailwind colour class to its computed CSS colour by
-/// mounting a throwaway probe span; `None` outside a browser context
-/// or while the stylesheet has not applied yet (the unstyled initial
-/// black is never a leaflog theme colour, so it means "styles not
-/// ready"). The chart then draws with the light-palette fallbacks
-/// instead of baking black chrome into the option.
-fn probe_color(class: &str) -> Option<String> {
-    let window = web_sys::window()?;
-    let document = window.document()?;
-    let probe = document.create_element("span").ok()?;
-    probe.set_class_name(class);
-    let parent = document.body()?;
-    parent.append_child(&probe).ok()?;
-    let colour = window
-        .get_computed_style(&probe)
-        .ok()
-        .flatten()
-        .and_then(|style| style.get_property_value("color").ok())
-        .filter(|colour| !colour.is_empty() && colour != "rgb(0, 0, 0)");
-    let _ = parent.remove_child(&probe);
-    colour
-}
-
-/// The colour grammar the chart renderer's own parser accepts: hex
-/// forms and the functional `rgb()/rgba()/hsl()/hsla()` notations
-/// (zrender has no `oklch()`/`color-mix()`/`lab()` support and
-/// silently skips unparseable strokes and fills). The probe rejects
-/// anything else so an exotic adopted-theme format can never blank
-/// the charts — the built-in palette fallback takes over (D135).
-#[must_use]
-fn chart_safe_color(colour: &str) -> bool {
-    let body = colour.trim().to_ascii_lowercase();
-    if let Some(hex) = body.strip_prefix('#') {
-        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
-    }
-    ["rgb(", "rgba(", "hsl(", "hsla("]
-        .iter()
-        .any(|prefix| body.starts_with(prefix))
-}
-
-#[cfg(test)]
-mod formatter_tests {
-    use super::{chart_safe_color, format_ec_us, format_kpa, format_pct, format_ph, format_ppm};
-    use leaflog_core::format::DecimalStyle;
-
-    #[test]
-    fn formatters_separate_and_group_per_style() {
-        assert_eq!(format_ph(6.5, DecimalStyle::Dot), "6.5");
-        assert_eq!(format_ph(6.5, DecimalStyle::Comma), "6,5");
-        assert_eq!(format_pct(48.2, DecimalStyle::Dot), "48 %");
-        assert_eq!(format_pct(1234.2, DecimalStyle::Comma), "1.234 %");
-        assert_eq!(format_kpa(0.85, DecimalStyle::Comma), "0,85 kPa");
-        assert_eq!(format_kpa(0.85, DecimalStyle::Dot), "0.85 kPa");
-        assert_eq!(format_ppm(892.6, DecimalStyle::Dot), "893 ppm");
-        assert_eq!(format_ppm(892.6, DecimalStyle::Comma), "893 ppm");
-        assert_eq!(
-            format_ec_us(1_234_567.4, DecimalStyle::Comma),
-            "1.234.567 µS/cm"
-        );
-        assert_eq!(
-            format_ec_us(1_234_567.4, DecimalStyle::Dot),
-            "1,234,567 µS/cm"
-        );
-    }
-
-    #[test]
-    fn chart_safe_color_accepts_exactly_the_renderers_grammar() {
-        // Computed styles arrive in these two shapes.
-        assert!(chart_safe_color("rgb(124, 77, 255)"));
-        assert!(chart_safe_color("rgba(29, 43, 31, 0.5)"));
-        assert!(chart_safe_color("#6fcf97"));
-        assert!(chart_safe_color("#6fcf9780"));
-        assert!(chart_safe_color("hsl(140, 56%, 62%)"));
-        // The wide-gamut and functional notations the renderer cannot
-        // parse (D135: oklch vars silently blanked every line).
-        assert!(!chart_safe_color("oklch(0.72 0.19 149.6)"));
-        assert!(!chart_safe_color("color-mix(in srgb, red, blue)"));
-        assert!(!chart_safe_color("lab(52% 40 59)"));
-        assert!(!chart_safe_color(""));
-        assert!(!chart_safe_color("malformed"));
-    }
 }
