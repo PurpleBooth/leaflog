@@ -2,6 +2,32 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.23.0 - 2026-12-02
+#### Features
+- (**frontend**) quick-add bar with last-value pre-fill and feed mix order (D167, D168) - (f8bbac2) - Billie Thompson
+#### Documentation
+- (**design**) compact DESIGN.md to its map and refresh the Impeccable sidecar - (268db78) - Billie Thompson
+#### Build
+- (**deps**) bump actions/upload-artifact from 4.6.2 to 7.0.2 (#1) - (22d0e9d) - Billie Thompson
+- (**deps**) bump actions/download-artifact from 4.3.0 to 8.0.2 (#5) - (ce2c8e3) - Billie Thompson
+- (**deps**) bump actions-rust-lang/setup-rust-toolchain from 1.17.0 to 2.0.1 (#2) - (97459e4) - Billie Thompson
+- (**deps**) bump tokio-tungstenite from 0.27.0 to 0.29.0 (#8) - (b595012) - Billie Thompson
+- (**deps**) bump kamadak-exif from 0.5.5 to 0.6.2 (#10) - (9225fcb) - Billie Thompson
+- (**deps**) bump actions/checkout from 5.1.0 to 7.0.1 (#3) - (9fd75c5) - dependabot[bot], *dependabot[bot]*
+- (**deps**) bump gloo-net from 0.6.0 to 0.8.0 (#11) - (8202d3e) - dependabot[bot], *dependabot[bot]*
+- (**deps**) bump reqwest from 0.12.28 to 0.13.5 (#9) - (563818e) - dependabot[bot]
+- (**deps**) bump ulid from 1.2.1 to 3.0.0 (#7) - (7bf779c) - dependabot[bot]
+- (**deps-dev**) bump @playwright/test from 1.65.0 to 1.65.1 in /e2e (#6) - (fbe956f) - dependabot[bot], *dependabot[bot]*
+#### CI
+- check the PR's own commits, and run cocogitto 7.0.0 like the host - (94b8fd7) - Billie Thompson
+#### Miscellaneous
+- (**changelog**) regenerate with cocogitto 7.0.0 - (3e7b6c4) - Billie Thompson
+- (**deps**) bump softprops/action-gh-release from 2.6.2 to 3.0.4 (#4) - (1664418) - Billie Thompson
+- (**release**) bump version to 0.22.0 - (252ede9) - github-actions[bot]
+- (**version**) 0.23.0 - (b6f023b) - Billie Thompson
+
+- - -
+
 ## v0.22.0 - 2026-11-27
 #### Features
 - (**http**) compress responses, validate caches with ETags, pin h2c - (a9bcf0c) - Billie Thompson
