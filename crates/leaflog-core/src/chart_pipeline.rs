@@ -13,11 +13,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
-use crate::chart::{
-    self, BandSegment, ChartSeries, ChartWindow, EventMarker, LightInterval, PhaseSpan,
-};
+use crate::chart::{self, BandSegment, ChartSeries, ChartWindow, EventMarker, PhaseSpan};
 use crate::env;
+use crate::forecast::PhaseWindow;
 use crate::grows::Grow;
+use crate::light_timeline::{self, LightInterval};
 use crate::role::{BandStrategy, Role};
 
 /// The merged chart payload for one role (`GET /api/grows/{id}/history`).
@@ -142,6 +142,39 @@ pub fn reduce_response(
     }
 }
 
+/// Maps a grow's forecast windows to phase boundaries.
+///
+/// Each window's likely start becomes the local midnight (in
+/// `tz_name`) of `started_on + likely_start` days, as Unix seconds.
+/// Built once per request; every band reads the same list (D189).
+///
+/// Windows must be the forecast engine's chronological output. Fail
+/// closed: an unparseable start date, unknown zone or absurd window
+/// yields an empty list (the caller serves no bands).
+#[must_use]
+pub fn phase_spans(started_on: &str, tz_name: &str, windows: &[PhaseWindow]) -> Vec<PhaseSpan> {
+    let Ok(zone) = jiff::tz::TimeZone::get(tz_name) else {
+        return Vec::new();
+    };
+    let Ok(start) = started_on.parse::<jiff::civil::Date>() else {
+        return Vec::new();
+    };
+    let mut spans = Vec::with_capacity(windows.len());
+    for window in windows {
+        let Ok(day) = start.checked_add(jiff::Span::new().days(window.likely_start)) else {
+            continue;
+        };
+        let Ok(midnight) = day.at(0, 0, 0, 0).to_zoned(zone.clone()) else {
+            continue;
+        };
+        spans.push(PhaseSpan {
+            start: midnight.timestamp().as_second(),
+            phase: window.phase,
+        });
+    }
+    spans
+}
+
 /// Resolves the window's light-state timeline; `None` when neither
 /// source yields one.
 ///
@@ -153,20 +186,21 @@ pub fn resolve_light_timeline(
     staircase: &[(i64, f64)],
     grow: &Grow,
     tz: &str,
-    spans: &[PhaseSpan],
+    windows: &[PhaseWindow],
     from: &str,
     to: &str,
 ) -> Option<Vec<LightInterval>> {
-    let schedule = chart::schedule_light_periods(
+    let schedule = light_timeline::schedule_light_periods(
         from,
         to,
         tz,
-        spans,
+        &grow.started_on,
+        windows,
         &grow.light_cycle.unwrap_or_default(),
         grow.photoperiod,
     );
-    let sensor = chart::sensor_light_periods(from, to, staircase);
-    chart::resolve_light_periods(from, &schedule, &sensor)
+    let sensor = light_timeline::sensor_light_periods(from, to, staircase);
+    light_timeline::resolve_light_periods(from, &schedule, &sensor)
 }
 
 /// Builds the history response's Target Band segments for one role,
@@ -199,7 +233,7 @@ pub fn build_role_bands(
                 Some(band)
             })
         }
-        BandStrategy::HumidityWindow => chart::build_light_bands(
+        BandStrategy::HumidityWindow => light_timeline::build_light_bands(
             &series.from,
             &series.to,
             band_points,
@@ -207,7 +241,7 @@ pub fn build_role_bands(
             light_periods,
             humidity_corridor,
         ),
-        BandStrategy::VpdCorridor => chart::build_light_bands(
+        BandStrategy::VpdCorridor => light_timeline::build_light_bands(
             &series.from,
             &series.to,
             band_points,
@@ -262,11 +296,15 @@ fn empty_series(now: &str, window: ChartWindow) -> ChartSeries {
 
 #[cfg(test)]
 mod tests {
-    use super::{SourceSeries, build_role_bands, reduce_response, resolve_light_timeline};
+    use super::{
+        SourceSeries, build_role_bands, phase_spans, reduce_response, resolve_light_timeline,
+    };
     use crate::Phase;
-    use crate::chart::{self, ChartWindow, LightInterval, PhaseSpan, RawPoint};
+    use crate::chart::{self, ChartWindow, PhaseSpan, RawPoint};
     use crate::env;
+    use crate::forecast::PhaseWindow;
     use crate::grows::Grow;
+    use crate::light_timeline::LightInterval;
     use crate::role::{BandStrategy, Role};
 
     const NOW: &str = "2026-11-16T12:00:00Z";
@@ -387,11 +425,71 @@ mod tests {
         .unwrap()
     }
 
-    fn spans(phase: Phase) -> Vec<PhaseSpan> {
-        vec![PhaseSpan {
-            start: "2026-11-01T00:00:00Z".to_owned(),
+    fn phase_window(phase: Phase, likely_start: i64) -> PhaseWindow {
+        PhaseWindow {
             phase,
-        }]
+            earliest_start: likely_start,
+            likely_start,
+            latest_start: likely_start,
+            earliest_end: likely_start + 1,
+            likely_end: likely_start + 1,
+            latest_end: likely_start + 1,
+            actual_start: false,
+        }
+    }
+
+    /// One window starting on the sample grow's first day.
+    fn windows(phase: Phase) -> Vec<PhaseWindow> {
+        vec![phase_window(phase, 0)]
+    }
+
+    /// That window projected onto the sample grow, in UTC.
+    fn spans(phase: Phase) -> Vec<PhaseSpan> {
+        phase_spans(&sample_grow("average").started_on, "UTC", &windows(phase))
+    }
+
+    #[test]
+    fn phase_spans_anchor_to_local_midnight_in_the_grow_zone() {
+        // Window starts are grow-day offsets; each span begins at that
+        // day's midnight in the grow's zone. Berlin in November is
+        // UTC+1, so 2026-11-01 00:00 local is 2026-10-31T23:00Z.
+        let windows = [
+            phase_window(Phase::Germination, 0),
+            phase_window(Phase::Seedling, 5),
+        ];
+        let spans = phase_spans("2026-11-01", "Europe/Berlin", &windows);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].phase, Phase::Germination);
+        assert_eq!(spans[0].start, 1_793_487_600);
+        assert_eq!(spans[1].phase, Phase::Seedling);
+        // Five days later: 2026-11-06 00:00 local is 2026-11-05T23:00Z.
+        assert_eq!(
+            spans[1].start,
+            chart::parse_epoch("2026-11-05T23:00:00Z").unwrap()
+        );
+    }
+
+    #[test]
+    fn phase_spans_respect_summer_time() {
+        // Berlin 2026-06-01 is UTC+2: local midnight is 22:00Z the day
+        // before.
+        let windows = [phase_window(Phase::Vegetative, 0)];
+        let spans = phase_spans("2026-06-01", "Europe/Berlin", &windows);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(
+            spans[0].start,
+            chart::parse_epoch("2026-05-31T22:00:00Z").unwrap()
+        );
+    }
+
+    #[test]
+    fn phase_spans_fail_closed_on_unknown_zone_or_date() {
+        let windows = [phase_window(Phase::Germination, 0)];
+        assert_eq!(
+            phase_spans("2026-11-01", "Mars/Olympus", &windows),
+            Vec::new()
+        );
+        assert_eq!(phase_spans("soon", "Europe/Berlin", &windows), Vec::new());
     }
 
     fn band_edges(bands: &[chart::BandSegment]) -> Vec<(f64, f64, Option<bool>)> {
@@ -569,9 +667,9 @@ mod tests {
     #[test]
     fn the_light_timeline_fills_from_the_schedule_where_the_sensor_is_silent() {
         let grow = sample_grow("average");
-        let spans = spans(Phase::Flower);
+        let windows = windows(Phase::Flower);
         let at = chart::parse_epoch("2026-11-16T08:00:00Z").unwrap();
-        let timeline = resolve_light_timeline(&[(at, 1.0)], &grow, "UTC", &spans, FROM, NOW)
+        let timeline = resolve_light_timeline(&[(at, 1.0)], &grow, "UTC", &windows, FROM, NOW)
             .expect("schedule");
         assert!(timeline.iter().any(|interval| interval.on));
         assert!(
@@ -584,6 +682,6 @@ mod tests {
             chart::parse_epoch(&sensor_first.start).unwrap() <= at && sensor_first.on,
             "the lit reading wins where it has data"
         );
-        assert!(resolve_light_timeline(&[], &grow, "UTC", &spans, "not-a-time", NOW).is_none());
+        assert!(resolve_light_timeline(&[], &grow, "UTC", &windows, "not-a-time", NOW).is_none());
     }
 }

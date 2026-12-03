@@ -13,7 +13,5 @@ publish = false
 
 [dependencies]
 serde.workspace = true
-jiff.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+jiff.workspace = true

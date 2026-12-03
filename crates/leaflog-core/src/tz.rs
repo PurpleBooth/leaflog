@@ -21,12 +21,17 @@ pub const UTC: &str = "UTC";
 /// it off a calendar), so only the instant needs converting.
 #[must_use]
 pub fn day_number_local(started_on: &str, occurred_at_utc: &str, tz_name: &str) -> Option<u16> {
-    let zone = jiff::tz::TimeZone::get(tz_name).ok()?;
-    let timestamp: jiff::Timestamp = occurred_at_utc.parse().ok()?;
-    let occurred: Zoned = timestamp.to_zoned(zone);
+    day_number_on_date(started_on, &local_date(occurred_at_utc, tz_name)?)
+}
+
+/// The grow day of a local calendar date (`YYYY-MM-DD`): whole days
+/// since the grow's start date, floored at day 0. `None` when either
+/// date does not parse.
+#[must_use]
+pub fn day_number_on_date(started_on: &str, local_date: &str) -> Option<u16> {
     let start = parse_local_date(started_on)?;
-    let days = (occurred.date() - start).get_days();
-    u16::try_from(days.max(0)).ok()
+    let occurred = parse_local_date(local_date)?;
+    u16::try_from((occurred - start).get_days().max(0)).ok()
 }
 
 /// The local calendar date (`YYYY-MM-DD`) of a UTC instant in
@@ -107,7 +112,7 @@ fn parse_local_date(date: &str) -> Option<jiff::civil::Date> {
 
 #[cfg(test)]
 mod tests {
-    use super::{QuietHours, UTC, day_number_local, local_date};
+    use super::{QuietHours, UTC, day_number_local, day_number_on_date, local_date};
 
     #[test]
     fn utc_days_match_plain_date_math() {
@@ -164,6 +169,15 @@ mod tests {
             Some(6),
             "23:30 local on 10-26"
         );
+    }
+
+    #[test]
+    fn day_number_on_date_counts_calendar_days_and_floors_at_zero() {
+        assert_eq!(day_number_on_date("2026-03-28", "2026-03-31"), Some(3));
+        assert_eq!(day_number_on_date("2026-03-28", "2026-03-28"), Some(0));
+        assert_eq!(day_number_on_date("2026-03-28", "2026-03-27"), Some(0));
+        assert_eq!(day_number_on_date("2026-03-28", "soon"), None);
+        assert_eq!(day_number_on_date("soon", "2026-03-31"), None);
     }
 
     #[test]

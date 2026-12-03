@@ -379,7 +379,7 @@ pub struct LightCycleResponse {
 /// Derives the observed cycle from a light entity's staircase
 /// history.
 ///
-/// ([`crate::chart::sensor_light_periods`] semantics: a
+/// ([`crate::light_timeline::sensor_light_periods`] semantics: a
 /// reading holds until the next, the last until `now_epoch`, values
 /// at or above [`ON_THRESHOLD`] count as lit).
 ///

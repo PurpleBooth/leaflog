@@ -673,111 +673,136 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
 // Phase coach (spec §4.10)
 // ---------------------------------------------------------------------------
 
-/// One coach tip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Stable code naming a coach tip; the frontend catalog carries its
+/// sentences under `env.tip.<code>` (D195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TipCode {
+    /// Keep the VPD inside the phase band.
+    VpdBand,
+    /// Fertigate daily with runoff (coco).
+    CocoFertigate,
+    /// Check the runoff EC every feed (coco).
+    CocoRunoffEc,
+    /// Log reservoir pH and EC trends (hydro).
+    HydroReservoir,
+    /// Water when the top of the soil is dry.
+    SoilWetDry,
+    /// Lower the RH late in flower.
+    FlowerLateRh,
+    /// Raise the lamp during the stretch.
+    FlowerStretch,
+    /// Keep the RH high for seedlings.
+    SeedlingRh,
+    /// Drying room temperature and RH.
+    DryingConditions,
+    /// Jar RH and burping.
+    CuringJars,
+}
+
+/// The numbers a tip sentence interpolates (D195); a sentence reads
+/// only the fields its [`TipCode`] names, the rest stay `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct TipParams {
+    /// VPD band edges, kPa.
+    pub vpd_min_kpa: Option<f64>,
+    /// VPD band upper edge, kPa.
+    pub vpd_max_kpa: Option<f64>,
+    /// Length range lower edge, inches (soil depth, lamp raise).
+    pub length_min_in: Option<f64>,
+    /// Length range upper edge, inches.
+    pub length_max_in: Option<f64>,
+    /// Temperature range lower edge, °C.
+    pub temp_min_c: Option<f64>,
+    /// Temperature range upper edge, °C.
+    pub temp_max_c: Option<f64>,
+}
+
+/// One coach tip: a code plus its parameters (D195). `params` may be
+/// absent on the wire; the frontend then falls back to the core tables.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CoachTip {
-    /// What to check or do.
-    pub title: String,
-    /// Why it matters.
-    pub why: String,
-    /// Stable code naming the tip (frontend localisation key suffix,
-    /// e.g. `vpd_band`, `coco_fertigate`, `curing_jars`). Unknown codes
-    /// fall back to the English `title`/`why`.
-    pub code: &'static str,
+    /// Which sentence the catalog renders.
+    pub code: TipCode,
+    /// The values the sentence interpolates.
+    #[serde(default)]
+    pub params: TipParams,
 }
 
 /// Generates phase-coach tips for the current state (spec §4.10).
 #[must_use]
-pub fn coach_tips(phase: Phase, substrate_label: &str, light_on: bool) -> Vec<CoachTip> {
-    let mut tips = Vec::new();
-
+pub fn coach_tips(phase: Phase, substrate_label: &str) -> Vec<CoachTip> {
     let (vpd_min, vpd_max) = vpd_band(phase);
-    // Night guidance per the lights-off research (caveat C2): measured
-    // VPD falls on its own as the room cools, so the fix is not "run
-    // higher" — hold near the day band and watch the RH spike.
-    tips.push(CoachTip {
-        title: format!(
-            "Keep VPD {vpd_min:.1}–{vpd_max:.1} kPa{}",
-            if light_on {
-                " (lights on)"
-            } else {
-                " (lights off: keep close to daytime; watch the RH spike)"
-            }
-        ),
-        // The why sentence is gone (D137): the title carries the whole
-        // message, so the fallback why is empty too.
-        why: String::new(),
-        code: "vpd_band",
-    });
+    let mut tips = vec![CoachTip {
+        code: TipCode::VpdBand,
+        params: TipParams {
+            vpd_min_kpa: Some(vpd_min),
+            vpd_max_kpa: Some(vpd_max),
+            ..TipParams::default()
+        },
+    }];
 
-    match substrate_label {
-        "coco" => {
-            tips.push(CoachTip {
-                title: "Fertigate at least once daily with 10–20% runoff".to_owned(),
-                why: "In coco, keep the media wet and run 10–20% runoff to stop salt build-up."
-                    .to_owned(),
-                code: "coco_fertigate",
-            });
-            tips.push(CoachTip {
-                title: "Check runoff EC every feed".to_owned(),
-                why: "Compare input vs runoff EC: far above input (≥1000 ppm) suggests a flush."
-                    .to_owned(),
-                code: "coco_runoff_ec",
-            });
-        }
-        "hydro" => {
-            tips.push(CoachTip {
-                title: "Log reservoir pH and EC trends".to_owned(),
-                why: "In hydro, reservoir management replaces soil wet–dry cycles.".to_owned(),
-                code: "hydro_reservoir",
-            });
-        }
-        _ => {
-            tips.push(CoachTip {
-                title: "Water when the top 1–2 in of soil is dry".to_owned(),
-                // The why sentence is gone (D137); the title stands alone.
-                why: String::new(),
-                code: "soil_wet_dry",
-            });
-        }
-    }
+    let substrate = match substrate_label {
+        "coco" => vec![
+            CoachTip {
+                code: TipCode::CocoFertigate,
+                params: TipParams::default(),
+            },
+            CoachTip {
+                code: TipCode::CocoRunoffEc,
+                params: TipParams::default(),
+            },
+        ],
+        "hydro" => vec![CoachTip {
+            code: TipCode::HydroReservoir,
+            params: TipParams::default(),
+        }],
+        _ => vec![CoachTip {
+            code: TipCode::SoilWetDry,
+            params: TipParams {
+                length_min_in: Some(1.0),
+                length_max_in: Some(2.0),
+                ..TipParams::default()
+            },
+        }],
+    };
+    tips.extend(substrate);
 
-    match phase {
-        Phase::Flower => {
-            tips.push(CoachTip {
-                title: "Lower RH in late flower to protect from mould".to_owned(),
-                why: "Late flower RH above ~62% at week 7+ is a mould risk.".to_owned(),
-                code: "flower_late_rh",
-            });
-            tips.push(CoachTip {
-                title: "Raise the lamp 2–4 in during stretch".to_owned(),
-                why: "Plants can double in height during the first 1–3 weeks of flower.".to_owned(),
-                code: "flower_stretch",
-            });
-        }
-        Phase::Seedling => {
-            tips.push(CoachTip {
-                title: "Keep RH 60–80% for seedlings".to_owned(),
-                why: "Young roots can't drink enough; high RH keeps them hydrated.".to_owned(),
-                code: "seedling_rh",
-            });
-        }
-        Phase::Drying => {
-            tips.push(CoachTip {
-                title: "Dry at 60–68 °F, RH 50% then ~55% until stems snap".to_owned(),
-                why: "Slow, dark drying preserves terpenes.".to_owned(),
-                code: "drying_conditions",
-            });
-        }
-        Phase::Curing => {
-            tips.push(CoachTip {
-                title: "Jar at 58–62% RH; burp daily week 1, every 2–3 days week 2".to_owned(),
-                why: "Curing at the right RH smooths the smoke and develops aroma.".to_owned(),
-                code: "curing_jars",
-            });
-        }
-        _ => {}
-    }
+    let phase_tips = match phase {
+        Phase::Flower => vec![
+            CoachTip {
+                code: TipCode::FlowerLateRh,
+                params: TipParams::default(),
+            },
+            CoachTip {
+                code: TipCode::FlowerStretch,
+                params: TipParams {
+                    length_min_in: Some(2.0),
+                    length_max_in: Some(4.0),
+                    ..TipParams::default()
+                },
+            },
+        ],
+        Phase::Seedling => vec![CoachTip {
+            code: TipCode::SeedlingRh,
+            params: TipParams::default(),
+        }],
+        Phase::Drying => vec![CoachTip {
+            code: TipCode::DryingConditions,
+            // 60–68 °F (spec §5.2 table).
+            params: TipParams {
+                temp_min_c: Some(15.6),
+                temp_max_c: Some(20.0),
+                ..TipParams::default()
+            },
+        }],
+        Phase::Curing => vec![CoachTip {
+            code: TipCode::CuringJars,
+            params: TipParams::default(),
+        }],
+        _ => Vec::new(),
+    };
+    tips.extend(phase_tips);
 
     tips
 }
@@ -785,11 +810,11 @@ pub fn coach_tips(phase: Phase, substrate_label: &str, light_on: bool) -> Vec<Co
 #[cfg(test)]
 mod tests {
     use super::{
-        CO2_LIGHTS_OFF_PPM, CO2_LIGHTS_ON_PPM, DEFAULT_LEAF_OFFSET_C, LampInput,
-        NIGHT_LEAF_OFFSET_C, NightVpdBand, Phase, TempThresholds, Tolerance, advise_lamp,
-        advisor_watts, coach_tips, night_temperature_corridor, night_vpd_band, rh_window,
-        rh_window_is_empty, saturation_vp_kpa, temperature_corridor, temperature_target_band,
-        vpd_band, vpd_kpa, wattage_classes,
+        CO2_LIGHTS_OFF_PPM, CO2_LIGHTS_ON_PPM, CoachTip, DEFAULT_LEAF_OFFSET_C, LampInput,
+        NIGHT_LEAF_OFFSET_C, NightVpdBand, Phase, TempThresholds, TipCode, TipParams, Tolerance,
+        advise_lamp, advisor_watts, coach_tips, night_temperature_corridor, night_vpd_band,
+        rh_window, rh_window_is_empty, saturation_vp_kpa, temperature_corridor,
+        temperature_target_band, vpd_band, vpd_kpa, wattage_classes,
     };
 
     // --- VPD golden values (spec §13) ---
@@ -1188,91 +1213,158 @@ mod tests {
 
     // --- Phase coach (spec §4.10) ---
 
-    #[test]
-    fn coach_gives_substrate_aware_tips() {
-        let soil = coach_tips(Phase::Vegetative, "soil", true);
-        let coco = coach_tips(Phase::Vegetative, "coco", true);
-        assert!(soil.iter().any(|t| t.title.contains("dry")));
-        assert!(coco.iter().any(|t| t.title.contains("runoff")));
-        assert!(coco.len() != soil.len() || coco.iter().any(|t| !soil.contains(t)));
+    fn codes(tips: &[CoachTip]) -> Vec<TipCode> {
+        tips.iter().map(|tip| tip.code).collect()
+    }
+
+    fn params_of(tips: &[CoachTip], code: TipCode) -> TipParams {
+        tips.iter()
+            .find(|tip| tip.code == code)
+            .unwrap_or_else(|| panic!("tips must carry {code:?}"))
+            .params
     }
 
     #[test]
-    fn coach_flower_mentions_mould_and_stretch() {
-        let tips = coach_tips(Phase::Flower, "soil", true);
-        assert!(tips.iter().any(|t| t.title.contains("mould")));
-        assert!(tips.iter().any(|t| t.title.contains("stretch")));
+    fn coach_tips_follow_the_phase_and_substrate() {
+        use TipCode::{CuringJars, FlowerLateRh, FlowerStretch, SoilWetDry, VpdBand};
+        assert_eq!(
+            codes(&coach_tips(Phase::Germination, "soil")),
+            [VpdBand, SoilWetDry]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Vegetative, "coco")),
+            [VpdBand, TipCode::CocoFertigate, TipCode::CocoRunoffEc]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Vegetative, "hydro")),
+            [VpdBand, TipCode::HydroReservoir]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Seedling, "coco")),
+            [
+                VpdBand,
+                TipCode::CocoFertigate,
+                TipCode::CocoRunoffEc,
+                TipCode::SeedlingRh
+            ]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Flower, "soil")),
+            [VpdBand, SoilWetDry, FlowerLateRh, FlowerStretch]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Drying, "soil")),
+            [VpdBand, SoilWetDry, TipCode::DryingConditions]
+        );
+        assert_eq!(
+            codes(&coach_tips(Phase::Curing, "soil")),
+            [VpdBand, SoilWetDry, CuringJars]
+        );
     }
 
-    /// Localisation contract (loc ticket 02): every tip names its
-    /// catalog key via a stable code, the VPD tip's code is stable
-    /// across light states, and no why carries a spec citation.
+    /// D195: a tip's numbers travel as parameters — the sentences
+    /// stay in the catalogue — and a sentence reads only its own
+    /// fields, the rest stay empty.
     #[test]
-    fn coach_tips_carry_codes_without_citations() {
-        for (phase, substrate, light_on) in [
-            (Phase::Germination, "soil", true),
-            (Phase::Seedling, "coco", false),
-            (Phase::Vegetative, "hydro", true),
-            (Phase::Flower, "soil", true),
-            (Phase::Drying, "soil", false),
-            (Phase::Curing, "coco", true),
+    fn coach_tip_params_carry_the_interpolated_values() {
+        let flower = coach_tips(Phase::Flower, "soil");
+        let (min, max) = vpd_band(Phase::Flower);
+        assert_eq!(
+            params_of(&flower, TipCode::VpdBand),
+            TipParams {
+                vpd_min_kpa: Some(min),
+                vpd_max_kpa: Some(max),
+                ..TipParams::default()
+            }
+        );
+        let soil = params_of(&flower, TipCode::SoilWetDry);
+        assert_eq!(
+            (soil.length_min_in, soil.length_max_in),
+            (Some(1.0), Some(2.0))
+        );
+        assert_eq!(
+            params_of(&flower, TipCode::FlowerLateRh),
+            TipParams::default()
+        );
+        let stretch = params_of(&flower, TipCode::FlowerStretch);
+        assert_eq!(
+            (stretch.length_min_in, stretch.length_max_in),
+            (Some(2.0), Some(4.0))
+        );
+        let drying = params_of(
+            &coach_tips(Phase::Drying, "coco"),
+            TipCode::DryingConditions,
+        );
+        assert_eq!(
+            (drying.temp_min_c, drying.temp_max_c),
+            (Some(15.6), Some(20.0))
+        );
+    }
+
+    /// D195 wire contract: `code` is a `snake_case` name, `params` is
+    /// the only other field, and an absent `params` (older responses,
+    /// e2e mocks) deserializes to the empty set next to ignored
+    /// `title`/`why`.
+    #[test]
+    fn coach_tip_wire_shape_is_code_and_params() {
+        let tips = coach_tips(Phase::Vegetative, "soil");
+        let json = serde_json::to_value(tips[0]).unwrap();
+        assert_eq!(json["code"], "vpd_band");
+        let (min, max) = vpd_band(Phase::Vegetative);
+        assert_eq!(json["params"]["vpd_min_kpa"], min);
+        assert_eq!(json["params"]["vpd_max_kpa"], max);
+        assert_eq!(json["params"]["temp_min_c"], serde_json::Value::Null);
+        assert_eq!(json.as_object().map(serde_json::Map::len), Some(2));
+
+        let legacy: CoachTip =
+            serde_json::from_str(r#"{"code":"curing_jars","title":"","why":""}"#).unwrap();
+        assert_eq!(
+            legacy,
+            CoachTip {
+                code: TipCode::CuringJars,
+                params: TipParams::default()
+            }
+        );
+
+        let mut names = Vec::new();
+        for (phase, substrate) in [
+            (Phase::Germination, "soil"),
+            (Phase::Seedling, "coco"),
+            (Phase::Vegetative, "hydro"),
+            (Phase::Flower, "soil"),
+            (Phase::Drying, "soil"),
+            (Phase::Curing, "soil"),
         ] {
-            let tips = coach_tips(phase, substrate, light_on);
-            assert!(
-                !tips.is_empty(),
-                "every phase/substrate combination yields tips"
-            );
-            for tip in &tips {
-                assert!(!tip.code.is_empty(), "every tip carries a code");
-                assert!(!tip.why.contains("spec §"), "no citations in UI strings");
+            for tip in coach_tips(phase, substrate) {
+                let json = serde_json::to_string(&tip).unwrap();
+                let back: CoachTip = serde_json::from_str(&json).unwrap();
+                assert_eq!(back, tip);
+                let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+                let code = value["code"].as_str().unwrap();
+                assert!(
+                    code.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                    "snake_case wire name, got {code}"
+                );
+                names.push(code.to_owned());
             }
         }
-        let day = coach_tips(Phase::Vegetative, "soil", true)
-            .into_iter()
-            .find(|tip| tip.code == "vpd_band")
-            .expect("VPD tip always present");
-        let night = coach_tips(Phase::Vegetative, "soil", false)
-            .into_iter()
-            .find(|tip| tip.code == "vpd_band")
-            .expect("VPD tip always present");
-        assert_eq!(day.code, night.code);
-        assert!(day.title.contains("(lights on)"));
-        assert!(night.title.contains("(lights off:"));
-    }
-
-    /// The tip selection by light state (ticket 08): lights-on keeps
-    /// the plain band wording; lights-off carries the researched night
-    /// guidance — close to daytime, watch the RH spike — and never
-    /// tells the grower to "run higher".
-    #[test]
-    fn coach_vpd_tip_matches_the_light_state() {
-        let day = coach_tips(Phase::Vegetative, "soil", true);
-        let vpd_day = day
-            .iter()
-            .find(|tip| tip.title.contains("Keep VPD"))
-            .unwrap_or_else(|| panic!("veg tips must carry the VPD tip"));
-        assert!(vpd_day.title.contains("(lights on)"));
-        assert!(!vpd_day.title.contains("run higher"));
-
-        let night = coach_tips(Phase::Vegetative, "soil", false);
-        let vpd_night = night
-            .iter()
-            .find(|tip| tip.title.contains("Keep VPD"))
-            .unwrap_or_else(|| panic!("veg tips must carry the VPD tip"));
-        assert!(
-            vpd_night
-                .title
-                .contains("(lights off: keep close to daytime; watch the RH spike)")
+        names.sort();
+        names.dedup();
+        assert_eq!(
+            names,
+            [
+                "coco_fertigate",
+                "coco_runoff_ec",
+                "curing_jars",
+                "drying_conditions",
+                "flower_late_rh",
+                "flower_stretch",
+                "hydro_reservoir",
+                "seedling_rh",
+                "soil_wet_dry",
+                "vpd_band"
+            ]
         );
-        assert!(
-            !vpd_night.title.contains("run higher"),
-            "the research contradicts 'run higher' at night (caveat C2)"
-        );
-        // The band numbers themselves are the daytime band in both
-        // states — night guidance is "hold near the day band".
-        let band_part =
-            |tip: &super::CoachTip| tip.title.split(" (").next().unwrap_or_default().to_owned();
-        assert_eq!(band_part(vpd_day), band_part(vpd_night));
     }
 
     // --- Temperature corridor (spec §5.2, seed data) ---
