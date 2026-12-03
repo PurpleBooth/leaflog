@@ -2,8 +2,8 @@
 //! endpoint (grow-overview ticket 05) — no I/O.
 //!
 //! It folds a role's fetched source series into the charted series,
-//! resolves the window's light-state timeline and builds the Target
-//! Band segments.
+//! smooths the main line, resolves the window's light-state timeline
+//! and builds the Target Band segments.
 //!
 //! Degradation follows the Dead binding rule: an unavailable Home
 //! Assistant leaves the chart snapshot-only with `degraded: true`
@@ -13,7 +13,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
-use crate::chart::{self, BandSegment, ChartSeries, ChartWindow, EventMarker, PhaseSpan};
+use crate::chart::{
+    self, BandSegment, ChartSeries, ChartWindow, EventMarker, PhaseSpan, PointSource, SeriesPoint,
+};
 use crate::env;
 use crate::forecast::PhaseWindow;
 use crate::grows::Grow;
@@ -27,27 +29,49 @@ pub struct GrowHistory {
     pub role: Role,
     /// The requested window (echoed).
     pub window: ChartWindow,
-    /// The merged windowed series (SI units, ascending by time).
+    /// The merged windowed series (SI units, ascending by time) — the
+    /// raw readings under the smoothed main line.
     pub series: ChartSeries,
+    /// The smoothed main line: [`series`](Self::series) through
+    /// [`rolling_mean`] over the window-scaled [`mean_window`]. Empty
+    /// where the raw series is empty or the role is drawn as it is
+    /// recorded (pairs, the light staircase).
+    #[serde(default)]
+    pub mean: ChartSeries,
     /// The pair role's second series (pH runoff next to input), when
     /// the role has one.
     pub compare: Option<ChartSeries>,
+    /// The role's Reference reading in the same window — present only
+    /// when a reference binding exists and produced points (D196).
+    #[serde(default)]
+    pub reference: Option<ReferenceSeries>,
     /// Target Band segments clipped to the window (empty for roles
     /// without a band).
     pub bands: Vec<BandSegment>,
     /// The role's log-event markers inside the window, ascending by
     /// time (each renders as one tick glyph; ticket 04).
     pub markers: Vec<EventMarker>,
-    /// The window's dark stretches — the light timeline's `on: false`
-    /// intervals, observed or schedule-derived (empty for roles
-    /// outside the Air group; env-section ticket 05).
-    pub nights: Vec<LightInterval>,
+    /// The window's light timeline — Lights-On and Lights-Off Periods,
+    /// observed or schedule-derived, as a full partition of the window
+    /// (empty when neither source resolves; D198).
+    #[serde(default)]
+    pub light: Vec<LightInterval>,
     /// Home Assistant's history was unavailable, so the chart is
     /// snapshot-only (the Dead binding rule).
     pub degraded: bool,
     /// Whether the grow binds the sensor(s) this role needs. False is
     /// an explicit no-sensor state, never a data error.
     pub bound: bool,
+}
+
+/// A role's Reference reading in a chart window: the reference
+/// binding's raw series and its smoothed main line (D196).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReferenceSeries {
+    /// The reference entity's merged windowed series (raw readings).
+    pub series: ChartSeries,
+    /// [`series`](Self::series) through [`rolling_mean`].
+    pub mean: ChartSeries,
 }
 
 /// One source role's merged windowed series plus its fetch state: the
@@ -139,6 +163,102 @@ pub fn reduce_response(
         compare: None,
         degraded,
         bound,
+    }
+}
+
+/// The smoothing window of a Chart window: 30 minutes for the 24 h
+/// chart, 6 hours for 7 d and 24 hours for 30 d (D197).
+#[must_use]
+pub const fn mean_window(window: ChartWindow) -> i64 {
+    match window {
+        ChartWindow::Day => 30 * 60,
+        ChartWindow::Week => 6 * 60 * 60,
+        ChartWindow::Month => 24 * 60 * 60,
+    }
+}
+
+/// The centred, time-based rolling mean of `(unix second, value)`
+/// points in time order (D197).
+///
+/// Every point keeps its timestamp and takes the mean of the points
+/// within half a `window` (seconds) on either side, itself included.
+/// A gap longer than half the window is never bridged — no point of
+/// one side lies within half a window of the other — and where the window
+/// reaches past the series' edge it averages the points it holds. A
+/// window holding a single point is that point, exactly, whatever the
+/// running sum has accumulated before it.
+#[must_use]
+pub fn rolling_mean(points: &[(i64, f64)], window: i64) -> Vec<(i64, f64)> {
+    let half = window / 2;
+    let (mut lo, mut hi) = (0, 0);
+    let (mut sum, mut count) = (0.0_f64, 0_usize);
+    points
+        .iter()
+        .map(|&(at, _)| {
+            while hi < points.len() && points[hi].0 <= at + half {
+                sum += points[hi].1;
+                count += 1;
+                hi += 1;
+            }
+            while lo < hi && points[lo].0 < at - half {
+                sum -= points[lo].1;
+                count -= 1;
+                lo += 1;
+            }
+            if count == 1 {
+                return (at, points[lo].1);
+            }
+            // A window holds far fewer points than f64's exact range.
+            #[allow(clippy::cast_precision_loss)]
+            let mean = sum / count as f64;
+            (at, mean)
+        })
+        .collect()
+}
+
+/// The smoothed main line of a chart series: [`rolling_mean`] over
+/// [`mean_window`] of the Chart window, keeping every point's
+/// timestamp and window bounds. Points without a parseable time are
+/// dropped.
+#[must_use]
+pub fn smooth(series: &ChartSeries, window: ChartWindow) -> ChartSeries {
+    let kept: Vec<(i64, SeriesPoint)> = series
+        .points
+        .iter()
+        .filter_map(|point| chart::parse_epoch(&point.at).map(|at| (at, point.clone())))
+        .collect();
+    let raw: Vec<(i64, f64)> = kept.iter().map(|(at, point)| (*at, point.value)).collect();
+    ChartSeries {
+        from: series.from.clone(),
+        to: series.to.clone(),
+        points: rolling_mean(&raw, mean_window(window))
+            .into_iter()
+            .zip(kept)
+            .map(|((_, value), (_, point))| SeriesPoint {
+                at: point.at,
+                value,
+                source: PointSource::Derived,
+            })
+            .collect(),
+    }
+}
+
+/// The main line of a charted role: [`rolling_mean`] over the Chart
+/// window (D197).
+///
+/// Light's on/off staircase and the pH/EC pairs are read point by
+/// point, so their main line stays empty and the raw series is what
+/// the chart draws.
+#[must_use]
+pub fn mean_series(role: Role, series: &ChartSeries, window: ChartWindow) -> ChartSeries {
+    if role == Role::Light || role.is_pair() {
+        ChartSeries {
+            from: series.from.clone(),
+            to: series.to.clone(),
+            points: Vec::new(),
+        }
+    } else {
+        smooth(series, window)
     }
 }
 
@@ -297,10 +417,11 @@ fn empty_series(now: &str, window: ChartWindow) -> ChartSeries {
 #[cfg(test)]
 mod tests {
     use super::{
-        SourceSeries, build_role_bands, phase_spans, reduce_response, resolve_light_timeline,
+        SourceSeries, build_role_bands, mean_series, mean_window, phase_spans, reduce_response,
+        resolve_light_timeline, rolling_mean, smooth,
     };
     use crate::Phase;
-    use crate::chart::{self, ChartWindow, PhaseSpan, RawPoint};
+    use crate::chart::{self, ChartWindow, PhaseSpan, PointSource, RawPoint};
     use crate::env;
     use crate::forecast::PhaseWindow;
     use crate::grows::Grow;
@@ -683,5 +804,180 @@ mod tests {
             "the lit reading wins where it has data"
         );
         assert!(resolve_light_timeline(&[], &grow, "UTC", &windows, "not-a-time", NOW).is_none());
+    }
+
+    const MINUTE: i64 = 60;
+
+    fn hourly(start: i64, count: i64, value: f64) -> Vec<(i64, f64)> {
+        (0..count).map(|i| (start + i * 3_600, value)).collect()
+    }
+
+    #[test]
+    fn mean_window_scales_with_the_chart_window() {
+        assert_eq!(mean_window(ChartWindow::Day), 30 * MINUTE);
+        assert_eq!(mean_window(ChartWindow::Week), 6 * 3_600);
+        assert_eq!(mean_window(ChartWindow::Month), 24 * 3_600);
+    }
+
+    #[test]
+    fn rolling_mean_keeps_the_timestamps_and_averages_within_half_a_window() {
+        assert_eq!(rolling_mean(&[], 60), vec![]);
+        assert_eq!(rolling_mean(&[(10, 4.0)], 60), vec![(10, 4.0)]);
+        let points = [
+            (0, 1.0),
+            (600, 2.0),
+            (1_200, 3.0),
+            (1_800, 4.0),
+            (99_999, 100.0),
+        ];
+        assert_eq!(
+            rolling_mean(&points, 1_200),
+            // (0): 1, 2 → 1.5; (600): 1, 2, 3 (±600 inclusive); (1 200): 2, 3, 4;
+            // (1 800): 3, 4 → 3.5; the far point stands alone.
+            vec![
+                (0, 1.5),
+                (600, 2.0),
+                (1_200, 3.0),
+                (1_800, 3.5),
+                (99_999, 100.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn rolling_mean_does_not_bridge_a_gap_longer_than_the_window() {
+        let mut points = hourly(0, 4, 10.0);
+        points.extend(hourly(4 * 3_600 + 48 * 3_600, 4, 30.0));
+        let mean = rolling_mean(&points, 3_600);
+        assert!(
+            mean.iter()
+                .all(|(_, value)| (value - 10.0).abs() < 1e-9 || (value - 30.0).abs() < 1e-9)
+        );
+        assert_eq!(mean[3], (3 * 3_600, 10.0), "the edge of the first side");
+        assert_eq!(mean[4].1, 30.0, "the far side of the gap");
+    }
+
+    #[test]
+    fn rolling_mean_leaves_a_gap_between_half_a_window_and_a_window_unbridged() {
+        let mut points = hourly(0, 4, 10.0);
+        points.extend(hourly(3 * 3_600 + 2_700, 4, 30.0));
+        let mean = rolling_mean(&points, 3_600);
+        assert_eq!(
+            mean[3].1, 10.0,
+            "three quarters of a window away is out of reach"
+        );
+        assert_eq!(mean[4].1, 30.0, "on both sides of the gap");
+    }
+
+    #[test]
+    fn rolling_mean_blends_across_a_gap_shorter_than_the_window() {
+        let mut points = hourly(0, 4, 10.0);
+        points.extend(hourly(3 * 3_600 + 1_800, 4, 30.0));
+        let mean = rolling_mean(&points, 2 * 3_600);
+        assert_eq!(mean[3].0, 3 * 3_600);
+        assert!(
+            mean[3].1 > 10.0 && mean[3].1 < 30.0,
+            "the last point before a short gap sees the other side: {}",
+            mean[3].1
+        );
+        assert!(mean[4].1 > 10.0 && mean[4].1 < 30.0);
+        assert_eq!(
+            mean[0].1, 10.0,
+            "the series' edge averages only its own side"
+        );
+        assert_eq!(mean[7].1, 30.0);
+    }
+
+    #[test]
+    fn rolling_mean_averages_what_it_has_at_the_edges() {
+        let points = [(0, 2.0), (600, 4.0), (30_000, 100.0)];
+        assert_eq!(
+            rolling_mean(&points, 1_200),
+            vec![(0, 3.0), (600, 3.0), (30_000, 100.0)]
+        );
+    }
+
+    #[test]
+    fn smooth_marks_the_main_line_derived_and_keeps_the_window() {
+        let raw = chart::merge_series(
+            NOW,
+            DAY,
+            &[
+                RawPoint {
+                    at: "2026-11-16T08:00:00Z".to_owned(),
+                    value: 20.0,
+                },
+                RawPoint {
+                    at: "2026-11-16T09:00:00Z".to_owned(),
+                    value: 22.0,
+                },
+            ],
+            &[],
+        );
+        let mean = smooth(&raw, ChartWindow::Month);
+        assert_eq!(mean.from, raw.from);
+        assert_eq!(mean.to, raw.to);
+        assert_eq!(
+            mean.points
+                .iter()
+                .map(|point| (point.at.as_str(), point.value))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-11-16T08:00:00Z", 21.0),
+                ("2026-11-16T09:00:00Z", 21.0)
+            ]
+        );
+        assert!(
+            mean.points
+                .iter()
+                .all(|point| point.source == PointSource::Derived)
+        );
+        assert!(
+            smooth(&raw, ChartWindow::Day)
+                .points
+                .iter()
+                .map(|point| point.value)
+                .eq([20.0, 22.0])
+        );
+        let empty = chart::ChartSeries {
+            from: FROM.to_owned(),
+            to: NOW.to_owned(),
+            points: Vec::new(),
+        };
+        assert_eq!(smooth(&empty, DAY).points, Vec::new());
+    }
+
+    #[test]
+    fn the_light_staircase_and_the_pairs_carry_no_smoothed_line() {
+        let raw = chart::merge_series(
+            NOW,
+            DAY,
+            &[RawPoint {
+                at: "2026-11-16T08:00:00Z".to_owned(),
+                value: 20.0,
+            }],
+            &[],
+        );
+        for role in [Role::Light, Role::Ph, Role::Ec] {
+            let mean = mean_series(role, &raw, ChartWindow::Day);
+            assert!(mean.points.is_empty(), "{role:?} stays unsmoothed");
+            assert_eq!(
+                (mean.from.as_str(), mean.to.as_str()),
+                (raw.from.as_str(), raw.to.as_str())
+            );
+        }
+        for role in [
+            Role::Temperature,
+            Role::Humidity,
+            Role::Vpd,
+            Role::SoilMoisture,
+            Role::Co2,
+        ] {
+            assert_eq!(
+                mean_series(role, &raw, ChartWindow::Day).points.len(),
+                1,
+                "{role:?} draws its mean"
+            );
+        }
     }
 }

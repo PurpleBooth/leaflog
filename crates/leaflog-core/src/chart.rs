@@ -134,7 +134,7 @@ pub struct PhaseSpan {
 }
 
 /// The merged windowed series for one role.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ChartSeries {
     /// Window start, RFC 3339 UTC (`now − window`), inclusive.
     pub from: String,
@@ -444,8 +444,34 @@ pub fn event_markers(
     markers.into_iter().map(|(_, marker)| marker).collect()
 }
 
+/// `2026-11-16 14:03 UTC` for an epoch-ms reading: the stamp a chart
+/// tooltip prints, UTC to the minute so every chart of a grow agrees.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn utc_minute_stamp(epoch_ms: f64) -> Option<String> {
+    if !epoch_ms.is_finite() {
+        return None;
+    }
+    let stamp = jiff::Timestamp::from_millisecond(epoch_ms.round() as i64)
+        .ok()?
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .strftime("%Y-%m-%d %H:%M")
+        .to_string();
+    Some(format!("{stamp} UTC"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_utc_stamp_stops_at_the_minute() {
+        assert_eq!(
+            super::utc_minute_stamp(1_794_787_400_000.4),
+            Some("2026-11-16 00:03 UTC".to_owned())
+        );
+        assert!(super::utc_minute_stamp(f64::NAN).is_none());
+        assert!(super::utc_minute_stamp(1.0e20).is_none());
+    }
+
     use super::*;
     use crate::actions::ActionType;
 
