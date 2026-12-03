@@ -904,7 +904,9 @@ async fn entity_picker_filters_by_device_class() {
     };
 
     // The sensor-item picker (spec §4.1): temperature and humidity are
-    // the two classes v1 offers, and nothing else sneaks in.
+    // the two classes v1 offers, and nothing else sneaks in. The room
+    // fixture (D196) is a temperature-class entity like the tent's, so
+    // the temperature picker offers both.
     let temperature: Value = client
         .get(format!("{base}/api/ha/entities?device_class=temperature"))
         .send()
@@ -914,7 +916,10 @@ async fn entity_picker_filters_by_device_class() {
         .await
         .unwrap();
     assert_eq!(temperature["source"], "supervisor");
-    assert_eq!(ids(&temperature), ["sensor.grow_temperature"]);
+    assert_eq!(
+        ids(&temperature),
+        ["sensor.grow_temperature", "sensor.room_temperature"]
+    );
 
     let humidity: Value = client
         .get(format!("{base}/api/ha/entities?device_class=humidity"))
@@ -2296,12 +2301,24 @@ fn night_bounds(entry: &Value) -> (i64, i64) {
     )
 }
 
-/// A grow's night shading follows the Light Cycle when no light
-/// entity is bound: the schedule's off stretches, inside the chart
-/// window, and every edge a real cycle boundary. Editing the cycle
-/// moves the shading on the next fetch.
+/// The dark stretches of a chart's light timeline.
+fn nights_of(body: &Value) -> Vec<Value> {
+    body["light"]
+        .as_array()
+        .expect("light timeline present")
+        .iter()
+        .filter(|entry| entry["on"] == false)
+        .cloned()
+        .collect()
+}
+
+/// Every chart's light timeline follows the Light Cycle when no light
+/// entity is bound: a full partition of the window into lit and dark
+/// stretches, inside the chart window, and every edge a real cycle
+/// boundary. Editing the cycle moves the strip on the next fetch, and
+/// the root-zone and light charts carry it too.
 #[tokio::test]
-async fn grow_history_shades_nights_from_the_light_cycle_when_unbound() {
+async fn grow_history_strip_follows_the_light_cycle_when_unbound() {
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, _db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
@@ -2343,19 +2360,25 @@ async fn grow_history_shades_nights_from_the_light_cycle_when_unbound() {
     let from = leaflog_core::chart::parse_epoch(body["series"]["from"].as_str().unwrap()).unwrap();
     let to = leaflog_core::chart::parse_epoch(body["series"]["to"].as_str().unwrap()).unwrap();
 
-    let nights = body["nights"].as_array().expect("nights present");
+    let light = body["light"].as_array().expect("light timeline present");
+    assert!(!light.is_empty(), "a 12 h cycle tiles a day window");
     assert!(
-        !nights.is_empty(),
-        "a 12 h cycle leaves nights in a day window"
+        light.iter().any(|entry| entry["on"] == true),
+        "lit stretches are part of the timeline: {light:?}"
     );
     let mut total_dark = 0_i64;
-    for entry in nights {
-        assert_eq!(entry["on"], false, "only dark intervals are nights");
+    let mut edge = from;
+    for entry in light {
         let (start, end) = night_bounds(entry);
         assert!(
             from <= start && start < end && end <= to,
-            "night stays inside the window: [{start}, {end}) vs [{from}, {to})"
+            "a block stays inside the window: [{start}, {end}) vs [{from}, {to})"
         );
+        assert_eq!(start, edge, "the timeline tiles the window without gaps");
+        edge = end;
+        if entry["on"] != false {
+            continue;
+        }
         total_dark += end - start;
         // Interior edges are cycle boundaries: nights start at
         // lights-off (20:00) and end at lights-on (08:00). The
@@ -2377,9 +2400,10 @@ async fn grow_history_shades_nights_from_the_light_cycle_when_unbound() {
             );
         }
     }
+    assert_eq!(edge, to, "the timeline reaches the window's end");
     assert_eq!(total_dark, 12 * 3600, "half the day window is dark");
 
-    // Editing the Light Cycle moves the shading on the next fetch:
+    // Editing the Light Cycle moves the strip on the next fetch:
     // nights now run 08:00–20:00 instead.
     let put = client
         .put(format!("{base}/api/grows/{grow_id}/light-cycle"))
@@ -2393,9 +2417,9 @@ async fn grow_history_shades_nights_from_the_light_cycle_when_unbound() {
         leaflog_core::chart::parse_epoch(shifted["series"]["to"].as_str().unwrap()).unwrap();
     let from_shift =
         leaflog_core::chart::parse_epoch(shifted["series"]["from"].as_str().unwrap()).unwrap();
-    let nights = shifted["nights"].as_array().unwrap();
+    let nights = nights_of(&shifted);
     assert!(!nights.is_empty());
-    for entry in nights {
+    for entry in &nights {
         let (start, end) = night_bounds(entry);
         if start > from_shift {
             let wall = time::OffsetDateTime::from_unix_timestamp(start).unwrap();
@@ -2415,25 +2439,27 @@ async fn grow_history_shades_nights_from_the_light_cycle_when_unbound() {
         }
     }
 
-    // Only the Air roles carry nights: the root-zone and light roles
-    // stay bare.
+    // Every chart carries the strip: the root-zone and light charts
+    // read the same timeline.
     let soil = fetch_day("soil_moisture").await;
-    assert_eq!(soil["nights"], json!([]), "root-zone roles shade nothing");
-    let light = fetch_day("light").await;
     assert_eq!(
-        light["nights"],
-        json!([]),
-        "the light role itself shades nothing"
+        nights_of(&soil).len(),
+        nights.len(),
+        "root-zone charts carry the strip"
+    );
+    let light = fetch_day("light").await;
+    assert!(
+        !light["light"].as_array().unwrap().is_empty(),
+        "the light chart carries the strip"
     );
 }
 
-/// A bound light entity's observed history drives the night shading:
-/// the mock's staircase (off at now−23 h, on at now−20 h, off at
-/// now−18 h) is the timeline, with the 24 h-on schedule covering only
-/// the pre-sensor stretch lit. Every Air role carries the same
-/// nights.
+/// A bound light entity's observed history drives the strip: the
+/// mock's staircase (off at now−23 h, on at now−20 h, off at now−18 h)
+/// is the timeline, with the 24 h-on schedule covering only the
+/// pre-sensor stretch lit. Every chart carries the same timeline.
 #[tokio::test]
-async fn grow_history_shades_nights_from_the_bound_light_history() {
+async fn grow_history_strip_follows_the_bound_light_history() {
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     wait_connected(&bridge).await;
@@ -2473,15 +2499,17 @@ async fn grow_history_shades_nights_from_the_bound_light_history() {
     assert_eq!(body["degraded"], false, "the mock Supervisor is reachable");
 
     let to = leaflog_core::chart::parse_epoch(body["series"]["to"].as_str().unwrap()).unwrap();
-    let nights = body["nights"].as_array().expect("nights present");
+    let light = body["light"].as_array().expect("light timeline present");
+    assert!(
+        light.iter().any(|entry| entry["on"] == true),
+        "the pre-sensor stretch is lit by the schedule: {light:?}"
+    );
+    let nights = nights_of(&body);
     assert_eq!(
         nights.len(),
         2,
         "the staircase's two dark stretches, schedule-lit prefix"
     );
-    for entry in nights {
-        assert_eq!(entry["on"], false);
-    }
     // The mock stamps and the response `now` run off slightly
     // different clocks; a two-minute slack absorbs the drift.
     let slack = 120;
@@ -2497,8 +2525,8 @@ async fn grow_history_shades_nights_from_the_bound_light_history() {
         "second dark stretch [now−18 h, now]: got [{second_start}, {second_end}) with to {to}"
     );
 
-    // Every Air role shades the same timeline — CO₂ here; the
-    // root-zone roles stay bare (asserted by the unbound test).
+    // Every chart reads the same timeline — CO₂ here; the
+    // root-zone roles carry it too (asserted by the unbound test).
     let co2: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=co2&window=day"
@@ -2514,21 +2542,225 @@ async fn grow_history_shades_nights_from_the_bound_light_history() {
     // with the same slack the bounds checks above use rather than
     // demanding byte equality (which made this test fail whenever the
     // two requests straddled a second boundary).
-    let co2_nights = co2["nights"].as_array().expect("co2 nights present");
+    let co2_nights = nights_of(&co2);
     assert_eq!(
         co2_nights.len(),
         nights.len(),
-        "Air roles share the shading"
+        "every chart shares the timeline"
     );
-    for (air, co2_night) in nights.iter().zip(co2_nights) {
-        assert_eq!(air["on"], co2_night["on"], "Air roles share the shading");
+    for (air, co2_night) in nights.iter().zip(&co2_nights) {
         let (air_start, air_end) = night_bounds(air);
         let (co2_start, co2_end) = night_bounds(co2_night);
         assert!(
             (air_start - co2_start).abs() <= slack && (air_end - co2_end).abs() <= slack,
-            "Air roles share the shading: temperature [{air_start}, {air_end}) vs co2 [{co2_start}, {co2_end})"
+            "every chart shares the timeline: temperature [{air_start}, {air_end}) vs co2 [{co2_start}, {co2_end})"
         );
     }
+}
+
+/// A Reference reading bound beside the tent's sensor is captured at
+/// log time under the same role's reference scope (D196): the tent
+/// series never reads it, and the reference chart never reads the
+/// tent's snapshots.
+#[tokio::test]
+async fn auto_capture_snapshots_the_reference_reading_under_its_role() {
+    let (mock_url, _mock) = spawn_mock().await;
+    let (base, db, bridge) = spawn_api(&mock_url).await;
+    wait_connected(&bridge).await;
+    let client = reqwest::Client::new();
+    let grow_id = create_grow(&base).await;
+
+    let saved: Value = client
+        .put(format!("{base}/api/grows/{grow_id}/bindings"))
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature" },
+            "references": { "temperature": "sensor.room_temperature" },
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        saved["references"]["temperature"],
+        "sensor.room_temperature"
+    );
+
+    // The resubscription after the save restarts the socket: wait
+    // for both entities to be live before the capture.
+    for _ in 0..60 {
+        let live = bridge.live_now();
+        if live.entities.contains_key("sensor.room_temperature")
+            && live.entities.contains_key("sensor.grow_temperature")
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let entry: Value = client
+        .post(format!("{base}/api/grows/{grow_id}/actions"))
+        .json(&json!({
+            "plant_ids": [], "occurred_at": "2026-11-08T10:00:00Z",
+            "action_type": "water", "details": {}, "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let entry_id = entry["id"].as_str().unwrap().to_owned();
+    let grow = grow_id.clone();
+    let (snapshots, tent, reference) = db
+        .with(move |conn| {
+            let snapshots = leaflog_backend::store::sensors::snapshots_for(conn, &entry_id)?;
+            let tent =
+                leaflog_backend::store::sensors::snapshots_for_role(conn, &grow, "temperature")?;
+            let reference = leaflog_backend::store::sensors::reference_snapshots_for_role(
+                conn,
+                &grow,
+                "temperature",
+            )?;
+            Ok::<_, leaflog_backend::db::StoreError>((snapshots, tent, reference))
+        })
+        .await
+        .unwrap();
+    let room = snapshots
+        .iter()
+        .find(|snapshot| snapshot.entity_id == "sensor.room_temperature")
+        .expect("the reference entity is captured");
+    assert_eq!(room.role, "temperature");
+    assert_eq!(
+        room.scope,
+        leaflog_backend::store::sensors::Scope::Reference
+    );
+    assert_eq!(room.unit.as_deref(), Some("°C"));
+    assert_eq!(
+        reference.len(),
+        1,
+        "the reference scope holds it: {reference:?}"
+    );
+    assert_eq!(reference[0].entity_id, "sensor.room_temperature");
+    assert!(
+        tent.iter()
+            .all(|snapshot| snapshot.entity_id == "sensor.grow_temperature"),
+        "the tent scope never reads the reference: {tent:?}"
+    );
+}
+
+/// The chart carries a Reference reading only when one is bound and
+/// has data in the window (D196): the raw and mean series ride beside
+/// the tent's, smoothed the same way; an unbound role or a bound
+/// reference without points draws nothing — no empty slot.
+#[tokio::test]
+async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
+    let (mock_url, _mock) = spawn_mock().await;
+    let (base, _db, bridge) = spawn_api(&mock_url).await;
+    wait_connected(&bridge).await;
+    let client = reqwest::Client::new();
+    let grow_id = create_grow(&base).await;
+    let fetch = |role: &'static str| {
+        let client = &client;
+        let base = &base;
+        let grow_id = grow_id.as_str();
+        async move {
+            client
+                .get(format!(
+                    "{base}/api/grows/{grow_id}/history?role={role}&window=day"
+                ))
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+
+    client
+        .put(format!("{base}/api/grows/{grow_id}/bindings"))
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature", "humidity": "sensor.grow_humidity" },
+        }))
+        .send()
+        .await
+        .unwrap();
+    let unbound = fetch("temperature").await;
+    assert_eq!(
+        unbound["degraded"], false,
+        "the mock Supervisor is reachable"
+    );
+    assert_eq!(unbound["reference"], Value::Null, "no binding, no series");
+
+    // A reference bound to a role that reports nothing in the window
+    // is still no series (humidity's reference entity has no data
+    // path here: the room fixture is a temperature).
+    client
+        .put(format!("{base}/api/grows/{grow_id}/bindings"))
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature", "humidity": "sensor.grow_humidity" },
+            "references": { "temperature": "sensor.room_temperature" },
+        }))
+        .send()
+        .await
+        .unwrap();
+    let bound = fetch("temperature").await;
+    let raw = bound["reference"]["series"]["points"]
+        .as_array()
+        .expect("the reference series is present");
+    let tent = bound["series"]["points"].as_array().unwrap();
+    // The mock anchors its history loop at the request time and
+    // stamps its first object with a far-past last_changed, so the
+    // day window keeps the same stretch of both entities' loops.
+    assert!(raw.len() >= 11, "the mock's history loop: {raw:?}");
+    assert_eq!(raw.len(), tent.len(), "both loops span the window alike");
+    assert!(
+        raw.iter().all(|point| point["source"] == "ha"),
+        "the reference entity's own history: {raw:?}"
+    );
+    for (room, tent_point) in raw.iter().zip(tent) {
+        let room_value = room["value"].as_f64().unwrap();
+        let tent_value = tent_point["value"].as_f64().unwrap();
+        assert!(
+            tent_value - room_value > 3.0 && tent_value - room_value < 5.0,
+            "the room trails the tent by four degrees: {tent_value} vs {room_value}"
+        );
+    }
+
+    // The mean is smoothed like the tent's: the mock's points sit two
+    // hours apart, wider than the day window's 30-minute mean, so
+    // every mean point equals its own reading at the same instant.
+    let mean = bound["reference"]["mean"]["points"].as_array().unwrap();
+    assert_eq!(mean.len(), raw.len());
+    for (mean_point, raw_point) in mean.iter().zip(raw) {
+        assert_eq!(mean_point["at"], raw_point["at"]);
+        assert_eq!(mean_point["value"], raw_point["value"]);
+        assert_eq!(mean_point["source"], "derived");
+    }
+    let tent_mean = bound["mean"]["points"].as_array().unwrap();
+    assert_eq!(
+        tent_mean.len(),
+        tent.len(),
+        "the tent's main line is its mean"
+    );
+    assert!(
+        tent_mean.iter().all(|point| point["source"] == "derived"),
+        "{tent_mean:?}"
+    );
+    assert_eq!(
+        bound["reference"]["series"]["from"],
+        bound["series"]["from"]
+    );
+    assert_eq!(bound["reference"]["series"]["to"], bound["series"]["to"]);
+
+    let humidity = fetch("humidity").await;
+    assert_eq!(
+        humidity["reference"],
+        Value::Null,
+        "an unbound role has no reference"
+    );
 }
 
 // --- Locale endpoint (D112) ----------------------------------------------
@@ -2835,13 +3067,13 @@ async fn the_dead_light_stance_drives_the_coach_dark() {
     drop(db);
 }
 
-/// The same stance rules the history-derived night shading: the mock's
-/// flaky plug light went `unavailable` 28 h ago and came back on 4 h
-/// ago. Without the stance that stretch is a gap holding the last lit
-/// state; with it the dead stretch is shaded dark (D159), as the
+/// The same stance rules the history-derived strip: the mock's flaky
+/// plug light went `unavailable` 28 h ago and came back on 4 h ago.
+/// Without the stance that stretch is a gap holding the last lit
+/// state; with it the dead stretch reads as night (D159), as the
 /// coach reads it.
 #[tokio::test]
-async fn the_dead_light_stance_shades_the_history_nights_dark() {
+async fn the_dead_light_stance_strips_the_history_nights_dark() {
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     wait_connected(&bridge).await;
@@ -2898,7 +3130,7 @@ async fn the_dead_light_stance_shades_the_history_nights_dark() {
             assert_eq!(body["degraded"], false, "the mock Supervisor is reachable");
             (
                 leaflog_core::chart::parse_epoch(body["series"]["to"].as_str().unwrap()).unwrap(),
-                body["nights"].as_array().expect("nights present").to_vec(),
+                nights_of(&body),
             )
         }
     };

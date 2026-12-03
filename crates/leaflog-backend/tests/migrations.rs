@@ -473,6 +473,90 @@ async fn v14_adds_grow_columns_without_touching_existing_grows() {
     .expect("V14 column assertions");
 }
 
+/// V24 (Reference readings, D196): the binding table is rebuilt
+/// around a scope without losing a row — existing bindings read as
+/// the tent binding, a reference row sits beside them under the same
+/// role, and snapshots default to the tent scope.
+#[tokio::test]
+async fn v24_scopes_bindings_and_snapshots_without_touching_existing_rows() {
+    const GROW: &str = "01GROWPRESCOPE000000000";
+    let temp = TempDb::new("v24-scope");
+    let path = temp.path();
+    {
+        let mut conn = Connection::open(&path).expect("open at V23");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("pragmas");
+        db::embedded::migrations::runner()
+            .set_target(Target::Version(23))
+            .run(&mut conn)
+            .expect("apply through V23");
+        conn.execute_batch(
+            "INSERT INTO grow (id, name, substrate, started_on,
+                 status, notes, created_at, updated_at)
+             VALUES ('01GROWPRESCOPE000000000', 'Pre-scope run', 'soil',
+                     '2026-09-01', 'active', NULL,
+                     '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z');
+             INSERT INTO sensor_binding (grow_id, role, entity_id, updated_at)
+             VALUES ('01GROWPRESCOPE000000000', 'temperature', 'sensor.grow_temperature',
+                     '2026-09-01T00:00:00Z');",
+        )
+        .expect("pre-V24 rows");
+    }
+
+    let db = Db::open(&path).expect("V24 applies on boot");
+    let status = db::migrate_status(&path).expect("migration status");
+    assert!(
+        status.pending.is_empty(),
+        "nothing left pending after boot: {:?}",
+        status.pending
+    );
+    assert!(
+        status
+            .applied
+            .iter()
+            .any(|migration| migration.version == 24 && migration.name == "binding_scope")
+    );
+
+    db.with(|conn| -> Result<(), StoreError> {
+        let bindings = store::sensors::list(conn, GROW).expect("bindings load");
+        assert_eq!(
+            bindings.get("temperature").map(String::as_str),
+            Some("sensor.grow_temperature")
+        );
+        assert!(
+            store::sensors::list_references(conn, GROW)
+                .expect("references load")
+                .is_empty()
+        );
+        let scope: String = conn.query_row(
+            "SELECT scope FROM sensor_binding WHERE grow_id = ?1",
+            [GROW],
+            |row| row.get(0),
+        )?;
+        assert_eq!(scope, "tent");
+        conn.execute(
+            "INSERT INTO sensor_binding (grow_id, scope, role, entity_id, updated_at)
+             VALUES (?1, 'reference', 'temperature', 'sensor.room_temperature',
+                     '2026-09-01T00:00:00Z')",
+            [GROW],
+        )?;
+        let references = store::sensors::list_references(conn, GROW).expect("references load");
+        assert_eq!(
+            references.get("temperature").map(String::as_str),
+            Some("sensor.room_temperature")
+        );
+        let snapshot_default: String = conn.query_row(
+            "SELECT dflt_value FROM pragma_table_info('sensor_snapshot') WHERE name = 'scope'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(snapshot_default, "'tent'");
+        Ok(())
+    })
+    .await
+    .expect("V24 scope assertions");
+}
+
 /// V17 (strain-catalogue removal): every grow formerly linked to a
 /// strain emerges from the migration with the strain's name as its
 /// free-text label and the strain's photoperiod behaviour; labels and

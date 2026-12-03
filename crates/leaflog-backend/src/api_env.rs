@@ -33,6 +33,8 @@ pub struct EnvSnapshot {
     /// unavailable is reported here so the UI marks the dead tile and
     /// offers the rebind affordance instead of silently missing data.
     pub bindings: Vec<BindingStatus>,
+    /// The same status for every Reference reading (D196).
+    pub references: Vec<BindingStatus>,
     /// Air temperature, °C (from bound sensor; None when offline).
     pub temperature_c: Option<f64>,
     /// Relative humidity, %.
@@ -108,22 +110,27 @@ pub(crate) fn snapshot(
     // Temperature and humidity from the bound sensors, with
     // each binding's drift status beside them (spec §4.1).
     let bindings = store::sensors::list(conn, id)?;
+    let references = store::sensors::list_references(conn, id)?;
     let temp_entity = bindings.get(Role::Temperature.label());
     let humidity_entity = bindings.get(Role::Humidity.label());
-    let drift = bindings
-        .iter()
-        .filter_map(|(role, entity_id)| {
-            let parsed = Role::from_label(role);
-            if parsed.is_none() {
-                warn!("ignoring stored binding with unknown role {role}");
-            }
-            parsed.map(|role| BindingStatus {
-                role,
-                entity_id: entity_id.clone(),
-                available: entity_available(live.entities.get(entity_id)),
+    let statuses = |bound: &store::sensors::Bindings| {
+        bound
+            .iter()
+            .filter_map(|(role, entity_id)| {
+                let parsed = Role::from_label(role);
+                if parsed.is_none() {
+                    warn!("ignoring stored binding with unknown role {role}");
+                }
+                parsed.map(|role| BindingStatus {
+                    role,
+                    entity_id: entity_id.clone(),
+                    available: entity_available(live.entities.get(entity_id)),
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    };
+    let drift = statuses(&bindings);
+    let reference_drift = statuses(&references);
     let temperature_c = temp_entity
         .and_then(|e| live.entities.get(e))
         .and_then(crate::ha::LiveEntity::temperature_c);
@@ -154,6 +161,7 @@ pub(crate) fn snapshot(
 
     Ok(EnvSnapshot {
         bindings: drift,
+        references: reference_drift,
         temperature_c,
         humidity_pct,
         vpd_kpa: vpd,
