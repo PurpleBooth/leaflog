@@ -14,6 +14,10 @@ _Avoid_: Channel, sensor mapping
 The kind of reading a binding provides (temperature, humidity, CO₂, soil moisture, light, reservoir pH, reservoir EC). A chart can also take a role no binding provides: VPD, derived from temperature and humidity, and the pH and EC pairs that chart a log entry's input next to its runoff.
 _Avoid_: Sensor type, channel kind
 
+**Reading**:
+What a bound entity reports at one instant: a number, an on/off state, a text, or the dead states unavailable and unknown. A reading is the raw material a Role's chart and tiles are built from; the measurement a grower types into an entry is a Fact, not a reading.
+_Avoid_: Value, measurement, state (that is the entity's string before it is classified)
+
 **Dead binding**:
 A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data" — except a light under the grow's dead-light stance (D159), where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day (D165).
 _Avoid_: Broken sensor
@@ -65,8 +69,16 @@ The sequence products go into the watering can: the Feeding schedule's row order
 _Avoid_: Row order, sort order, sequence
 
 **Day count**:
-Elapsed days since the grow started, shown against the expected total (e.g. 2 / 150).
+Elapsed days since the grow started, shown against the expected total (e.g. 2 / 150). The Day count of an entry's or photo's date is what the diary stores beside it as its grow day.
 _Avoid_: Grow age, progress
+
+**Grow clock**:
+The one rule that places an instant on a grow's calendar: the grow's local date under its timezone and that date's Day count. Every dated row — entry, photo, feed plan day — reads the same clock; nothing counts days in UTC.
+_Avoid_: Day calculator, date math, timestamp
+
+**Timeline**:
+The grow's phase windows re-anchored by the logged actuals (a Flip or Harvest pins a boundary), together with the one write path that moves them. A logged, edited or deleted entry, or an edited grow, re-dates the dated rows, re-derives their cached phases and re-fits the Fitted schedule — all in one transaction. The forecast, the chart bands, the Light Cycle and every stored phase read these windows.
+_Avoid_: Phase cache (that is the derived column), schedule (that is the Feeding schedule or Light Cycle)
 
 **Phase day**:
 Days elapsed in the current phase, counted from its transition event: day 0 is the transition day. Before any phase event it equals the Day count.
@@ -91,6 +103,14 @@ _Avoid_: Quick-add form (the form's element only), draft form, entry state
 **Fact**:
 A structured value logged with an action: the watering can's volume, pH and EC, a plant or canopy height, the dimmer and trichome percentages, the wet weight, or a feed's recipe. Each action type has one fact table (which facts it can carry, in entry order); the same table drives the entry form, the timeline's fact grid and the remembered last-used values.
 _Avoid_: Detail, measurement (that is a reading), field
+
+**Action group**:
+One of the quick-add dialog's five headings — Watering, Plant care, Environment, Observations, Milestones — that an action type belongs to. Membership and heading order are the action type's own table; the dialog only renders it.
+_Avoid_: Category, section, chip group
+
+**Coach tip**:
+One phase-coach hint: a code naming which tip applies (the VPD band, the medium's watering rhythm, the late-flower RH drop …) plus the numbers it interpolates. The core answers the code and the numbers; the sentence itself comes from the Locale catalog in the grower's language.
+_Avoid_: Recommendation (that is the lamp advisor's output), rule, message
 
 **Photoperiod**:
 A grow whose plant flowers only when light hours drop. Its vegetative time is whatever the grower allows — there is no default length.

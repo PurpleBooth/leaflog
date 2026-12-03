@@ -4,6 +4,241 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-03 — Coach tips are codes and parameters (D195)
+
+### D195: `CoachTip` is `{ code: TipCode, params: TipParams }` — the core answers which tip applies and the numbers it interpolates, the catalogue (`env.tip.<code>`) carries every sentence, and the lamp advice stays numeric
+- Before: `coach_tips` formatted English sentences (`format!("Keep VPD {vpd_min:.1}–…")`) into
+  `CoachTip { title, why, code: &'static str }`; the frontend matched the code and ignored the
+  prose, which therefore reached a reader through no path at all.
+- Now: `TipCode` (serde snake_case, ten variants) and `TipParams` (`vpd_min_kpa`, `vpd_max_kpa`,
+  `length_min_in`, `length_max_in`, `temp_min_c`, `temp_max_c`, all `Option`) are the wire;
+  `params` defaults when absent, so older responses and the e2e mocks still parse. The response's
+  `light_on` keeps choosing `env.tip.vpd_when_on`/`vpd_when_off` — `coach_tips(phase, substrate)`
+  no longer takes the light state. The English texts are the former `format!` output verbatim;
+  German follows de.json's impersonal voice.
+- The frontend falls back to the phase table (`vpd_band`) and to the former default depths and
+  drying range when a parameter is absent: the same constants the core emits, so the fallback
+  only serves a response that predates the parameters.
+- Backend tests at the interfaces that had none: `assets::sanitize` keeps nested paths and
+  rejects backslashes; the observed reality merges a grower's light snapshot into the HA
+  staircase through the light-cycle GET (13 daily hours from 2 HA hours + 10 snapshot hours).
+- Pinned by `leaflog-core` `env::tests::coach_tips_follow_the_phase_and_substrate`,
+  `coach_tip_params_carry_the_interpolated_values`, `coach_tip_wire_shape_is_code_and_params`;
+  `leaflog-frontend` `component_tests::dashboard_tests::coach_card_*`;
+  `leaflog-backend` `tests/ha.rs::coach_tips_follow_the_bound_light_state`,
+  `tests/ha.rs::observed_reality_merges_snapshots_into_the_ha_history`,
+  `tests/light_cycle.rs::coach_*`.
+
+## 2026-12-03 — Side requests go through the Loader (D193)
+
+### D193: every second or third request a page makes loads through `Loader::side_get` under the page's own cycle instead of a hand-rolled `match` on `loader::get`; chart series go by `SeriesName`, and `non_empty`/`decimal_style` exist once
+- Before: eleven pages hand-rolled `match get(..) { Ok(d) => set, Err(f) => error.set(failure_text(f)) }`
+  with their own busy/error pair; `bindings.rs` had no Loader and swallowed the entity list's
+  failure into an empty list; the light-cycle page, `BandEditor` and `LocaleChain` raised nothing.
+- Now: `side_get` takes the request's path and a setter for its data and follows the first
+  request's cycle — a failed load raises the page banner and Retry re-issues every request, a
+  response from an abandoned cycle is dropped, a side failure raises the same banner. An effect
+  that reacts to a failed load therefore keys on `loading()` falling, never on the error text: the
+  failed side request would re-trigger it without end. Callers: bindings (entities), settings,
+  light cycle, onboarding, the history chart's bindings fallback, the grow form's schedule
+  library, `LocaleChain` (a poll: no banner, the next poll asks again; the language override now
+  primes on the first successful report — a failed first report used to drop it for good).
+- Left raw on purpose: the schedule save's refit list (`unwrap_or_default`) is a best-effort
+  sub-step of a mutation, not a page request.
+- `SeriesName { Readings, Events, Night }` with `wire()`/`from_wire()` replaces the two string
+  constants; click routing and tooltips match on it (`tooltip_text` is the pure seam).
+- `non_empty` and `decimal_style` live in `lib.rs` alone; the schedule editor trims before
+  calling `non_empty`, as its local copy did.
+- Pinned by `loader_tests` (stale cycle, side failure), `bindings_tests` (entities failure shows
+  the banner), `light_cycle_fetch_failure_shows_the_error_banner`,
+  `a_failed_history_asks_the_bindings_fallback_once`, `tooltip_routes_by_wire_series_name`.
+
+## 2026-12-03 — The entry machine owns the phase pick and dialog state (D194)
+
+### D194: `EntryDraft` holds the quick-add dialog's open flag and the Phase pick (`pick_phase`, `pick_date`) beside the Entry draft, and `GrowDetail` keeps only the grow-level signals
+- Before: `grows.rs` kept six `RwSignal`s around one `EntryDraft` — `selected_plants`, `timezone`
+  and four that only the entry form, the quick-add dialog and the phase picker touched.
+- Now: `open_dialog`, `close_dialog` (a pick), `dialog_closed` (the dialog's own `close` event
+  syncs the flag only), `open_phase_pick(phase)` (closes the Entry form and the dialog, clears the
+  day, focuses `#phase-picker` — D073, D148), `close_phase_pick()` (Cancel and a recorded pick),
+  plus `phase_pick()` / `pick_date()` for the form's bindings. `quick_add::pickers(entry)` builds
+  the two callbacks; the bar and the dialog take the `EntryDraft` instead of four signals.
+- The `#phase-picker` form, its Cancel button and the Flowering mapping are unchanged; the e2e
+  phase-picker oracle stays as it was.
+- Pinned by `quick_add_set_phase_closes_the_dialog_and_opens_the_phase_pick`, the rest of
+  `quick_add_tests`, `grows_tests` and `entry_draft_tests`.
+
+## 2026-12-03 — RoleSpec and ActionType carry their display tables (D192)
+
+### D192: `RoleSpec` carries `display_order` and `chips_when_unbound`, `Role::card_order()` derives the Environment section's card list from them, and `ActionType::group()` answers an `ActionGroup` whose membership and order are the quick-add dialog's five groups — the frontend keeps presentation alone (icons, catalogue keys)
+- Before: `env_section.rs` re-enumerated seven Roles in `SECTION_CHARTS` with a chips flag the
+  core table lacked; `quick_add.rs` held a `GroupKey` table beside its icon table; an 18th
+  `ActionType` touched both plus `labels.rs`.
+- Now: today's behaviour, encoded once. Card order Temperature 1, Humidity 2, VPD 3, CO₂ 4, Soil
+  moisture 5, pH 6, EC 7; `display_order == 0` means no card (light, the mixing roles). Chips when
+  unbound: Temperature, Humidity, CO₂, Soil moisture. The Air/Root zone split keeps reading
+  `RoleSpec::group`, so the backend's light-timeline gate and the section share one table.
+- `ActionGroup::ALL` is the dialog's heading order (Watering, Plant care, Environment,
+  Observations, Milestones); within a group the chips keep `ActionType::all()`'s order, so Phase
+  change stays last (D148). `labels.rs` maps the groups onto the existing `quick_add.group_*`
+  keys (ADR 0003); no catalogue key or string changed. `card_order()` is not `const`:
+  `usize::from(u8)` is not callable in a const fn on stable.
+- An 18th `ActionType` now touches `actions.rs` (variant, group, facts) and the two frontend
+  label/icon arms; a new Role's tables grow in `role.rs` alone.
+Pinned by core `role.rs` (`the_card_order_is_the_tables_display_order`,
+`a_card_position_belongs_to_a_charted_role_alone`, `only_bindable_card_roles_chip_when_unbound`)
+and `actions.rs` (`the_groups_carry_the_dialog_membership_in_chip_order`), frontend `labels.rs`
+(`action_group_headings_map_in_dialog_order`), `env_section.rs`
+(`the_section_lists_the_cards_in_card_order`, `the_section_splits_cards_along_the_core_chart_groups`),
+the component test `env_section_tests::the_section_renders_its_cards_in_card_order`, and the e2e
+oracles (17 dialog buttons, five headings, Air then Root zone), unchanged.
+
+## 2026-12-03 — GrowInput and ActionInput validate themselves (D191)
+
+### D191: `GrowInput::validate`, `PlantInput::validate` and `ActionInput::validate` are core methods answering `Result<(), InputError>` — the rules the grow handlers held, in their order, with `InputError`'s `Display` the detail the 400 carries — and `occurred_at` stays with the API's wire reader
+- Before: `api_grows.rs` kept `validate_grow`, `validate_action`, `validate_action_plants` and two
+  inline plant checks; the HA auto-log wrote an `ActionInput` without passing any of them.
+- Now: every handler calls the type's rules ahead of its `timeline::apply` write, the plant
+  association inside that transaction; the auto-log writer validates too (`TimelineError::Input`).
+  `ActionInput::validate_plants(&[Plant])` takes the grow's plants — the handler resolves every
+  id first, so an unknown id stays a 404.
+- `occurred_at` is not a rule of the type: reading it depends on the `local_time` flag and the
+  canonical zone, and `time` and jiff accept different edges (fractions over nine digits,
+  offsets without a colon); `read_occurred_at` keeps it on the wire, with its texts. Both frontend
+  write paths send `local_time=true`: the entry form and the Phase pick (its noon is the grower's
+  noon, so a UTC+13 pick lands on the chosen Day).
+- `started_on` is checked in its exact wire shape (four year digits, a leading sign allowed as
+  the `time` reader took it) by core's `parse_calendar_date`, because jiff's `Date` parser also
+  takes `20240101` and `2024-01-01T00:00:00`.
+- Edges: creating a plant with a negative harvest weight is now a 400 (the update already was);
+  an entry naming both a foreign and a missing plant is a 404 (was a 400).
+- The Entry draft does not pre-validate: the browser shows the backend's text, catalogue wrapper
+  included — a frontend key for that wrapper is a catalogue change, not a validation one.
+
+Pinned by core `grows.rs` (`*_reports_the_first_broken_rule_in_api_order`,
+`started_on_is_a_calendar_date_in_its_exact_shape`, `action_input_plants_must_be_the_grows_plants`)
+and `tests/api.rs` (`rejected_inputs_carry_the_rule_text_in_rule_order`).
+
+## 2026-12-03 — the Light Cycle staircase lives in `light_timeline` (D190)
+
+### D190: the Light Cycle staircase family — `LightInterval`, `schedule_light_periods`, `schedule_light_on_at`, `sensor_light_periods`, `resolve_light_periods`, `light_value_is_on`, `build_light_bands` and its merge helpers — is core module `light_timeline`; `chart.rs` keeps the window/series arithmetic, the plain bands, VPD and the markers
+- Before: `chart.rs` filed four concerns in 2,086 lines, 56 % of them tests; the staircase sat
+  between the bands and the VPD derivation with a rule comment as its only border.
+- Now: a pure move — no signature or behaviour change; the family's 23 tests moved with it as
+  `light_timeline::tests`. `chart::format_epoch` became `pub(crate)` for the new module;
+  `chart_pipeline`, `api_chart` and `api_env` import from `light_timeline`, and so does the
+  frontend chart-option test that builds a `LightInterval`. `chart.rs` is 893 lines.
+- ADR 0002 holds unchanged: the staircase observes reality and never actuates.
+
+Pinned by `light_timeline.rs` (`schedule_periods_*`, `light_on_at_*`, `sensor_periods_*`,
+`resolve_*`, `bands_*`) — the tests that pinned the family in `chart.rs` before the move.
+
+## 2026-12-03 — timeline windows are the one Phase lookup; one grow clock (D189)
+
+### D189: the backend's timeline windows (`timeline::windows`) are the only Phase lookup — `forecast::phase_at(&windows, day)` answers which phase a grow day is in, chart bands take the windows projected to boundaries once per request (`chart_pipeline::phase_spans`), the Light Cycle schedule reads the windows too, and the grow clock is `timeline::local_date`/`grow_day` over `tz::local_date`
+- Before: three rules decided a day's phase — the backend timeline (D169), `chart.rs`'s private
+  `phase_at` over epoch spans and its own `phase_spans` re-derivation — and the story handler dated
+  entries with a jiff calendar of its own.
+- Now: `timeline::phase_at` is core `forecast::phase_at` (the last window starting at or before the
+  day wins; Germination before the first). `chart::PhaseSpan` is an epoch boundary, built only by
+  `chart_pipeline::phase_spans(started_on, tz, &windows)`; `schedule_light_periods`,
+  `schedule_light_on_at` and `resolve_light_timeline` take the windows. `timeline::windows_from`
+  lets the forecast endpoint share its actuals with the Phase day (D104), which keeps its event anchor.
+- `PhaseSpan` is not on the wire: it carries no serde derives.
+- `api_story` dates entries through `timeline::local_date` (UTC fallback for unknown zones); jiff's
+  `TimeZone` stays for the page's midnight arithmetic only.
+- DST is proved once, in `tz.rs`; the chart tests pin band boundaries, not the calendar.
+
+Pinned by `tests/api.rs` (`a_flip_edit_moves_the_bands_chips_and_gantt_windows_together`), core
+`forecast.rs` (`phase_at_walks_the_windows`), `chart_pipeline.rs` (`phase_spans_*`) and `tz.rs`
+(`day_number_on_date_counts_calendar_days_and_floors_at_zero`).
+
+## 2026-12-03 — the Supervisor socket dialect sits behind the typed bridge (D186)
+
+### D186: `ha/socket.rs` is the only place that speaks the Supervisor WebSocket dialect (the `auth` handshake, `subscribe_entities` and its `a`/`c`/`r` event shapes, ping and reconnect backoff); `ha/mod.rs` keeps the typed `HaBridge` the handlers use and owns the adapter, so no caller sees a socket
+
+- Before: one 1,384-line `ha.rs` held five interfaces. The reconnect loop, the diff parser and the
+  REST bridge shared one file with the live wire types and a database writer.
+- Now: `SocketAdapter { end: SocketEnd, config: ConfigRefresh }` runs as the bridge's task and
+  publishes `LiveData` through the bridge's watch channel. Every state change it applies leaves as a
+  `StateChange` on `HaBridge::state_changes()`, a broadcast channel that never blocks the socket.
+- `HaBridge::spawn` and `spawn_with_heartbeat` take no `Db`: the bridge reads HA and writes nothing.
+- `HistoryPoint` stays in the backend: only the backend reads history.
+
+Pinned by `tests/ha.rs` (`bridge_reconnects_after_the_socket_drops`,
+`bindings_put_while_connected_resubscribes_and_lands_the_states`,
+`a_socket_silent_past_the_idle_limit_is_dropped_and_replaced`) and `ha/socket.rs`
+(`a_state_changed_payload_with_unavailable_reads_as_the_typed_reading`).
+
+## 2026-12-03 — auto-log is an HA-sourced write next to the alerts writer (D187)
+
+### D187: the light auto-log lives in `alerts.rs` — the module that already consumes HA state — and writes through `timeline::apply` (D184) like every other entry
+
+- Before: `auto_log_light_change` sat in `ha.rs`, debounce and all, and composed the entry row by
+  hand (grow day, phase, `actions::create`).
+- Now: `alerts::spawn` also drains `bridge.state_changes()`, keeps the 60 s `(entity, state)`
+  debounce (audit D145), and logs one `lights` entry per grow bound to the light through
+  `TimelineMove::Action` in one transaction, unless `auto_log_ha_events` is off. The HA timezone is
+  read when the entry is written; UTC when none is known.
+- Visible change: a grow whose start date has no valid day, or that vanished between the binding
+  read and the write, now skips the entry with a logged warning instead of logging on day 0 or
+  silently continuing.
+
+Pinned by `alerts.rs` (`a_light_change_logs_each_bound_grow_unless_opted_out`).
+
+## 2026-12-03 — leaflog-core owns the live wire types (D188)
+
+### D188: `LiveEntity`, `Reading` and `LiveData` live in `leaflog_core::ha`, declared once; the backend (`ha` module) and the frontend (`api.rs`, like `GrowHistory`) re-export them instead of mirroring the struct
+
+- Before: `LiveData`/`LiveEntity` were declared twice with the same field names, and `Reading`
+  lived in the backend only.
+- The JSON stays byte-identical: no `rename_all`, no defaults, `Reading` keeps its externally
+  tagged shape (``{"Number":24.3}``). `serde_json` becomes a regular dependency of the core crate.
+
+Pinned by `leaflog-core` `ha.rs` (`a_live_entity_round_trips_through_json_with_todays_field_names`,
+`readings_keep_their_wire_shapes`) and `tests/ha.rs` (`live_data_flows_from_mock_to_sse`).
+
+## 2026-12-03 — one module owns every write that moves the timeline (D184)
+
+### D184: `timeline::apply(tx, &TimelineMove, timezone)` is the only way a handler logs, edits or deletes an entry or creates or edits a grow — it owns the order row write → re-date on a changed start date → re-derive the cached phases → `fit_or_clear`, so all of it lands in one transaction
+
+- Before: five handlers in `api_grows.rs` composed `redate` / `rederive_phases` / `fit_or_clear` by
+  hand, and the create, edit and delete paths committed the row first and re-fitted the plan in a
+  second transaction — a failing refit left a moved flip beside a stale plan.
+- Now: `TimelineMove::{Action, EditAction, DeleteAction, Grow}`; `apply` resolves the grow inside
+  the transaction (an edit or a delete knows only its entry) and returns `Outcome::{Action, Deleted,
+  Grow}`. `TimelineError::{InvalidTimestamp, Store}` keeps the 400 / 404 / 500 mapping; the handlers
+  validate the plants inside the transaction and map the outcome.
+- Creating a grow is a move too (`Grow { id: None }`), so an assigned schedule fits in the same
+  transaction as the row (ADR 0004). A delete re-fits only when the removed type moved the timeline;
+  a grow edit always re-derives and re-fits, because photoperiod, veg plan and schedule change the
+  windows without touching the start date.
+- The Germination re-anchor (D098) stays create-only: it keys on `TimelineMove::Action`, never on
+  an edit, so PUT never moves the start date.
+- Visible change: a failed refit leaves the entry where it was (500, nothing moved) instead of
+  committing the move and failing afterwards.
+
+Pinned by `tests/grows.rs` (`a_flip_moved_to_an_earlier_day_redates_later_entries_and_refits_the_plan`,
+`a_failed_step_inside_a_timeline_move_rolls_the_whole_write_back`), `tests/api.rs`
+(`deleting_a_flip_rederives_the_chips`) and `tests/phase_pick.rs`
+(`germination_pick_rolls_back_whole_when_a_redate_step_fails`).
+
+## 2026-12-03 — dated rows are re-dated by one helper (D185)
+
+### D185: `store::dated_rows::DatedRows` names a dated-row table (table, timestamp column, select list) and its `redate`, `rephase`, `earliest_timestamp` and `list_in_interval` exist once for `action_log` and `photo`; `actions::earliest_timestamp`, `actions::list_for_story`, `photos::earliest_timestamp` and `photos::list_in_window` stay as thin calls
+
+- Before: `store/actions.rs` and `store/photos.rs` mirrored four functions over the same columns
+  (about 120 duplicated lines); the two half-open interval scans each carried their own slack note.
+- The module is private to the crate, so the descriptor never leaves `store`; `timeline` is the only
+  caller of `redate` and `rephase`, which lost their public wrappers. `actions::list_in_window` (the
+  chart's string-bounded, limited marker scan) is a different shape and stays.
+- `list_in_interval` reads the timestamp column itself for the exact half-open check, so a row
+  mapper needs no knowledge of the window.
+
+Pinned by `tests/api.rs` (`story_history_reads_only_the_rows_it_needs`,
+`a_late_flip_redates_the_cached_phases_and_its_edits_revert_them`) and `tests/grows.rs`
+(`editing_the_start_date_redates_entries_and_rederives_their_phases`).
+
 ## 2026-12-02 — a story reload clears the days before it fetches (D183)
 
 ### D183: `Story`'s window-replacing load empties `pages` before it fetches, because the day rows are a `<For>` keyed by date and a kept key keeps its row's rendered entries and photos
@@ -4717,7 +4952,7 @@ once per crate.
 | leaflog-core | fn `env::advisor_watts` | `clippy::cast_possible_truncation`, `clippy::cast_sign_loss` | The value is rounded and floored at 1 before the cast, and f64→u32 casts saturate rather than wrap |
 | leaflog-core | fn `forecast::add` | `clippy::too_many_arguments` | Phase-window builder takes windows, phase, start, three lengths, two flags; grouping would obscure the call sites |
 | leaflog-core | `chart.rs` fn `parse_ha_epoch` | `clippy::cast_possible_truncation` | HA timestamps are whole seconds inside a bounded range, so the floor is exact |
-| leaflog-core | `chart.rs` fn `push_merged` | `clippy::float_cmp`, `clippy::suspicious_operation_groupings` | Range edges are preset constants copied bit-identical (D074); `end == start` is the butt-join check |
+| leaflog-core | `light_timeline.rs` fn `push_merged` | `clippy::float_cmp`, `clippy::suspicious_operation_groupings` | Range edges are preset constants copied bit-identical (D074); `end == start` is the butt-join check |
 | leaflog-frontend | modules `api`, `component_tests` | `clippy::future_not_send` | WASM is single-threaded; gloo-net response types are not `Send` and `spawn_local` does not require it |
 | leaflog-frontend | `loader::get`, `loader::retry_once_after_timeout`, `loader::race_timeout`, `grows::Detail::fetch` | `clippy::future_not_send` | Same rationale as module `api`: every page GET races a timeout future (D180) |
 | leaflog-frontend | components in `lib.rs`, `ui.rs`, `settings.rs`, `Home`, and `EnvTile` in `dashboard.rs` | `clippy::must_use_candidate` | The Leptos `#[component]` macro drops a hand-written `#[must_use]`, so the lint fires on the generated function |
