@@ -35,7 +35,7 @@ The below-ground chart group on the grow page — soil moisture, pH, and EC — 
 _Avoid_: Substrate, medium, soil zone
 
 **Chart window**:
-The rolling time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
+The time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d, and the History page's run chart reads **Run** — the grow's start date to now, with no toggle. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
 _Avoid_: Day, Week, Month (as toggle captions), period
 
 **Light Cycle**:

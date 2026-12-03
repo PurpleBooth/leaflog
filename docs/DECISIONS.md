@@ -4,6 +4,72 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-03 — the Light Cycle editor previews each phase's day (D201)
+
+### D201: every phase's hours field on the Light Cycle editor carries a 2.5rem preview of that planned day — the lights-on staircase as a step line over the Day/Night strip — rebuilt from the validated draft as the grower types
+- The preview is the draft's own cycle: the editor validates its text fields live
+  (`build_input` → `validate`) into a `Memo<LightCycle>`; an invalid draft falls back to the
+  defaults, so the preview never blanks while a field is half-typed.
+- The day comes from the core: `light_cycle::day_light_intervals(cycle, phase, photoperiod,
+  midnight)` lays the phase's on block — the cycle's on time for that phase's hours — into the day
+  that starts at the browser's local midnight, wrapped around when the block crosses midnight and
+  merged when the hours fill the whole day. One rule, tested in the core, and the Gantt's light
+  row and the chart strips keep their own sources.
+- The chart is one `chart_option::light_preview_option` (the sparkline skeleton, 0–100 %, the
+  staircase with `step: "end"`, the strip at 3 px) mounted through `chart::mount_chart` as
+  `chart::LightPreview`; the synthetic `GrowHistory` it draws carries the same intervals as the
+  strip's pieces. The field label above it is the chart's label, so the preview prints no word
+  (D137).
+- Allow line: `clippy::cast_possible_truncation` on `chart::local_midnight` (epoch seconds of a
+  JavaScript `Date` always fit an `i64`).
+- Pinned by `light_cycle::tests::a_phase_day_wraps_the_on_block_around_midnight`,
+  `chart_option::tests::the_light_preview_draws_the_planned_staircase_over_the_strip`,
+  `light_cycle_tests::light_cycle_editor_previews_each_phase_day` and
+  e2e/src/13-light-cycle.spec.ts "every phase field previews its planned day".
+
+## 2026-12-03 — the History page draws each grow's run (D200)
+
+### D200: the History page's grow cards each carry one chart of the whole run — a new Chart window, Run, from the grow's start date to now, capped at 366 days — with the D196–D198 treatment, role chips for the five charted Roles, and lazy mounting per card
+- `ChartWindow::Run` is a window without a toggle: the backend spans it from the grow's
+  `started_on` to now (`leaflog_core::chart::run_hours`, 400 for a start date after now or a run
+  over `api_chart::MAX_RUN_HOURS`), the mean's window is the 24 h one, and `window_from` yields
+  nothing for it because the chart's own `from`/`to` already bound the x axis.
+- Each card mounts `history::RunChart` inside `LazyCharts` (the grow overview's IntersectionObserver, a 20rem
+  reserved block so the page height holds), bare (no card of its own) under the card's facts, with
+  the Role chips (temperature, humidity, VPD, CO₂, soil moisture — the Roles the grow-overview
+  Air and Root-zone groups chart) as the chart's footer, so they appear only when the Role is
+  bound; a grow without bound sensors shows no chart and no chips.
+- Pinned by `chart::tests::the_run_window_spans_the_grow_and_is_no_toggle`,
+  tests/api.rs `history_window_run_spans_the_grow_from_its_start_date`,
+  `history_tests::history_grow_card_carries_the_run_chart_with_role_chips` and
+  e2e/src/35-history-charts.spec.ts.
+
+## 2026-12-03 — the environment tiles carry a sparkline (D199)
+
+### D199: each environment tile draws its role's Day history as a 2.5rem ECharts sparkline — the mean line, the Reference reading's mean and the Day/Night strip at 3 px, with no axes, grid or legend — fetched once per strip load and left alone by live pushes
+- The D196–D198 chart request reaches the grow overview's five tiles (temperature, humidity, VPD,
+  CO₂, soil moisture): each mounts one chart under its value through the grow-overview charts'
+  mount path (`chart::mount_chart`), labelled "<role> sparkline", on the strip's own `ChartLook`.
+- `chart_option::sparkline_option(&GrowHistory, &ChartLook, Locale)` draws `SeriesName::Readings`
+  from `chart.mean`, `SeriesName::Reference` from `reference.mean` when it has points, and the
+  strip through the shared `strip_series` on a 3 px grid of its own (`SPARKLINE_STRIP_HEIGHT_PX`):
+  no raw line, no `markArea`, every axis hidden, symbols off. The tooltip is the role charts'.
+- Smallest options taken: no `ChartStyle` parameter (no axis to name, and a tile role is never a
+  pH/EC pair or the Light staircase). `sparkline_is_empty` decides the mount: an empty mean renders
+  no container, and a failed `GET api/grows/{id}/history?role=…&window=day` is silent — no retry
+  banner, no placeholder. The five requests fire once when `EnvDashboard` mounts; the live
+  stream rebuilds the tile props, which remounts the sparklines, so a fetched history is kept for
+  sixty seconds per grow and role and a remount inside that time draws the kept picture without
+  another request.
+- Allow: `clippy::must_use_candidate` on `chart::Sparkline` — the `#[component]` macro drops
+  `#[must_use]`.
+- Pinned by `leaflog-frontend` `chart_option::tests::a_sparkline_draws_the_day_mean_the_reference_mean_and_a_three_pixel_strip`,
+  `a_sparkline_without_a_reference_or_light_timeline_draws_its_mean_alone`,
+  `an_empty_day_mean_leaves_the_sparkline_without_series`;
+  `component_tests::sparkline_tests::a_tile_with_day_history_mounts_one_sparkline`,
+  `a_tile_without_day_history_renders_no_chart`, `a_failed_day_history_leaves_the_tile_quiet`;
+  `e2e/src/34-sparklines.spec.ts`.
+
 ## 2026-12-03 — Every chart carries a Day/Night strip (D198)
 
 ### D198: the shaded lights-off bands are replaced by a two-level strip along the time axis, built from the chart's light timeline — the same source the Gantt's light row reads
@@ -18,8 +84,12 @@ here. Date format: YYYY-MM-DD.
   word; the tooltip header names the hovered level. Chrome stays neutral, so the Phase Accent
   Rule holds. The Gantt keeps its light row; the light staircase, feed bars and Target Bands are
   drawn as they were.
-- "Every chart" means the grow overview's Air and Root zone cards: the app has no dashboard
-  sparklines, History-page charts or light-cycle editor charts.
+- "Every chart" means the grow overview's Air and Root zone cards, the environment tiles'
+  sparklines (D199), the History page's run charts (D200) and the Light Cycle editor's previews
+  (D201).
+- Before an option replaces one on a mounted chart, `chart::mount_chart` empties the strip
+  series — under `setOption(notMerge)` ECharts keeps the stale blocks of a custom series that
+  shrank, so a day that lost its nights kept one; the svg root itself stays the same element.
 - Allow: `clippy::cast_precision_loss` on `chart_option::lights_on_at` and
   `chart_option::strip_series` — epoch milliseconds always fit an f64.
 - Pinned by `leaflog-backend` `tests/ha.rs::grow_history_strip_follows_the_light_cycle_when_unbound`,
