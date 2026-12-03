@@ -213,6 +213,12 @@
     },
     "vpd_tile": "VPD"
   },
+  "chart": {
+    "day": "Tag",
+    "night": "Nacht",
+    "raw": "Rohwert",
+    "mean": "Mittel"
+  },
   "gantt": {
     "loading": "Prognose wird geladen …",
     "aria": "Zeitleiste der Phasenprognose",
@@ -261,6 +267,8 @@
     "heading": "Entitäts-Bindungen",
     "intro": "Binde pro Rolle eine Home-Assistant-Entität — Bindungen sind die einzige Sensor-Einrichtung, und die Wahlen hier gehören zu diesem Anbau.",
     "unbound": "— ungebunden —",
+    "reference_unbound": "— keine Referenz —",
+    "reference_label": "Referenzwert",
     "unavailable_as_off": "Nicht verfügbar gilt als aus",
     "unavailable_as_off_hint": "Dieser Stecker meldet „unavailable“, wenn er aus ist; tote Stunden zählen als Licht-aus.",
     "role_temperature": "Temperatur",
@@ -269,7 +277,8 @@
     "role_soil_moisture": "Substratfeuchte",
     "role_light": "Licht",
     "role_reservoir_ph": "Tank-pH",
-    "role_reservoir_ec": "Tank-EC"
+    "role_reservoir_ec": "Tank-EC",
+    "reference_series": "{{ role }} · Referenz"
   },
   "light_cycle": {
     "heading": "Lichtzyklus",

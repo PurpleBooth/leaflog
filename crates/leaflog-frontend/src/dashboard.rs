@@ -29,6 +29,9 @@ pub struct BindingStatus {
 pub struct EnvSnapshot {
     /// Per-binding drift status (spec §4.1).
     pub bindings: Vec<BindingStatus>,
+    /// The same status for every Reference reading (D196).
+    #[serde(default)]
+    pub references: Vec<BindingStatus>,
     /// Air temperature, °C.
     pub temperature_c: Option<f64>,
     /// Relative humidity, %.
@@ -360,6 +363,10 @@ fn EnvTile(
     /// but its entity currently reports no data. `None` renders no
     /// mark — always passed (the strip computes it per role).
     dead_entity: Option<String>,
+    /// The role's live Reference reading, already formatted (D196);
+    /// `None` when no reference is bound or it reports nothing.
+    #[prop(optional_no_strip)]
+    reference: Option<String>,
     /// Where the warning mark leads: the grow edit page, where the
     /// binding flow lives.
     edit_href: String,
@@ -388,7 +395,16 @@ fn EnvTile(
         <div class=class>
             <span class="text-xs uppercase tracking-wide text-base-content/70">{label}</span>
             {mark}
-            <span class="w-full text-lg font-semibold">{value}</span>
+            <span class="w-full text-lg font-semibold">
+                {value}
+                {reference.map_or_else(
+                    || ().into_any(),
+                    |reference| {
+                        view! { <span class="ml-1 text-xs font-normal text-base-content/70">{reference}</span> }
+                            .into_any()
+                    },
+                )}
+            </span>
             {band.map_or_else(
                 || ().into_any(),
                 |band| {
@@ -466,6 +482,14 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                         .map_or_else(|| "—".to_owned(), |value| ReadingUnit::PartsPerMillion.format(value, units.get(), style));
                     let soil_display = v.soil_moisture_pct
                         .map_or_else(|| "—".to_owned(), |value| ReadingUnit::Percent.format(value, units.get(), style));
+                    let temp_reference = v.temperature_reference_c
+                        .map(|value| leaflog_core::units::temp_preferred(value, units.get(), style));
+                    let rh_reference = v.humidity_reference_pct
+                        .map(|value| ReadingUnit::Percent.format(value, units.get(), style));
+                    let co2_reference = v.co2_reference_ppm
+                        .map(|value| ReadingUnit::PartsPerMillion.format(value, units.get(), style));
+                    let soil_reference = v.soil_moisture_reference_pct
+                        .map(|value| ReadingUnit::Percent.format(value, units.get(), style));
                     // The colours come from the merged StripValues, not
                     // the page-load snapshot: a live push that crosses
                     // the threshold recolours the tile on the spot.
@@ -509,6 +533,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 class=temp_class.to_string()
                                 label=t_string!(i18n, env.temp).into_owned()
                                 value=temp_display
+                                reference=temp_reference
                                 dead_entity=dead_temp
                                 edit_href=edit_href.clone()
                             />
@@ -519,6 +544,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 class=humidity_class.to_string()
                                 label=t_string!(i18n, env.rh).into_owned()
                                 value=rh_display
+                                reference=rh_reference
                                 band=rh_band
                                 dead_entity=dead_humidity
                                 edit_href=edit_href.clone()
@@ -541,6 +567,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 class=format!("{} flex flex-wrap gap-x-1 gap-y-0.5", ui::tile())
                                 label=t_string!(i18n, env.co2_tile).into_owned()
                                 value=co2_display
+                                reference=co2_reference
                                 dead_entity=dead_co2
                                 edit_href=edit_href.clone()
                             />
@@ -551,6 +578,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 class=format!("{} flex flex-wrap gap-x-1 gap-y-0.5", ui::tile())
                                 label=t_string!(i18n, env.soil_tile).into_owned()
                                 value=soil_display
+                                reference=soil_reference
                                 dead_entity=dead_soil
                                 edit_href=edit_href.clone()
                             />

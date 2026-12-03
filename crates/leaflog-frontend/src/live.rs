@@ -78,6 +78,15 @@ pub struct StripValues {
     pub co2_ppm: Option<f64>,
     /// Soil moisture, % (live only — the env snapshot carries none).
     pub soil_moisture_pct: Option<f64>,
+    /// The Reference reading of the temperature role, °C (live only,
+    /// D196).
+    pub temperature_reference_c: Option<f64>,
+    /// The Reference reading of the humidity role, % (live only, D196).
+    pub humidity_reference_pct: Option<f64>,
+    /// The Reference reading of the CO₂ role, ppm (live only, D196).
+    pub co2_reference_ppm: Option<f64>,
+    /// The Reference reading of the soil moisture role, % (live only, D196).
+    pub soil_moisture_reference_pct: Option<f64>,
     /// Whether the merged temperature sits inside the thresholds.
     pub temp_ok: Option<bool>,
     /// Whether the merged humidity sits inside the RH window.
@@ -199,6 +208,10 @@ pub fn strip_values(env: &EnvSnapshot, live: Option<&api::LiveData>) -> StripVal
         rh_window,
         co2_ppm: live_number(live, &env.bindings, Role::Co2),
         soil_moisture_pct: live_number(live, &env.bindings, Role::SoilMoisture),
+        temperature_reference_c: live_number(live, &env.references, Role::Temperature),
+        humidity_reference_pct: live_number(live, &env.references, Role::Humidity),
+        co2_reference_ppm: live_number(live, &env.references, Role::Co2),
+        soil_moisture_reference_pct: live_number(live, &env.references, Role::SoilMoisture),
         temp_ok,
         humidity_ok,
         vpd_ok,
@@ -258,11 +271,50 @@ mod tests {
                 floor_c: 18.0,
                 ceiling_c: 29.0,
             },
+            references: Vec::new(),
             phase: "Vegetative".to_owned(),
             temp_ok: Some(true),
             humidity_ok: Some(true),
             vpd_ok: Some(true),
         }
+    }
+
+    /// The same snapshot with a room temperature bound as the
+    /// temperature role's Reference reading (D196).
+    fn snapshot_with_room_reference() -> EnvSnapshot {
+        let mut env = healthy_snapshot();
+        env.references.push(BindingStatus {
+            role: Role::Temperature,
+            entity_id: "sensor.room_temperature".to_owned(),
+            available: true,
+        });
+        env
+    }
+
+    #[test]
+    fn a_live_reference_reading_joins_the_strip_only_when_bound() {
+        // The live push carries the room sensor next to the tent's.
+        let mut live = live_data("24.3", "58.0", "850", "31");
+        live.entities.insert(
+            "sensor.room_temperature".to_owned(),
+            LiveEntity {
+                entity_id: "sensor.room_temperature".to_owned(),
+                state: "17.9".to_owned(),
+                attributes: BTreeMap::new(),
+            },
+        );
+        let bound = strip_values(&snapshot_with_room_reference(), Some(&live));
+        assert_eq!(bound.temperature_reference_c, Some(17.9));
+        assert_eq!(
+            bound.humidity_reference_pct, None,
+            "no humidity reference bound"
+        );
+        // Unbound: the same push yields nothing — no placeholder.
+        let unbound = strip_values(&healthy_snapshot(), Some(&live));
+        assert_eq!(unbound.temperature_reference_c, None);
+        // Bound but offline: nothing either.
+        let offline = strip_values(&snapshot_with_room_reference(), None);
+        assert_eq!(offline.temperature_reference_c, None);
     }
 
     /// A live-data snapshot carrying the four bound grow sensors.

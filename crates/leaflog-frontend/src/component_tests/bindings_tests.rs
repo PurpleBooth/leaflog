@@ -15,7 +15,18 @@ fn role_selects<V: leptos::IntoView + 'static>(
     mount: &Mounted<V>,
 ) -> Vec<web_sys::HtmlSelectElement> {
     mount
-        .q_all("select.select")
+        .q_all("select[data-binding]")
+        .into_iter()
+        .map(wasm_bindgen::JsCast::unchecked_into)
+        .collect()
+}
+
+/// The Reference reading picker under each role's own (D196).
+fn reference_selects<V: leptos::IntoView + 'static>(
+    mount: &Mounted<V>,
+) -> Vec<web_sys::HtmlSelectElement> {
+    mount
+        .q_all("select[data-reference]")
         .into_iter()
         .map(wasm_bindgen::JsCast::unchecked_into)
         .collect()
@@ -340,4 +351,109 @@ async fn entity_bindings_toggle_the_stance_alongside_the_map() {
         put.body
     );
     assert!(toggle.checked(), "optimistic local state");
+}
+
+/// The bindings card's three endpoints, with the GET answering
+/// `stored` for both maps.
+fn bindings_stub(stored: &'static str) -> FetchStub {
+    FetchStub::new(|method, url, _body| match (method, url) {
+        ("GET", u) if u.ends_with("/bindings") => (200, stored.to_string()),
+        ("GET", u) if u.ends_with("/ha/entities") => (200, ENTITIES.to_string()),
+        ("PUT", u) if u.ends_with("/bindings") => (200, "{}".to_string()),
+        _ => (404, String::new()),
+    })
+}
+
+#[wasm_bindgen_test(async)]
+async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
+    fresh_environment();
+    let _stub = bindings_stub(r#"{"bindings":{"temperature":"sensor.tent_temp"}}"#);
+    let epoch = RwSignal::new(0u64);
+    let mount = Mounted::new(move || {
+        with_i18n(
+            move || view! { <crate::bindings::EntityBindings grow_id="g1".to_string() bindings_epoch=epoch /> },
+        )
+    });
+    // Both fetches landed: the bound tent entity shows, and the
+    // entity list offers the two sensors.
+    wait_for(|| {
+        role_selects(&mount)
+            .first()
+            .is_some_and(|s| s.value() == "sensor.tent_temp" && s.options().length() == 3)
+    })
+    .await;
+    // One Reference reading picker per charted role, each starting
+    // unbound, each labelled by the catalogue.
+    let pickers = reference_selects(&mount);
+    assert_eq!(pickers.len(), 4, "a reference picker per charted role");
+    assert!(pickers.iter().all(|s| s.value().is_empty()));
+    assert!(
+        mount.text().contains("Reference reading"),
+        "the picker family is labelled: {:?}",
+        mount.text().get(..300).unwrap_or(&mount.text())
+    );
+    // The tent's own entity is never offered as its reference.
+    let first = &pickers[0];
+    let options = first.options();
+    assert_eq!(options.length(), 2, "unbound + the one other entity");
+    assert!(
+        options
+            .item(1)
+            .map(|o| o.get_attribute("value").unwrap_or_default())
+            .is_some_and(|v| v == "sensor.tent_hum"),
+        "the bound tent entity stays out of the reference options"
+    );
+    first.set_value("sensor.tent_hum");
+    fire_change(first);
+    wait_for(|| epoch.get_untracked() == 1).await;
+    let put = fetch_calls()
+        .into_iter()
+        .find(|c| c.method == "PUT" && c.url.ends_with("/bindings"))
+        .expect("PUT recorded");
+    assert!(
+        put.body
+            .contains(r#""references":{"temperature":"sensor.tent_hum"}"#),
+        "the reference map travels with the save: {}",
+        put.body
+    );
+    assert!(
+        put.body
+            .contains(r#""bindings":{"temperature":"sensor.tent_temp"}"#),
+        "the tent map travels unchanged: {}",
+        put.body
+    );
+    drop(mount);
+
+    // A stored reference shows as the picker's value.
+    fresh_environment();
+    let _stub = bindings_stub(
+        r#"{"bindings":{"temperature":"sensor.tent_temp"},"references":{"temperature":"sensor.tent_hum"}}"#,
+    );
+    let epoch = RwSignal::new(0u64);
+    let mount = Mounted::new(move || {
+        with_i18n(
+            move || view! { <crate::bindings::EntityBindings grow_id="g1".to_string() bindings_epoch=epoch /> },
+        )
+    });
+    wait_for(|| reference_selects(&mount)[0].value() == "sensor.tent_hum").await;
+    // The unbound choice clears it.
+    let first = &reference_selects(&mount)[0];
+    first.set_value("");
+    fire_change(first);
+    wait_for(|| epoch.get_untracked() == 1).await;
+    let put = fetch_calls()
+        .into_iter()
+        .find(|c| c.method == "PUT")
+        .expect("PUT recorded");
+    assert!(
+        put.body.contains(r#""references":{}"#),
+        "clearing drops the role from the map: {}",
+        put.body
+    );
+    assert!(
+        put.body
+            .contains(r#""bindings":{"temperature":"sensor.tent_temp"}"#),
+        "clearing a reference leaves the tent binding alone: {}",
+        put.body
+    );
 }

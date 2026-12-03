@@ -19,6 +19,7 @@
 import * as echarts from "echarts/core";
 import { install as LineChart } from "echarts/lib/chart/line/install.js";
 import { install as ScatterChart } from "echarts/lib/chart/scatter/install.js";
+import { install as CustomChart } from "echarts/lib/chart/custom/install.js";
 import { install as GridComponent } from "echarts/lib/component/grid/install.js";
 import { install as TooltipComponent } from "echarts/lib/component/tooltip/install.js";
 import { install as MarkAreaComponent } from "echarts/lib/component/marker/installMarkArea.js";
@@ -27,6 +28,9 @@ import { install as SVGRenderer } from "echarts/lib/renderer/installSVGRenderer.
 echarts.use([
   LineChart,
   ScatterChart,
+  // The Day/Night strip under every chart's time axis (D198): the
+  // custom series draws its blocks from a wasm `renderItem`.
+  CustomChart,
   GridComponent,
   TooltipComponent,
   MarkAreaComponent,

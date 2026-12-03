@@ -26,6 +26,10 @@ const INK: Slot = Slot {
     variable: "--color-base-content",
     fallback: "#1d2b1f",
 };
+const STRIP: Slot = Slot {
+    variable: "--color-base-300",
+    fallback: "#dbe5da",
+};
 
 /// The chart's colours for the active theme.
 #[derive(Debug, Clone)]
@@ -41,6 +45,9 @@ pub struct ChartLook {
     /// Axis lines, ticks, and gridlines: the ink at half opacity —
     /// subtle, not competing with the data.
     pub muted: String,
+    /// The Day/Night strip's Night blocks (`--color-base-300`): the
+    /// theme's hairline tone, chrome without a hue of its own.
+    pub strip: String,
 }
 
 impl ChartLook {
@@ -53,6 +60,7 @@ impl ChartLook {
             secondary: SECONDARY.fallback.to_owned(),
             ink: INK.fallback.to_owned(),
             muted: fade(INK.fallback),
+            strip: STRIP.fallback.to_owned(),
         }
     }
 
@@ -69,6 +77,7 @@ impl ChartLook {
         look.secondary = slot_value(&style, &SECONDARY);
         look.ink = slot_value(&style, &INK);
         look.muted = fade(&look.ink);
+        look.strip = slot_value(&style, &STRIP);
         look
     }
 }
@@ -168,7 +177,7 @@ fn fade(colour: &str) -> String {
 mod tests {
     use leaflog_core::Phase;
 
-    use super::{ChartLook, INK, PRIMARY, SECONDARY, chart_safe_color, fade, phase_color};
+    use super::{ChartLook, INK, PRIMARY, SECONDARY, STRIP, chart_safe_color, fade, phase_color};
 
     #[test]
     fn chart_safe_color_accepts_exactly_the_renderers_grammar() {
@@ -205,12 +214,13 @@ mod tests {
         assert_eq!(look.secondary, "#4c5f4e");
         assert_eq!(look.ink, "#1d2b1f");
         assert_eq!(look.muted, "#1d2b1f80");
+        assert_eq!(look.strip, "#dbe5da");
     }
 
     #[test]
     fn every_slot_literal_is_the_light_theme_variable() {
         const STYLESHEET: &str = include_str!("../tailwind.css");
-        for slot in [&PRIMARY, &SECONDARY, &INK] {
+        for slot in [&PRIMARY, &SECONDARY, &INK, &STRIP] {
             let declaration = format!("{}: {};", slot.variable, slot.fallback);
             assert!(
                 STYLESHEET.contains(&declaration),

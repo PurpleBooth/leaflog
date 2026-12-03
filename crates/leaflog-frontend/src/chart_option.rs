@@ -67,17 +67,49 @@ pub fn role_style(role: Role, system: UnitSystem) -> ChartStyle {
 /// for longer readings such as conductivity in µS/cm.
 const CONNECT_LABEL_WIDTH: f64 = 96.0;
 
+/// The height of the Day/Night strip under the time axis: one 8 px
+/// word sits inside a 10 px block with a hairline of air above and
+/// below it.
+pub const STRIP_HEIGHT_PX: f64 = 10.0;
+/// The strip's inset from the chart's bottom edge; the x tick labels
+/// take the 20 px beneath it.
+const STRIP_BOTTOM_PX: f64 = 24.0;
+/// The plot's bottom inset: the strip, a 4 px gap under the axis
+/// line, and the tick-label line beneath (D198). The e2e helpers
+/// read the same inset as the plot's lower edge.
+pub const GRID_BOTTOM_PX: f64 = 38.0;
+/// The x tick labels' offset from the axis line: clear of the strip
+/// (4 px gap + 10 px strip + 4 px air).
+const AXIS_LABEL_MARGIN_PX: f64 = 18.0;
+/// The narrowest block that still gets its Day/Night word: "Night"
+/// at the strip's 8 px font is about 24 px wide, plus air on both
+/// sides. Narrower blocks draw unlabelled — the block itself says
+/// which level it is (D198).
+const STRIP_LABEL_MIN_PX: f64 = 36.0;
+/// The strip words' font size in px (CSS px in the SVG).
+pub const STRIP_FONT_PX: f64 = 8.0;
+/// The faint raw line's opacity: the reading is visible under the
+/// smoothed main line without competing with it (D197).
+pub const RAW_LINE_OPACITY: f64 = 0.35;
+/// The main line's stroke width (px); the raw line is one pixel.
+pub const MAIN_LINE_WIDTH: i64 = 2;
+
 /// The option for one history chart: a time axis spanning the whole
 /// Chart window, a value axis labelled with the role's unit, gridlines,
-/// the Target Band regions, and an axis-triggered hover tooltip. The
-/// tick and tooltip *text* formatting is attached later, at the
-/// component layer, as wasm closures over the card's role formatter.
+/// the Target Band regions, the Day/Night strip under the axis, and
+/// an axis-triggered hover tooltip. The tick and tooltip *text*
+/// formatting is attached later, at the component layer, as wasm
+/// closures over the card's role formatter. `plot_width` is the
+/// plot's pixel width when the component has laid out (it decides
+/// which strip blocks are wide enough for their word); `None`
+/// suppresses every word.
 #[must_use]
 pub fn history_option(
     chart: &GrowHistory,
     look: &ChartLook,
     style: &ChartStyle,
     locale: Locale,
+    plot_width: Option<f64>,
 ) -> serde_json::Value {
     let (y_min, y_max) = padded_range(chart);
     // An empty window has no values to label: with the padded fallback
@@ -91,35 +123,45 @@ pub fn history_option(
     // zoom the axis in and fake density. An unparseable window bound
     // would be a backend contract break; the axis then auto-scales.
     let (x_min, x_max) = window_bounds(chart);
-    let series = match style.kind {
+    let mut series = match style.kind {
         SeriesKind::Scatter => scatter_series(chart, look, locale),
-        SeriesKind::StepLine => vec![line_series(chart, look, true)],
-        SeriesKind::Line => vec![line_series(chart, look, false)],
+        SeriesKind::StepLine => vec![step_series(chart, look)],
+        SeriesKind::Line => sensor_series(chart, look, locale),
     };
-    // The tick series appends last, so the series indices ahead of it
+    // The tick series appends next, so the series indices ahead of it
     // stay stable (the pair charts keep Input/Runoff at 0/1). The
-    // night shade appends after the ticks — array order is contract
-    // only, the z level below is what puts it behind everything.
-    let mut series = series;
+    // Day/Night strip appends last — array order is contract only, the
+    // second grid is what puts it under the axis.
     if !chart.markers.is_empty() {
         series.push(marker_series(chart, look, y_min, y_max, locale));
     }
-    if !chart.nights.is_empty() {
-        series.push(night_series(chart, look));
+    if let Some(strip) = strip_series(chart, look, plot_width) {
+        series.push(strip);
     }
     serde_json::json!({
         "animation": false,
-        "grid": {
-            // Pixel-broadcast geometry: a fixed left gutter (label
-            // width plus the axis margin) puts every role's plot
-            // origin at the same x. `containLabel` would measure each
-            // role's own label text and drift the origins apart, so
-            // it stays off and the insets are explicit and uniform.
-            "left": CONNECT_LABEL_WIDTH + 14.0,
-            "right": 16.0,
-            "top": 36.0,
-            "bottom": 24.0,
-        },
+        "grid": [
+            {
+                // Pixel-broadcast geometry: a fixed left gutter (label
+                // width plus the axis margin) puts every role's plot
+                // origin at the same x. `containLabel` would measure
+                // each role's own label text and drift the origins
+                // apart, so it stays off and the insets are explicit
+                // and uniform.
+                "left": CONNECT_LABEL_WIDTH + 14.0,
+                "right": 16.0,
+                "top": 36.0,
+                "bottom": GRID_BOTTOM_PX,
+            },
+            {
+                // The strip's own grid under the time axis: same x
+                // extent, a 0..1 value range the blocks span.
+                "left": CONNECT_LABEL_WIDTH + 14.0,
+                "right": 16.0,
+                "height": STRIP_HEIGHT_PX,
+                "bottom": STRIP_BOTTOM_PX,
+            },
+        ],
         "tooltip": {
             "trigger": "axis",
             "confine": true,
@@ -128,42 +170,68 @@ pub fn history_option(
             // timestamp.
             "axisPointer": { "type": "line" },
         },
-        "xAxis": {
-            "type": "time",
-            "min": x_min,
-            "max": x_max,
-            "axisLabel": { "hideOverlap": true, "color": look.ink },
-            "axisLine": { "lineStyle": { "color": look.muted } },
-        },
-        "yAxis": {
-            "type": "value",
-            "name": if bare_axis { "" } else { style.axis_name },
-            "nameTextStyle": { "color": look.ink, "align": "left" },
-            "min": y_min,
-            "max": y_max,
-            "splitLine": { "show": true, "lineStyle": { "color": look.muted } },
-            "axisLabel": {
-                "show": !bare_axis,
-                "hideOverlap": true,
-                "color": look.ink,
-                // Labels sit inside the fixed grid gutter; the box
-                // width (with truncation overflow) keeps a wider
-                // role label from spilling over the plot area.
-                "width": CONNECT_LABEL_WIDTH,
-                "overflow": "truncate",
+        "xAxis": [
+            {
+                "type": "time",
+                "min": x_min,
+                "max": x_max,
+                "axisLabel": {
+                    "hideOverlap": true,
+                    "color": look.ink,
+                    "margin": AXIS_LABEL_MARGIN_PX,
+                },
+                "axisLine": { "lineStyle": { "color": look.muted } },
             },
-        },
+            {
+                // The strip's axis: the same window, drawn by nothing.
+                "type": "time",
+                "gridIndex": 1,
+                "min": x_min,
+                "max": x_max,
+                "show": false,
+                "axisPointer": { "show": false },
+            },
+        ],
+        "yAxis": [
+            {
+                "type": "value",
+                "name": if bare_axis { "" } else { style.axis_name },
+                "nameTextStyle": { "color": look.ink, "align": "left" },
+                "min": y_min,
+                "max": y_max,
+                "splitLine": { "show": true, "lineStyle": { "color": look.muted } },
+                "axisLabel": {
+                    "show": !bare_axis,
+                    "hideOverlap": true,
+                    "color": look.ink,
+                    // Labels sit inside the fixed grid gutter; the box
+                    // width (with truncation overflow) keeps a wider
+                    // role label from spilling over the plot area.
+                    "width": CONNECT_LABEL_WIDTH,
+                    "overflow": "truncate",
+                },
+            },
+            {
+                // The strip's value range: the blocks are rectangles
+                // spanning 0..1 on this axis.
+                "type": "value",
+                "gridIndex": 1,
+                "min": 0,
+                "max": 1,
+                "show": false,
+            },
+        ],
         "series": series,
     })
 }
 
 /// Whether the loaded window carries nothing drawable: no points, no
-/// pair series, no band segments. `history_option` quiets the value
-/// axis for such a window, and the chart card shows a hint line so
-/// the empty frame reads as data, not breakage. The night shading is
-/// context, not data — it deliberately does not count here (the hint
-/// "no readings" stays true, and a degenerate value range never
-/// widens for a tint that spans the full height anyway).
+/// pair series, no reference series, no band segments. `history_option`
+/// quiets the value axis for such a window, and the chart card shows a
+/// hint line so the empty frame reads as data, not breakage. The
+/// Day/Night strip is context, not data — it deliberately does not
+/// count here (the hint "no readings" stays true, and a degenerate
+/// value range never widens for chrome that lives on its own grid).
 #[must_use]
 pub fn window_is_empty(chart: &GrowHistory) -> bool {
     chart.series.points.is_empty()
@@ -171,6 +239,10 @@ pub fn window_is_empty(chart: &GrowHistory) -> bool {
             .compare
             .as_ref()
             .is_none_or(|compare| compare.points.is_empty())
+        && chart
+            .reference
+            .as_ref()
+            .is_none_or(|reference| reference.series.points.is_empty())
         && chart.bands.is_empty()
 }
 
@@ -191,23 +263,85 @@ pub fn series_is_empty(chart: &GrowHistory) -> bool {
             .is_none_or(|compare| compare.points.is_empty())
 }
 
-/// The main series as a line: width-2 accent stroke, the Target Band
-/// regions as `markArea`, and (stepped) the staircase semantics — each
-/// value holds until the next reading's x, then jumps.
-fn line_series(chart: &GrowHistory, look: &ChartLook, step: bool) -> serde_json::Value {
-    let mut series = serde_json::json!({
-        "type": "line",
-        "name": SeriesName::Readings.wire(),
-        "showSymbol": false,
-        "lineStyle": { "width": 2, "color": look.primary },
-        "data": series_ms_data(chart),
-        "markArea": band_mark_area(chart, &look.primary),
-    });
-    if step {
-        // "end": from each reading the line holds that value until the
-        // next reading's x, then steps — the old staircase semantics.
-        series["step"] = serde_json::json!("end");
+/// The light staircase as a line: width-2 accent stroke, the Target
+/// Band regions as `markArea`, and the staircase semantics — each
+/// value holds until the next reading's x, then jumps. The schedule
+/// is drawn as it is; nothing smooths it (D197).
+fn step_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
+    let raw = points_ms_data(&chart.series);
+    let mut series = main_series(SeriesName::Readings, look, &raw);
+    // "end": from each reading the line holds that value until the
+    // next reading's x, then steps — the old staircase semantics.
+    series["step"] = serde_json::json!("end");
+    series
+}
+
+/// A sensor role's lines (D197): the raw readings first — the same
+/// accent at one pixel and a third of the ink — then the smoothed
+/// main line over them, each with its wire id so the tooltip can tell
+/// them apart. The Target Band regions ride the main line. A main
+/// line without points (a response from before the mean existed)
+/// draws no second series.
+fn sensor_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<serde_json::Value> {
+    let raw = points_ms_data(&chart.series);
+    let mut series = vec![raw_series(SeriesName::ReadingsRaw, look, &raw)];
+    let mean = points_ms_data(&chart.mean);
+    if mean.is_empty() {
+        // No mean to draw: the raw line carries the band wash alone.
+        series[0]["markArea"] = band_mark_area(chart, &look.primary);
+    } else {
+        series.push(main_series(SeriesName::Readings, look, &mean));
+        series[1]["markArea"] = band_mark_area(chart, &look.primary);
     }
+    if let Some(reference) = &chart.reference {
+        let reference_raw = points_ms_data(&reference.series);
+        let reference_mean = points_ms_data(&reference.mean);
+        if !reference_raw.is_empty() || !reference_mean.is_empty() {
+            let name = td_string!(
+                locale,
+                binding.reference_series,
+                role = crate::labels::binding_role_label(locale, chart.role)
+            );
+            if !reference_raw.is_empty() {
+                let mut line = raw_series(SeriesName::ReferenceRaw, look, &reference_raw);
+                line["name"] = serde_json::json!(name);
+                line["lineStyle"]["color"] = serde_json::json!(look.secondary);
+                series.push(line);
+            }
+            if !reference_mean.is_empty() {
+                let mut line = main_series(SeriesName::Reference, look, &reference_mean);
+                line["name"] = serde_json::json!(name);
+                line["lineStyle"]["color"] = serde_json::json!(look.secondary);
+                series.push(line);
+            }
+        }
+    }
+    series
+}
+
+/// The main line of a series: width-2 stroke in the accent colour,
+/// no symbols (the tooltip is the reading surface).
+fn main_series(id: SeriesName, look: &ChartLook, data: &[(i64, f64)]) -> serde_json::Value {
+    serde_json::json!({
+        "id": id.wire(),
+        "name": id.wire(),
+        "type": "line",
+        "showSymbol": false,
+        "lineStyle": { "width": MAIN_LINE_WIDTH, "color": look.primary },
+        "data": data,
+    })
+}
+
+/// The faint raw line under a main line: the same accent at one pixel
+/// and `RAW_LINE_OPACITY` — the real values stay readable without
+/// competing with the smoothed line.
+fn raw_series(id: SeriesName, look: &ChartLook, data: &[(i64, f64)]) -> serde_json::Value {
+    let mut series = main_series(id, look, data);
+    series["lineStyle"] = serde_json::json!({
+        "width": 1,
+        "color": look.primary,
+        "opacity": RAW_LINE_OPACITY,
+    });
     series
 }
 
@@ -218,38 +352,26 @@ fn line_series(chart: &GrowHistory, look: &ChartLook, step: bool) -> serde_json:
 /// catalog in the active locale (`env.input_series` /
 /// `env.runoff_series`).
 fn scatter_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<serde_json::Value> {
-    let compare_data = chart
-        .compare
-        .as_ref()
-        .map_or_else(Vec::new, compare_ms_data);
+    let compare_data = chart.compare.as_ref().map_or_else(Vec::new, points_ms_data);
     vec![
         serde_json::json!({
             "name": td_string!(locale, env.input_series),
+            "id": "Input",
             "type": "scatter",
             "symbolSize": 8,
             "itemStyle": { "color": look.primary },
-            "data": series_ms_data(chart),
+            "data": points_ms_data(&chart.series),
             "markArea": band_mark_area(chart, &look.primary),
         }),
         serde_json::json!({
             "name": td_string!(locale, env.runoff_series),
+            "id": "Runoff",
             "type": "scatter",
             "symbolSize": 8,
             "itemStyle": { "color": look.secondary },
             "data": compare_data,
         }),
     ]
-}
-
-/// The series data as `[epoch ms, value]` pairs; points with
-/// unparseable timestamps drop out (the same rule the merge applies).
-fn series_ms_data(chart: &GrowHistory) -> Vec<(i64, f64)> {
-    points_ms_data(&chart.series)
-}
-
-/// The compare series' data as `[epoch ms, value]` pairs.
-fn compare_ms_data(series: &ChartSeries) -> Vec<(i64, f64)> {
-    points_ms_data(series)
 }
 
 /// Maps one series' points to `[epoch ms, value]` pairs; points with
@@ -266,10 +388,12 @@ fn points_ms_data(series: &ChartSeries) -> Vec<(i64, f64)> {
         .collect()
 }
 
-/// The axis bounds: the series (and pair compare) plus band range
-/// padded 10 % — at least half a unit — so nothing touches the frame.
-/// The old SVG geometry used the same padding, and the compare series
-/// shares the scale (the runoff dots must never sit off-axis).
+/// The axis bounds: the raw series, the pair compare, the Reference
+/// reading and the band range padded 10 % — at least half a unit — so
+/// nothing touches the frame. The old SVG geometry used the same
+/// padding, and the compare series shares the scale (the runoff dots
+/// must never sit off-axis); the reference line stays on the same
+/// axis so the two readings compare at a glance (D196).
 fn padded_range(chart: &GrowHistory) -> (f64, f64) {
     let mut values: Vec<f64> = chart
         .series
@@ -279,6 +403,9 @@ fn padded_range(chart: &GrowHistory) -> (f64, f64) {
         .collect();
     if let Some(compare) = &chart.compare {
         values.extend(compare.points.iter().map(|point| point.value));
+    }
+    if let Some(reference) = &chart.reference {
+        values.extend(reference.series.points.iter().map(|point| point.value));
     }
     for band in &chart.bands {
         values.push(band.min);
@@ -329,51 +456,6 @@ fn window_ms(at: &str) -> Option<i64> {
     leaflog_core::chart::parse_epoch(at).map(|seconds| seconds * 1000)
 }
 
-/// The names the option builder gives its own series — wire tokens
-/// `ECharts` hands back in the tooltip, never displayed. Every
-/// single-line history chart travels under [`SeriesName::Readings`]:
-/// the component renders the main reading plain (the card title
-/// already names the role), and only an intentionally chosen name
-/// lets it tell that series apart from the pair charts' named
-/// series — `ECharts` fills synthetic `seriesN` names for unnamed
-/// series, which used to leak into the tooltip as a bogus prefix.
-/// The markers travel under [`SeriesName::Events`] so the tooltip
-/// names the event instead of formatting the tick's placement y as a
-/// reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SeriesName {
-    /// The main reading line of a single-series chart.
-    Readings,
-    /// The log-event markers.
-    Events,
-    /// The night shading back series.
-    Night,
-}
-
-impl SeriesName {
-    /// The token as it travels on the wire.
-    #[must_use]
-    pub const fn wire(self) -> &'static str {
-        match self {
-            Self::Readings => "Readings",
-            Self::Events => "Events",
-            Self::Night => "Night",
-        }
-    }
-
-    /// The builder series a tooltip or click entry names; `None` for
-    /// any other name (the pair scatter's input and runoff).
-    #[must_use]
-    pub fn from_wire(name: &str) -> Option<Self> {
-        match name {
-            "Readings" => Some(Self::Readings),
-            "Events" => Some(Self::Events),
-            "Night" => Some(Self::Night),
-            _ => None,
-        }
-    }
-}
-
 /// The log-event markers as one scatter series of narrow vertical
 /// ticks: `rect` symbols 2×12 in the muted gridline colour — geometry
 /// carries the event, not a new hue (the Phase Accent Rule). Ticks
@@ -400,6 +482,7 @@ fn marker_series(
         })
         .collect();
     serde_json::json!({
+        "id": SeriesName::Events.wire(),
         "name": SeriesName::Events.wire(),
         "type": "scatter",
         "symbol": "rect",
@@ -409,72 +492,235 @@ fn marker_series(
     })
 }
 
-/// The series name the night shading travels under. An empty-data
-/// series never reaches the tooltip; the name exists for debugging
-/// and for the e2e selectors.
-pub const NIGHT_SERIES_NAME: &str = SeriesName::Night.wire();
+/// The plot's inner width for a measured container, from the grid's
+/// fixed insets — what the strip's label rule is scaled by.
+#[must_use]
+pub fn plot_width_for(container_px: f64) -> Option<f64> {
+    let width = container_px - (CONNECT_LABEL_WIDTH + 14.0 + 16.0);
+    (width.is_finite() && width > 0.0).then_some(width)
+}
 
-/// The night shading as its own silent back series: a `markArea` of
-/// full-height regions — each pair names only its x edges, so
-/// `ECharts` spans the whole plot height whatever the value range.
-/// The series carries no data and sits at `z` 0, under the readings
-/// line and the Target Band wash (both at the series default `z` 2),
-/// so the tint reads as a layer of the background, not a series of
-/// its own. The muted ink already carries 50 % alpha; the 0.16
-/// opacity tops it to ~8 % effective — flat tonal depth, no new hue,
-/// both themes (the Phase Accent Rule).
-fn night_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
-    let regions: Vec<[serde_json::Value; 2]> = night_regions(chart)
-        .into_iter()
-        .map(|(start, end)| {
+/// The catalogue words a chart draws outside its series: the Day and
+/// Night labels of the strip and the raw/mean markers of the tooltip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartWords {
+    /// The strip's word for a Lights-On block.
+    pub day: String,
+    /// The strip's word for a Lights-Off block.
+    pub night: String,
+    /// The tooltip's marker for the raw line.
+    pub raw: String,
+    /// The tooltip's marker for the smoothed main line.
+    pub mean: String,
+}
+
+impl ChartWords {
+    /// Reads the four words out of the catalogue for `locale`.
+    #[must_use]
+    pub fn for_locale(locale: Locale) -> Self {
+        Self {
+            day: td_string!(locale, chart.day).to_string(),
+            night: td_string!(locale, chart.night).to_string(),
+            raw: td_string!(locale, chart.raw).to_string(),
+            mean: td_string!(locale, chart.mean).to_string(),
+        }
+    }
+}
+
+/// One tooltip param, already routed: which of the chart's own series
+/// it came from, the display name `ECharts` attaches, and the point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TooltipEntry {
+    /// The chart's own series id, when the param carries one.
+    pub series: Option<SeriesName>,
+    /// The param's `seriesName` (the reference reading's catalogue name).
+    pub name: Option<String>,
+    /// The marker's event name, when the param is an event.
+    pub event: Option<String>,
+    /// The hovered epoch ms.
+    pub at: f64,
+    /// The reading at that time.
+    pub reading: f64,
+}
+
+/// The wire ids the option builder gives its own series — tokens
+/// `ECharts` hands back in the tooltip (`seriesId`), never displayed.
+/// Every series carries one so the tooltip routes by id, not by a
+/// displayed name: the Reference reading's displayed name is the
+/// catalogue's "<Role> · reference" (the legend line), the pairs'
+/// names are the catalogue's Input/Runoff, and `ECharts` fills
+/// synthetic `seriesN` names for unnamed series, which used to leak
+/// into the tooltip as a bogus prefix (D135). The markers travel under
+/// [`SeriesName::Events`] so the tooltip names the event instead of
+/// formatting the tick's placement y as a reading. The strip's id
+/// exists for the e2e selectors and debugging; its tooltip is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeriesName {
+    /// The smoothed main line of a sensor chart (and the staircase).
+    Readings,
+    /// The raw readings under the main line.
+    ReadingsRaw,
+    /// The Reference reading's smoothed line.
+    Reference,
+    /// The Reference reading's raw line.
+    ReferenceRaw,
+    /// The log-event markers.
+    Events,
+    /// The Day/Night strip.
+    Strip,
+}
+
+impl SeriesName {
+    /// The token as it travels on the wire.
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Readings => "Readings",
+            Self::ReadingsRaw => "Readings raw",
+            Self::Reference => "Reference",
+            Self::ReferenceRaw => "Reference raw",
+            Self::Events => "Events",
+            Self::Strip => "Strip",
+        }
+    }
+
+    /// The builder series a tooltip entry names; `None` for any other
+    /// id (the pair scatter's input and runoff).
+    #[must_use]
+    pub fn from_wire(id: &str) -> Option<Self> {
+        match id {
+            "Readings" => Some(Self::Readings),
+            "Readings raw" => Some(Self::ReadingsRaw),
+            "Reference" => Some(Self::Reference),
+            "Reference raw" => Some(Self::ReferenceRaw),
+            "Events" => Some(Self::Events),
+            "Strip" => Some(Self::Strip),
+            _ => None,
+        }
+    }
+}
+
+/// One Day/Night strip block in epoch ms: `[start, end)` and whether
+/// the lights were on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StripPiece {
+    /// The block's start, inclusive (epoch ms).
+    pub start: i64,
+    /// The block's end, exclusive (epoch ms).
+    pub end: i64,
+    /// `true` for a Lights-On Period (Day), `false` for Night.
+    pub on: bool,
+}
+
+/// The Day/Night strip as a `custom` series on the second grid
+/// (D198): one rectangle per Lights-On/Off Period, Night filled in
+/// the base-300 tone and Day left transparent, each carrying its
+/// Day/Night word when its block is at least `STRIP_LABEL_MIN_PX`
+/// wide at the laid-out plot width. The data rows are
+/// `[start_ms, end_ms, on, labelled]`; the wasm `renderItem` the
+/// component attaches draws them. The series is silent and kept out
+/// of the axis tooltip — the hover's own line says Day or Night
+/// instead. `None` without a light timeline.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64; see docs/DECISIONS.md
+pub fn strip_series(
+    chart: &GrowHistory,
+    look: &ChartLook,
+    plot_width: Option<f64>,
+) -> Option<serde_json::Value> {
+    let pieces = strip_pieces(chart);
+    if pieces.is_empty() {
+        return None;
+    }
+    let label_px = plot_width
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .map(|width| {
+            // Window spans sit far below f64's exact-integer range.
+            let span = window_ms(&chart.series.to)
+                .zip(window_ms(&chart.series.from))
+                .map_or(1, |(to, from)| (to - from).max(1)) as f64;
+            width / span
+        });
+    let data: Vec<[serde_json::Value; 4]> = pieces
+        .iter()
+        .map(|piece| {
+            let labelled = label_px.is_some_and(|px_per_ms| {
+                // Block widths sit far below f64's exact-integer range.
+                (piece.end - piece.start) as f64 * px_per_ms >= STRIP_LABEL_MIN_PX
+            });
             [
-                serde_json::json!({ "xAxis": start }),
-                serde_json::json!({ "xAxis": end }),
+                serde_json::json!(piece.start),
+                serde_json::json!(piece.end),
+                serde_json::json!(u8::from(piece.on)),
+                serde_json::json!(u8::from(labelled)),
             ]
         })
         .collect();
-    serde_json::json!({
-        "name": NIGHT_SERIES_NAME,
-        "type": "line",
-        "data": [],
-        "z": 0,
+    Some(serde_json::json!({
+        "id": SeriesName::Strip.wire(),
+        "name": SeriesName::Strip.wire(),
+        "type": "custom",
+        "xAxisIndex": 1,
+        "yAxisIndex": 1,
         "silent": true,
-        "markArea": {
-            "silent": true,
-            "itemStyle": { "opacity": 0.16, "color": look.muted },
-            "data": regions,
-        },
-    })
+        "tooltip": { "show": false },
+        "clip": true,
+        "itemStyle": { "color": look.strip },
+        "data": data,
+    }))
 }
 
-/// The window's dark stretches as merged, window-clipped
-/// `[start, end)` epoch-ms pairs. Segments fully outside drop;
-/// unparseable bounds drop (the merge rule); butt-joined segments
-/// merge so no antialiasing seam cuts a continuous night. An
-/// unparseable window edge clips to nothing rather than drawing an
-/// unbounded region (the band rule).
-fn night_regions(chart: &GrowHistory) -> Vec<(i64, i64)> {
+/// The window's Day and Night blocks: the resolved Light Cycle's
+/// intervals clipped to the window, sorted, and butt-joined
+/// same-state stretches merged so no antialiasing seam cuts a
+/// continuous night. Segments fully outside drop; unparseable bounds
+/// drop (the merge rule). An unparseable window edge clips to
+/// nothing rather than drawing an unbounded block (the band rule).
+#[must_use]
+pub fn strip_pieces(chart: &GrowHistory) -> Vec<StripPiece> {
     let Some((from, to)) = (window_ms(&chart.series.from)).zip(window_ms(&chart.series.to)) else {
         return Vec::new();
     };
-    let mut spans: Vec<(i64, i64)> = chart
-        .nights
+    let mut pieces: Vec<StripPiece> = chart
+        .light
         .iter()
-        .filter_map(|night| {
-            let start = window_ms(&night.start)?.clamp(from, to);
-            let end = window_ms(&night.end)?.clamp(from, to);
-            (start < end).then_some((start, end))
+        .filter_map(|interval| {
+            let start = window_ms(&interval.start)?.clamp(from, to);
+            let end = window_ms(&interval.end)?.clamp(from, to);
+            (start < end).then_some(StripPiece {
+                start,
+                end,
+                on: interval.on,
+            })
         })
         .collect();
-    spans.sort_unstable();
-    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(spans.len());
-    for (start, end) in spans {
+    pieces.sort_by_key(|piece| piece.start);
+    let mut merged: Vec<StripPiece> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let same_level = merged.last().is_some_and(|last| last.on == piece.on);
+        let touching = merged.last().is_some_and(|last| piece.start <= last.end);
         match merged.last_mut() {
-            Some((_, last_end)) if start <= *last_end => *last_end = (*last_end).max(end),
-            _ => merged.push((start, end)),
+            Some(last) if same_level && touching => {
+                last.end = last.end.max(piece.end);
+            }
+            _ => merged.push(piece),
         }
     }
     merged
+}
+
+/// Whether the lights were on at an epoch-ms instant, per the strip's
+/// blocks; `None` outside every block or without a light timeline.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64; see docs/DECISIONS.md
+pub fn lights_on_at(pieces: &[StripPiece], at_ms: f64) -> Option<bool> {
+    if !at_ms.is_finite() {
+        return None;
+    }
+    pieces
+        .iter()
+        .find(|piece| piece.start as f64 <= at_ms && at_ms < piece.end as f64)
+        .map(|piece| piece.on)
 }
 
 /// The x-axis bounds: the Chart window in epoch ms, so the axis always
@@ -489,10 +735,12 @@ fn window_bounds(chart: &GrowHistory) -> (serde_json::Value, serde_json::Value) 
 #[cfg(test)]
 mod tests {
     use super::{
-        CONNECT_LABEL_WIDTH, ChartStyle, SeriesKind, SeriesName, history_option, role_style,
-        series_is_empty, window_is_empty,
+        CONNECT_LABEL_WIDTH, ChartStyle, GRID_BOTTOM_PX, RAW_LINE_OPACITY, STRIP_HEIGHT_PX,
+        SeriesKind, SeriesName, StripPiece, history_option, lights_on_at, role_style,
+        series_is_empty, strip_pieces, window_is_empty,
     };
     use crate::api::GrowHistory;
+    use crate::api::ReferenceSeries;
     use crate::i18n::Locale;
     use crate::labels::action_label_for_kind;
     use crate::theme_look::ChartLook;
@@ -511,6 +759,7 @@ mod tests {
             secondary: "#8a9a5b".to_owned(),
             ink: "#e1e1e1".to_owned(),
             muted: "#e1e1e180".to_owned(),
+            strip: "#2c422a".to_owned(),
         }
     }
 
@@ -522,6 +771,54 @@ mod tests {
     /// A loaded chart with two points, one band, and a 24-hour window.
     fn sample_history() -> GrowHistory {
         sample_for_role(Role::Temperature)
+    }
+
+    /// An empty series over the sample window.
+    fn no_points() -> ChartSeries {
+        ChartSeries {
+            from: "2026-11-16T00:00:00+00:00".to_owned(),
+            to: "2026-11-16T01:00:00+00:00".to_owned(),
+            points: Vec::new(),
+        }
+    }
+
+    /// A smoothed main line over the sample window: the raw points,
+    /// each averaged with a neighbour.
+    fn smoothed_points() -> ChartSeries {
+        ChartSeries {
+            from: "2026-11-16T00:00:00+00:00".to_owned(),
+            to: "2026-11-16T01:00:00+00:00".to_owned(),
+            points: vec![
+                SeriesPoint {
+                    at: "2026-11-16T00:10:00+00:00".to_owned(),
+                    value: 21.7,
+                    source: PointSource::Derived,
+                },
+                SeriesPoint {
+                    at: "2026-11-16T00:50:00+00:00".to_owned(),
+                    value: 24.1,
+                    source: PointSource::Derived,
+                },
+            ],
+        }
+    }
+
+    /// The series with the main line's wire id: the smoothed line of a
+    /// sensor chart, the staircase of the light chart.
+    fn main_line(option: &serde_json::Value) -> &serde_json::Value {
+        option["series"]
+            .as_array()
+            .expect("series array")
+            .iter()
+            .find(|series| series["id"] == SeriesName::Readings.wire())
+            .or_else(|| {
+                option["series"].as_array().and_then(|series| {
+                    series
+                        .iter()
+                        .find(|series| series["id"] == SeriesName::ReadingsRaw.wire())
+                })
+            })
+            .expect("the main line is in the option")
     }
 
     /// The same window with a different role echoed back.
@@ -545,10 +842,12 @@ mod tests {
                     },
                 ],
             },
+            mean: no_points(),
             compare: None,
+            reference: None,
             bands: Vec::new(),
             markers: Vec::new(),
-            nights: Vec::new(),
+            light: Vec::new(),
             degraded: false,
             bound: true,
         }
@@ -572,26 +871,27 @@ mod tests {
                 &ChartLook::fallback(),
                 &style(role),
                 Locale::en,
+                Some(600.0),
             );
             assert_eq!(
-                option["grid"]["left"],
+                option["grid"][0]["left"],
                 serde_json::json!(CONNECT_LABEL_WIDTH + 14.0),
                 "{}: the shared left gutter pins the plot origin",
                 role.label()
             );
             assert_eq!(
-                option["grid"]["containLabel"],
+                option["grid"][0]["containLabel"],
                 serde_json::json!(null),
                 "{}: containLabel would pad each plot origin by its own label width",
                 role.label()
             );
             assert_eq!(
-                option["yAxis"]["axisLabel"]["width"],
+                option["yAxis"][0]["axisLabel"]["width"],
                 serde_json::json!(CONNECT_LABEL_WIDTH),
                 "{}: the shared y-label gutter",
                 role.label()
             );
-            assert_eq!(option["yAxis"]["axisLabel"]["overflow"], "truncate");
+            assert_eq!(option["yAxis"][0]["axisLabel"]["overflow"], "truncate");
             assert_eq!(option["tooltip"]["axisPointer"]["type"], "line");
         }
     }
@@ -603,12 +903,13 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["xAxis"]["type"], "time");
-        assert_eq!(option["xAxis"]["axisLabel"]["hideOverlap"], true);
-        assert_eq!(option["yAxis"]["type"], "value");
-        assert_eq!(option["yAxis"]["name"], "°C");
-        assert_eq!(option["yAxis"]["splitLine"]["show"], true);
+        assert_eq!(option["xAxis"][0]["type"], "time");
+        assert_eq!(option["xAxis"][0]["axisLabel"]["hideOverlap"], true);
+        assert_eq!(option["yAxis"][0]["type"], "value");
+        assert_eq!(option["yAxis"][0]["name"], "°C");
+        assert_eq!(option["yAxis"][0]["splitLine"]["show"], true);
         assert_eq!(option["tooltip"]["trigger"], "axis");
         assert_eq!(option["series"][0]["type"], "line");
     }
@@ -620,14 +921,15 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         assert_eq!(
-            option["xAxis"]["min"].as_i64(),
+            option["xAxis"][0]["min"].as_i64(),
             Some(1_794_787_200_000),
             "window start anchors the time axis"
         );
         assert_eq!(
-            option["xAxis"]["max"].as_i64(),
+            option["xAxis"][0]["max"].as_i64(),
             Some(1_794_790_800_000),
             "window end anchors the time axis"
         );
@@ -642,13 +944,14 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         assert!(
-            option["xAxis"]["min"].is_null(),
+            option["xAxis"][0]["min"].is_null(),
             "broken window start auto-scales"
         );
         assert!(
-            option["xAxis"]["max"].as_i64().is_some(),
+            option["xAxis"][0]["max"].as_i64().is_some(),
             "the intact window end still pins the axis"
         );
     }
@@ -660,10 +963,11 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
         assert!(y_max > 24.5, "axis must clear the peak reading: {y_max}");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(y_min < 21.5, "axis must sit under the low reading: {y_min}");
     }
 
@@ -678,9 +982,10 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(
             y_max > 21.0 && y_min < 21.0,
             "flat line needs room: {y_min}..{y_max}"
@@ -692,13 +997,19 @@ mod tests {
         let mut empty = sample_history();
         empty.series.points = Vec::new();
         assert!(window_is_empty(&empty));
-        let option = history_option(&empty, &ChartLook::fallback(), &style(Role::Ec), Locale::en);
+        let option = history_option(
+            &empty,
+            &ChartLook::fallback(),
+            &style(Role::Ec),
+            Locale::en,
+            Some(600.0),
+        );
         assert_eq!(
-            option["yAxis"]["name"], "",
+            option["yAxis"][0]["name"], "",
             "no unit label on an empty window"
         );
         assert_eq!(
-            option["yAxis"]["axisLabel"]["show"], false,
+            option["yAxis"][0]["axisLabel"]["show"], false,
             "the degenerate tick labels hide on an empty window"
         );
         // Any drawable content — even bands alone — restores the axis.
@@ -711,9 +1022,15 @@ mod tests {
             light_on: None,
         }];
         assert!(!window_is_empty(&empty));
-        let option = history_option(&empty, &ChartLook::fallback(), &style(Role::Ec), Locale::en);
-        assert_eq!(option["yAxis"]["name"], "µS/cm");
-        assert_eq!(option["yAxis"]["axisLabel"]["show"], true);
+        let option = history_option(
+            &empty,
+            &ChartLook::fallback(),
+            &style(Role::Ec),
+            Locale::en,
+            Some(600.0),
+        );
+        assert_eq!(option["yAxis"][0]["name"], "µS/cm");
+        assert_eq!(option["yAxis"][0]["axisLabel"]["show"], true);
     }
 
     #[test]
@@ -771,8 +1088,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let area = &option["series"][0]["markArea"];
+        let area = &main_line(&option)["markArea"];
         let region = &area["data"][0];
         assert_eq!(
             region[0]["xAxis"].as_i64(),
@@ -821,8 +1139,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let regions = option["series"][0]["markArea"]["data"]
+        let regions = main_line(&option)["markArea"]["data"]
             .as_array()
             .expect("mark area data");
         assert_eq!(regions.len(), 1, "out-of-window segment dropped");
@@ -850,9 +1169,10 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(
             y_min < 20.0 && y_max > 26.0,
             "band frames the axis: {y_min}..{y_max}"
@@ -873,11 +1193,12 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(y_min < y_max, "axis stays sane: {y_min}..{y_max}");
-        let regions = option["series"][0]["markArea"]["data"]
+        let regions = main_line(&option)["markArea"]["data"]
             .as_array()
             .expect("mark area data");
         assert!(regions.is_empty(), "no bands, no regions");
@@ -899,18 +1220,19 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         assert_eq!(option["series"][0]["lineStyle"]["color"], "#2e7d4f");
         assert_eq!(
-            option["series"][0]["markArea"]["itemStyle"]["color"],
+            main_line(&option)["markArea"]["itemStyle"]["color"],
             "#2e7d4f"
         );
-        assert_eq!(option["yAxis"]["axisLabel"]["color"], "#1d2b1f");
+        assert_eq!(option["yAxis"][0]["axisLabel"]["color"], "#1d2b1f");
         assert_eq!(
-            option["yAxis"]["splitLine"]["lineStyle"]["color"],
+            option["yAxis"][0]["splitLine"]["lineStyle"]["color"],
             "#1d2b1f80"
         );
-        assert_eq!(option["xAxis"]["axisLabel"]["color"], "#1d2b1f");
+        assert_eq!(option["xAxis"][0]["axisLabel"]["color"], "#1d2b1f");
     }
 
     /// A light-history sample: one off→on→off staircase across the
@@ -958,8 +1280,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Vpd),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["yAxis"]["name"], "kPa");
+        assert_eq!(option["yAxis"][0]["name"], "kPa");
     }
 
     #[test]
@@ -1003,6 +1326,7 @@ mod tests {
                 &ChartLook::fallback(),
                 &style(role),
                 Locale::en,
+                Some(600.0),
             );
             let input = &option["series"][0];
             let runoff = &option["series"][1];
@@ -1042,6 +1366,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Ph),
             Locale::en,
+            Some(600.0),
         );
         let input = &option["series"][0]["data"][0];
         assert_eq!(
@@ -1062,9 +1387,10 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Ph),
             Locale::en,
+            Some(600.0),
         );
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(
             y_max > 6.8,
             "the axis must clear the runoff peak, not just the input: {y_max}"
@@ -1079,7 +1405,13 @@ mod tests {
     fn a_pair_without_runoff_still_draws_the_input_series() {
         let mut alone = pair_history();
         alone.compare = None;
-        let option = history_option(&alone, &ChartLook::fallback(), &style(Role::Ph), Locale::en);
+        let option = history_option(
+            &alone,
+            &ChartLook::fallback(),
+            &style(Role::Ph),
+            Locale::en,
+            Some(600.0),
+        );
         let runoff = option["series"][1]["data"].as_array().expect("runoff data");
         assert!(runoff.is_empty(), "no runoff, no runoff dots");
         let input = option["series"][0]["data"].as_array().expect("input data");
@@ -1095,8 +1427,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Ec),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["yAxis"]["name"], "µS/cm");
+        assert_eq!(option["yAxis"][0]["name"], "µS/cm");
     }
 
     #[test]
@@ -1106,6 +1439,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Light),
             Locale::en,
+            Some(600.0),
         );
         // `step: "end"`: from each reading the line runs horizontally
         // at its value until the next reading's x, then jumps — the
@@ -1121,6 +1455,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Humidity),
             Locale::en,
+            Some(600.0),
         );
         assert!(
             option["series"][0]["step"].is_null(),
@@ -1137,6 +1472,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Light),
             Locale::en,
+            Some(600.0),
         );
         let data = option["series"][0]["data"].as_array().expect("series data");
         assert_eq!(data.len(), 3);
@@ -1156,14 +1492,20 @@ mod tests {
         // and still yield a sane axis.
         let mut co2 = sample_for_role(Role::Co2);
         co2.bands = Vec::new();
-        let option = history_option(&co2, &ChartLook::fallback(), &style(Role::Co2), Locale::en);
-        assert_eq!(option["yAxis"]["name"], "ppm");
-        let regions = option["series"][0]["markArea"]["data"]
+        let option = history_option(
+            &co2,
+            &ChartLook::fallback(),
+            &style(Role::Co2),
+            Locale::en,
+            Some(600.0),
+        );
+        assert_eq!(option["yAxis"][0]["name"], "ppm");
+        let regions = main_line(&option)["markArea"]["data"]
             .as_array()
             .expect("mark area data");
         assert!(regions.is_empty(), "no bands, no regions");
-        let y_max = option["yAxis"]["max"].as_f64().expect("explicit max");
-        let y_min = option["yAxis"]["min"].as_f64().expect("explicit min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("explicit max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("explicit min");
         assert!(y_min < y_max, "axis stays sane: {y_min}..{y_max}");
     }
 
@@ -1183,9 +1525,10 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::SoilMoisture),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["yAxis"]["name"], "%");
-        let region = &option["series"][0]["markArea"]["data"][0];
+        assert_eq!(option["yAxis"][0]["name"], "%");
+        let region = &main_line(&option)["markArea"]["data"][0];
         assert_eq!(region[0]["yAxis"].as_f64(), Some(45.0), "band top");
         assert_eq!(region[1]["yAxis"].as_f64(), Some(25.0), "band bottom");
     }
@@ -1225,8 +1568,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Vpd),
             Locale::en,
+            Some(600.0),
         );
-        let regions = option["series"][0]["markArea"]["data"]
+        let regions = main_line(&option)["markArea"]["data"]
             .as_array()
             .expect("mark area data");
         assert_eq!(regions.len(), 2, "one region per stepped segment");
@@ -1285,8 +1629,9 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Vpd),
             Locale::en,
+            Some(600.0),
         );
-        let regions = option["series"][0]["markArea"]["data"]
+        let regions = main_line(&option)["markArea"]["data"]
             .as_array()
             .expect("mark area data");
         assert_eq!(regions.len(), 8, "every segment draws as its own region");
@@ -1318,9 +1663,14 @@ mod tests {
             light_on: None,
         }];
         for theme_look in [ChartLook::fallback(), dark_look()] {
-            let option =
-                history_option(&banded, &theme_look, &style(Role::Temperature), Locale::en);
-            let area = &option["series"][0]["markArea"];
+            let option = history_option(
+                &banded,
+                &theme_look,
+                &style(Role::Temperature),
+                Locale::en,
+                Some(600.0),
+            );
+            let area = &main_line(&option)["markArea"];
             assert_eq!(
                 area["itemStyle"]["color"].as_str(),
                 Some(theme_look.primary.as_str()),
@@ -1361,6 +1711,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         let series = option["series"].as_array().expect("series array");
         assert_eq!(series.len(), 2, "the tick series appends after the line");
@@ -1375,8 +1726,8 @@ mod tests {
         );
         let data = ticks["data"].as_array().expect("tick data");
         assert_eq!(data.len(), 2, "both in-window markers draw");
-        let y_min = option["yAxis"]["min"].as_f64().expect("axis min");
-        let y_max = option["yAxis"]["max"].as_f64().expect("axis max");
+        let y_min = option["yAxis"][0]["min"].as_f64().expect("axis min");
+        let y_max = option["yAxis"][0]["max"].as_f64().expect("axis max");
         let floor = 0.05_f64.mul_add(y_max - y_min, y_min);
         assert_eq!(
             data[0]["value"][0],
@@ -1394,6 +1745,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         assert_eq!(plain["series"].as_array().expect("series").len(), 1);
         // A hidden marker set is stripped before the builder sees it.
@@ -1404,6 +1756,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         assert_eq!(stripped["series"].as_array().expect("series").len(), 1);
     }
@@ -1416,6 +1769,7 @@ mod tests {
                 &theme_look,
                 &style(Role::Temperature),
                 Locale::en,
+                Some(600.0),
             );
             assert_eq!(
                 option["series"][1]["itemStyle"]["color"].as_str(),
@@ -1432,6 +1786,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::Ph),
             Locale::en,
+            Some(600.0),
         );
         let series = option["series"].as_array().expect("series array");
         assert_eq!(series.len(), 3, "input, runoff, ticks");
@@ -1449,6 +1804,7 @@ mod tests {
             &ChartLook::fallback(),
             &style(Role::SoilMoisture),
             Locale::en,
+            Some(600.0),
         );
         let data = option["series"][1]["data"].as_array().expect("tick data");
         assert_eq!(data.len(), 1, "only the parseable marker draws");
@@ -1480,229 +1836,510 @@ mod tests {
         assert_eq!(action_label_for_kind(Locale::en, "mystery"), "mystery");
     }
 
-    // ── Night shading (ticket 05) ─────────────────────────────
+    // ── Smoothed main line (D197) ─────────────────────────────
 
-    /// A dark interval across `[start, end)`.
-    fn dark(start: &str, end: &str) -> LightInterval {
+    fn sensor_history(role: Role) -> GrowHistory {
+        let mut chart = sample_for_role(role);
+        chart.mean = smoothed_points();
+        chart
+    }
+
+    #[test]
+    fn a_sensor_chart_draws_the_raw_line_under_the_smoothed_main_line() {
+        let option = history_option(
+            &sensor_history(Role::Temperature),
+            &ChartLook::fallback(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(
+            series.len(),
+            2,
+            "raw, main — nothing else without markers or strip"
+        );
+        let raw = &series[0];
+        assert_eq!(raw["id"], SeriesName::ReadingsRaw.wire());
+        assert_eq!(raw["type"], "line");
+        assert_eq!(raw["showSymbol"], false);
+        assert_eq!(raw["lineStyle"]["width"], 1);
+        assert_eq!(
+            raw["lineStyle"]["color"], "#2e7d4f",
+            "the raw line shares the accent"
+        );
+        assert_eq!(raw["lineStyle"]["opacity"], RAW_LINE_OPACITY);
+        assert_eq!(
+            raw["data"][0],
+            serde_json::json!([1_794_787_800_000_i64, 21.5])
+        );
+        let main = main_line(&option);
+        assert_eq!(main["lineStyle"]["width"], 2);
+        assert_eq!(main["lineStyle"]["color"], "#2e7d4f");
+        assert!(
+            main["lineStyle"].get("opacity").is_none(),
+            "the main line is full ink"
+        );
+        assert_eq!(
+            main["data"][0],
+            serde_json::json!([1_794_787_800_000_i64, 21.7])
+        );
+        // The band wash rides the main line, as it rode the one line before.
+        assert_eq!(main["markArea"]["silent"], true);
+    }
+
+    #[test]
+    fn a_main_line_without_points_leaves_the_raw_line_and_the_bands() {
+        let option = history_option(
+            &sample_for_role(Role::Temperature),
+            &ChartLook::fallback(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(series.len(), 1, "no mean, no second line");
+        assert_eq!(series[0]["id"], SeriesName::ReadingsRaw.wire());
+        assert_eq!(
+            series[0]["markArea"]["silent"], true,
+            "the raw line carries the bands alone"
+        );
+    }
+
+    #[test]
+    fn the_light_staircase_stays_one_unsmoothed_line() {
+        let option = history_option(
+            &sensor_history(Role::Light),
+            &ChartLook::fallback(),
+            &style(Role::Light),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(series.len(), 1, "the schedule draws as it is");
+        assert_eq!(series[0]["id"], SeriesName::Readings.wire());
+        assert_eq!(series[0]["step"], "end");
+        assert_eq!(
+            series[0]["data"][0][1], 21.5,
+            "the raw reading, not the mean"
+        );
+    }
+
+    #[test]
+    fn the_reference_reading_draws_two_secondary_lines_only_when_bound_with_points() {
+        let mut chart = sensor_history(Role::Temperature);
+        chart.reference = Some(ReferenceSeries {
+            series: ChartSeries {
+                from: chart.series.from.clone(),
+                to: chart.series.to.clone(),
+                points: vec![SeriesPoint {
+                    at: "2026-11-16T00:30:00+00:00".to_owned(),
+                    value: 17.9,
+                    source: PointSource::Ha,
+                }],
+            },
+            mean: no_points(),
+        });
+        let option = history_option(
+            &chart,
+            &dark_look(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(series.len(), 3, "tent raw, tent mean, reference raw");
+        let reference = &series[2];
+        assert_eq!(reference["id"], SeriesName::ReferenceRaw.wire());
+        assert_eq!(reference["name"], "Temperature · reference");
+        assert_eq!(
+            reference["lineStyle"]["color"], "#8a9a5b",
+            "the secondary colour"
+        );
+        assert_eq!(reference["lineStyle"]["opacity"], RAW_LINE_OPACITY);
+        // The reference reading sits on the tent axis: the range takes it in.
+        assert!(option["yAxis"][0]["min"].as_f64().expect("min") < 17.9);
+
+        chart.reference.as_mut().expect("reference").mean = ChartSeries {
+            from: chart.series.from.clone(),
+            to: chart.series.to.clone(),
+            points: vec![SeriesPoint {
+                at: "2026-11-16T00:30:00+00:00".to_owned(),
+                value: 17.9,
+                source: PointSource::Derived,
+            }],
+        };
+        let option = history_option(
+            &chart,
+            &dark_look(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(
+            series.len(),
+            4,
+            "tent raw, tent mean, reference raw, reference mean"
+        );
+        assert_eq!(series[3]["id"], SeriesName::Reference.wire());
+        assert_eq!(series[3]["name"], "Temperature · reference");
+        assert_eq!(series[3]["lineStyle"]["color"], "#8a9a5b");
+        assert_eq!(series[3]["lineStyle"]["width"], 2);
+        assert!(series[3]["lineStyle"].get("opacity").is_none());
+
+        // Empty reference points: nothing, no empty slot.
+        chart
+            .reference
+            .as_mut()
+            .expect("reference")
+            .series
+            .points
+            .clear();
+        chart
+            .reference
+            .as_mut()
+            .expect("reference")
+            .mean
+            .points
+            .clear();
+        let option = history_option(
+            &chart,
+            &dark_look(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        assert_eq!(option["series"].as_array().expect("series array").len(), 2);
+        assert_eq!(
+            history_option(
+                &sensor_history(Role::Temperature),
+                &dark_look(),
+                &style(Role::Temperature),
+                Locale::en,
+                Some(600.0),
+            )["series"]
+                .as_array()
+                .expect("series array")
+                .len(),
+            2,
+            "unbound: no reference series"
+        );
+    }
+
+    #[test]
+    fn a_reference_reading_alone_keeps_the_value_axis_labelled() {
+        let mut chart = sample_for_role(Role::Temperature);
+        chart.series.points.clear();
+        chart.reference = Some(ReferenceSeries {
+            series: smoothed_points(),
+            mean: no_points(),
+        });
+        assert!(
+            !window_is_empty(&chart),
+            "the reference line is drawable data"
+        );
+        assert!(
+            series_is_empty(&chart),
+            "the hint still speaks of the tent readings"
+        );
+    }
+
+    // ── Day/Night strip (D198) ─────────────────────────────────
+
+    fn light(start: &str, end: &str, on: bool) -> LightInterval {
         LightInterval {
             start: start.to_owned(),
             end: end.to_owned(),
-            on: false,
+            on,
         }
     }
 
-    /// An Air-group sample with two dark stretches: the window's
-    /// first 20 minutes and its last 20 minutes, an on stretch
-    /// between (the mock staircase's shape, in miniature).
-    fn history_with_nights() -> GrowHistory {
-        let mut chart = sample_for_role(Role::Temperature);
-        chart.nights = vec![
+    /// A dark interval across `[start, end)`.
+    fn dark(start: &str, end: &str) -> LightInterval {
+        light(start, end, false)
+    }
+
+    /// The sample window's Light Cycle: night over the first 20
+    /// minutes, day over the next 20, night over the last 20.
+    fn history_with_light() -> GrowHistory {
+        let mut chart = sensor_history(Role::Temperature);
+        chart.light = vec![
             dark("2026-11-16T00:00:00+00:00", "2026-11-16T00:20:00+00:00"),
+            light(
+                "2026-11-16T00:20:00+00:00",
+                "2026-11-16T00:40:00+00:00",
+                true,
+            ),
             dark("2026-11-16T00:40:00+00:00", "2026-11-16T01:00:00+00:00"),
         ];
         chart
     }
 
     #[test]
-    fn nights_render_as_a_silent_back_series_of_full_height_regions() {
+    fn the_strip_is_a_silent_custom_series_on_its_own_grid_under_the_axis() {
         let option = history_option(
-            &history_with_nights(),
+            &history_with_light(),
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
+        let grid = option["grid"].as_array().expect("two grids");
+        assert_eq!(
+            grid[0]["bottom"], GRID_BOTTOM_PX,
+            "the plot ends above the strip"
+        );
+        assert_eq!(grid[1]["height"], STRIP_HEIGHT_PX);
+        assert_eq!(grid[1]["bottom"], 24.0);
+        assert_eq!(
+            grid[1]["left"], grid[0]["left"],
+            "the strip shares the plot's x origin"
+        );
+        assert_eq!(grid[1]["right"], grid[0]["right"]);
+        assert_eq!(
+            option["xAxis"][0]["axisLabel"]["margin"], 18.0,
+            "labels clear the strip"
+        );
+        assert_eq!(option["xAxis"][1]["gridIndex"], 1);
+        assert_eq!(option["xAxis"][1]["show"], false);
+        assert_eq!(option["xAxis"][1]["min"], option["xAxis"][0]["min"]);
+        assert_eq!(option["xAxis"][1]["max"], option["xAxis"][0]["max"]);
+        assert_eq!(option["yAxis"][1]["gridIndex"], 1);
+        assert_eq!(option["yAxis"][1]["show"], false);
+
         let series = option["series"].as_array().expect("series array");
-        assert_eq!(series.len(), 2, "the night series appends after the line");
-        let shade = &series[1];
-        assert_eq!(shade["name"], "Night");
-        assert_eq!(shade["type"], "line");
-        assert_eq!(shade["data"], serde_json::json!([]), "no points of its own");
-        assert_eq!(shade["silent"], true);
+        assert_eq!(series.len(), 3, "raw, main, strip — the strip appends last");
+        let strip = &series[2];
+        assert_eq!(strip["id"], SeriesName::Strip.wire());
+        assert_eq!(strip["type"], "custom");
+        assert_eq!(strip["xAxisIndex"], 1);
+        assert_eq!(strip["yAxisIndex"], 1);
+        assert_eq!(strip["silent"], true);
         assert_eq!(
-            shade["z"], 0,
-            "the back layer: under the data and band wash"
+            strip["tooltip"]["show"], false,
+            "kept out of the axis tooltip"
         );
-        let area = &shade["markArea"];
-        assert_eq!(area["silent"], true);
-        assert_eq!(area["itemStyle"]["color"], ChartLook::fallback().muted);
-        assert_eq!(area["itemStyle"]["opacity"], 0.16);
-        let regions = area["data"].as_array().expect("night regions");
-        assert_eq!(regions.len(), 2);
-        // Full-height regions name only the x edges — ECharts then
-        // spans the plot's whole height, whatever the value range.
-        for region in regions {
-            for edge in region.as_array().expect("region edge pair") {
-                let object = edge.as_object().expect("region edge object");
-                assert_eq!(object.len(), 1, "only the xAxis key: {edge}");
-                assert!(object.contains_key("xAxis"));
-            }
-        }
         assert_eq!(
-            regions[0],
+            strip["itemStyle"]["color"], "#dbe5da",
+            "Night wears base-300"
+        );
+        // 600 px over an hour: 20 minutes = 200 px, every block wide
+        // enough for its word. Row = [start, end, on, labelled].
+        assert_eq!(
+            strip["data"],
             serde_json::json!([
-                { "xAxis": 1_794_787_200_000_i64 },
-                { "xAxis": 1_794_788_400_000_i64 }
-            ]),
-            "first dark stretch: [window start, 00:20)"
-        );
-        assert_eq!(
-            regions[1],
-            serde_json::json!([
-                { "xAxis": 1_794_789_600_000_i64 },
-                { "xAxis": 1_794_790_800_000_i64 }
-            ]),
-            "second dark stretch: [00:40, window end)"
-        );
-    }
-
-    #[test]
-    fn nights_clip_to_the_window_and_drop_what_fell_out() {
-        let mut chart = sample_for_role(Role::Temperature);
-        chart.nights = vec![
-            // A whole day before the window: nothing to draw.
-            dark("2026-11-15T12:00:00+00:00", "2026-11-15T13:00:00+00:00"),
-            // Overhangs both window edges: clamps to the edges.
-            dark("2026-11-15T23:30:00+00:00", "2026-11-16T00:10:00+00:00"),
-            // Unparseable bound: drops out, never panics.
-            LightInterval {
-                start: "not-a-timestamp".to_owned(),
-                end: "2026-11-16T00:50:00+00:00".to_owned(),
-                on: false,
-            },
-        ];
-        let option = history_option(
-            &chart,
-            &ChartLook::fallback(),
-            &style(Role::Temperature),
-            Locale::en,
-        );
-        let regions = option["series"][1]["markArea"]["data"]
-            .as_array()
-            .expect("night regions");
-        assert_eq!(regions.len(), 1, "only the clamped stretch survives");
-        assert_eq!(
-            regions[0],
-            serde_json::json!([
-                { "xAxis": 1_794_787_200_000_i64 },
-                { "xAxis": 1_794_787_800_000_i64 }
-            ]),
-            "clamped to [window start, 00:10)"
-        );
-    }
-
-    #[test]
-    fn butt_joined_nights_merge_into_one_region() {
-        let mut chart = sample_for_role(Role::Temperature);
-        chart.nights = vec![
-            dark("2026-11-16T00:00:00+00:00", "2026-11-16T00:20:00+00:00"),
-            dark("2026-11-16T00:20:00+00:00", "2026-11-16T00:40:00+00:00"),
-        ];
-        let option = history_option(
-            &chart,
-            &ChartLook::fallback(),
-            &style(Role::Temperature),
-            Locale::en,
-        );
-        let regions = option["series"][1]["markArea"]["data"]
-            .as_array()
-            .expect("night regions");
-        assert_eq!(regions.len(), 1, "one seam-free region, not two");
-        assert_eq!(
-            regions[0],
-            serde_json::json!([
-                { "xAxis": 1_794_787_200_000_i64 },
-                { "xAxis": 1_794_789_600_000_i64 }
+                [1_794_787_200_000_i64, 1_794_788_400_000_i64, 0, 1],
+                [1_794_788_400_000_i64, 1_794_789_600_000_i64, 1, 1],
+                [1_794_789_600_000_i64, 1_794_790_800_000_i64, 0, 1],
             ])
         );
     }
 
     #[test]
-    fn night_shading_leaves_the_series_untouched_without_nights() {
-        let option = history_option(
-            &sample_for_role(Role::Temperature),
+    fn narrow_blocks_and_unknown_widths_draw_without_their_word() {
+        // 100 px over an hour: a 20-minute block is 33 px, under the
+        // 36 px a word needs — the blocks draw, unlabelled.
+        let narrow = history_option(
+            &history_with_light(),
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(100.0),
         );
-        let series = option["series"].as_array().expect("series array");
-        assert_eq!(series.len(), 1, "no nights, no extra series");
+        let data = narrow["series"][2]["data"].as_array().expect("strip rows");
+        assert_eq!(data.len(), 3);
+        assert!(
+            data.iter().all(|row| row[3] == 0),
+            "no block wide enough: {data:?}"
+        );
+        // A wide plot labels the same blocks.
+        let wide = history_option(
+            &history_with_light(),
+            &ChartLook::fallback(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(1200.0),
+        );
+        let data = wide["series"][2]["data"].as_array().expect("strip rows");
+        assert!(
+            data.iter().all(|row| row[3] == 1),
+            "every block wide enough: {data:?}"
+        );
+        // No laid-out width (before mount): words stay off.
+        let unknown = history_option(
+            &history_with_light(),
+            &ChartLook::fallback(),
+            &style(Role::Temperature),
+            Locale::en,
+            None,
+        );
+        let data = unknown["series"][2]["data"].as_array().expect("strip rows");
+        assert!(data.iter().all(|row| row[3] == 0));
     }
 
     #[test]
-    fn night_shading_appends_after_the_marker_ticks() {
+    fn strip_blocks_clip_to_the_window_and_drop_what_fell_out() {
+        let mut chart = sample_for_role(Role::Temperature);
+        chart.light = vec![
+            // A whole day before the window: nothing to draw.
+            light(
+                "2026-11-15T12:00:00+00:00",
+                "2026-11-15T13:00:00+00:00",
+                false,
+            ),
+            // Overhangs the window start: clamps to the edge.
+            light(
+                "2026-11-15T23:30:00+00:00",
+                "2026-11-16T00:10:00+00:00",
+                true,
+            ),
+            // Unparseable bound: drops out, never panics.
+            LightInterval {
+                start: "not-a-timestamp".to_owned(),
+                end: "2026-11-16T00:50:00+00:00".to_owned(),
+                on: true,
+            },
+            // Overhangs the window end: clamps.
+            dark("2026-11-16T00:50:00+00:00", "2026-11-16T02:00:00+00:00"),
+        ];
+        assert_eq!(
+            strip_pieces(&chart),
+            vec![
+                StripPiece {
+                    start: 1_794_787_200_000,
+                    end: 1_794_787_800_000,
+                    on: true
+                },
+                StripPiece {
+                    start: 1_794_790_200_000,
+                    end: 1_794_790_800_000,
+                    on: false
+                },
+            ]
+        );
+        assert_eq!(
+            lights_on_at(&strip_pieces(&chart), 1_794_787_500_000.0),
+            Some(true)
+        );
+        assert_eq!(
+            lights_on_at(&strip_pieces(&chart), 1_794_788_000_000.0),
+            None,
+            "between blocks: no answer"
+        );
+        assert_eq!(lights_on_at(&[], 0.0), None);
+    }
+
+    #[test]
+    fn butt_joined_same_state_blocks_merge_into_one() {
+        let mut chart = sample_for_role(Role::Temperature);
+        chart.light = vec![
+            dark("2026-11-16T00:00:00+00:00", "2026-11-16T00:20:00+00:00"),
+            dark("2026-11-16T00:20:00+00:00", "2026-11-16T00:40:00+00:00"),
+            light(
+                "2026-11-16T00:40:00+00:00",
+                "2026-11-16T01:00:00+00:00",
+                true,
+            ),
+        ];
+        let pieces = strip_pieces(&chart);
+        assert_eq!(pieces.len(), 2, "one seam-free night, then the day");
+        assert_eq!(pieces[0].start, 1_794_787_200_000);
+        assert_eq!(pieces[0].end, 1_794_789_600_000);
+        assert!(!pieces[0].on);
+        assert!(pieces[1].on);
+    }
+
+    #[test]
+    fn without_a_light_timeline_no_strip_series_joins() {
+        let option = history_option(
+            &sensor_history(Role::Temperature),
+            &ChartLook::fallback(),
+            &style(Role::Temperature),
+            Locale::en,
+            Some(600.0),
+        );
+        assert_eq!(option["series"].as_array().expect("series array").len(), 2);
+        assert_eq!(
+            option["grid"].as_array().expect("grids").len(),
+            2,
+            "the frame keeps its strip grid"
+        );
+    }
+
+    #[test]
+    fn the_strip_appends_after_the_marker_ticks() {
         let mut chart = history_with_markers(Role::Temperature);
-        chart.nights = history_with_nights().nights;
+        chart.mean = smoothed_points();
+        chart.light = history_with_light().light;
         let option = history_option(
             &chart,
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
         let series = option["series"].as_array().expect("series array");
-        assert_eq!(series.len(), 3, "line, ticks, night");
-        assert_eq!(series[1]["name"], "Events");
-        assert_eq!(series[2]["name"], "Night");
+        assert_eq!(series.len(), 4, "raw, main, ticks, strip");
+        assert_eq!(series[2]["id"], SeriesName::Events.wire());
+        assert_eq!(series[3]["id"], SeriesName::Strip.wire());
     }
 
     #[test]
-    fn night_shading_alone_keeps_the_empty_window_honest() {
-        // Only nights, no readings and no bands: the value axis stays
-        // quiet (nights are context, not data — the hint line keeps
-        // telling the truth), the tint still draws, and the y range
-        // keeps its degenerate-window fallback.
+    fn the_strip_alone_keeps_the_empty_window_honest() {
+        // Only a light timeline, no readings and no bands: the value
+        // axis stays quiet (the strip is context, not data — the hint
+        // line keeps telling the truth), the blocks still draw, and the
+        // y range keeps its degenerate-window fallback.
         let mut chart = sample_for_role(Role::Temperature);
-        chart.series.points = Vec::new();
-        chart.nights = history_with_nights().nights;
+        chart.series.points.clear();
+        chart.bands.clear();
+        chart.light = history_with_light().light;
         assert!(window_is_empty(&chart));
         let option = history_option(
             &chart,
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["yAxis"]["axisLabel"]["show"], false);
-        // The y range is exactly what the same window without nights
-        // gets: a tint spanning the full height never widens it.
-        let mut bare = sample_for_role(Role::Temperature);
-        bare.series.points = Vec::new();
+        assert_eq!(option["yAxis"][0]["axisLabel"]["show"], false);
+        let mut bare = chart.clone();
+        bare.light.clear();
         let bare_option = history_option(
             &bare,
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["yAxis"]["min"], bare_option["yAxis"]["min"]);
-        assert_eq!(option["yAxis"]["max"], bare_option["yAxis"]["max"]);
-        assert_eq!(option["series"][1]["name"], "Night");
+        assert_eq!(option["yAxis"][0]["min"], bare_option["yAxis"][0]["min"]);
+        assert_eq!(option["yAxis"][0]["max"], bare_option["yAxis"][0]["max"]);
+        assert_eq!(option["series"][1]["id"], SeriesName::Strip.wire());
     }
 
     #[test]
-    fn the_main_line_travels_under_its_wire_name() {
+    fn the_main_line_travels_under_its_wire_id() {
         // Unnamed, the renderer fills a synthetic `seriesN` name and
-        // the tooltip used to leak that token as a prefix (D135). The
-        // line carries the wire token; the tooltip special-cases it.
+        // the tooltip used to leak that token as a prefix (D135). Every
+        // builder series carries a wire id the tooltip routes by.
         let option = history_option(
-            &sample_for_role(Role::Temperature),
+            &sensor_history(Role::Temperature),
             &ChartLook::fallback(),
             &style(Role::Temperature),
             Locale::en,
+            Some(600.0),
         );
-        assert_eq!(option["series"][0]["name"], SeriesName::Readings.wire());
-        // The step and pair charts get the same treatment where they
-        // are main lines, and stay out of the pair names' way.
-        let step = history_option(
-            &sample_for_role(Role::Light),
-            &ChartLook::fallback(),
-            &style(Role::Light),
-            Locale::en,
-        );
-        assert_eq!(step["series"][0]["name"], SeriesName::Readings.wire());
+        assert_eq!(option["series"][0]["id"], SeriesName::ReadingsRaw.wire());
+        assert_eq!(main_line(&option)["id"], SeriesName::Readings.wire());
         let pair = history_option(
             &sample_for_role(Role::Ph),
             &ChartLook::fallback(),
             &style(Role::Ph),
             Locale::en,
+            Some(600.0),
         );
-        assert_ne!(pair["series"][0]["name"], SeriesName::Readings.wire());
+        assert_eq!(pair["series"][0]["id"], "Input");
+        assert_eq!(pair["series"][1]["id"], "Runoff");
     }
 }
