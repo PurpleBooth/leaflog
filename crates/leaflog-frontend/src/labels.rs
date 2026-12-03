@@ -202,6 +202,7 @@ pub fn binding_role_label(locale: Locale, role: Role) -> String {
         Role::Humidity => td_string!(locale, binding.role_humidity).to_owned(),
         Role::Co2 => td_string!(locale, binding.role_co2).to_owned(),
         Role::SoilMoisture => td_string!(locale, binding.role_soil_moisture).to_owned(),
+        Role::Vpd => td_string!(locale, binding.role_vpd).to_owned(),
         Role::Light => td_string!(locale, binding.role_light).to_owned(),
         Role::ReservoirPh => td_string!(locale, binding.role_reservoir_ph).to_owned(),
         Role::ReservoirEc => td_string!(locale, binding.role_reservoir_ec).to_owned(),
@@ -441,6 +442,6 @@ mod tests {
             "Substratfeuchte"
         );
         assert_eq!(binding_role_label(Locale::de, Role::ReservoirEc), "Tank-EC");
-        assert_eq!(binding_role_label(Locale::en, Role::Vpd), "vpd");
+        assert_eq!(binding_role_label(Locale::en, Role::Vpd), "VPD");
     }
 }

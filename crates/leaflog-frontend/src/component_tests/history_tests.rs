@@ -179,3 +179,67 @@ async fn plant_page_names_the_plant_as_its_heading() {
     assert!(!mount.text().contains("phase_change"), "{}", mount.text());
     assert!(mount.text().contains("Phase change"), "{}", mount.text());
 }
+
+const RUN_HISTORY: &str = r#"{"role":"temperature","window":"run","series":{"from":"2026-10-24T00:00:00Z","to":"2026-12-03T20:00:00Z","points":[{"at":"2026-11-01T00:10:00Z","value":21.5,"source":"ha"},{"at":"2026-11-02T00:50:00Z","value":24.5,"source":"ha"}]},"mean":{"from":"2026-10-24T00:00:00Z","to":"2026-12-03T20:00:00Z","points":[{"at":"2026-11-01T00:10:00Z","value":21.7,"source":"derived"},{"at":"2026-11-02T00:50:00Z","value":24.1,"source":"derived"}]},"compare":null,"bands":[],"markers":[],"light":[{"start":"2026-11-01T00:00:00Z","end":"2026-11-01T06:00:00Z","on":false},{"start":"2026-11-01T06:00:00Z","end":"2026-11-02T00:00:00Z","on":true}],"degraded":false,"bound":true}"#;
+
+#[wasm_bindgen_test]
+async fn history_grow_card_carries_the_run_chart_with_role_chips() {
+    fresh_environment();
+    mock_echarts();
+    let _stub = FetchStub::new(move |method, url, _body| {
+        if method == "GET" && url.ends_with("/api/history") {
+            return (200, report_json());
+        }
+        if method == "GET" && url.contains("/api/grows/g1/history?role=temperature&window=run") {
+            return (200, RUN_HISTORY.to_owned());
+        }
+        if method == "GET" && url.contains("/api/grows/g1/history?role=humidity&window=run") {
+            return (200, RUN_HISTORY.replace("temperature", "humidity"));
+        }
+        (404, String::new())
+    });
+    let mount = page();
+    wait_text(&mount, "Spring run").await;
+    wait_for(|| {
+        fetch_calls()
+            .iter()
+            .any(|call| call.url.contains("role=temperature&window=run"))
+    })
+    .await;
+    wait_for(|| !echarts_options(&mount).is_empty()).await;
+    let chips = mount.q_all("div[role='group'] button");
+    let labels: Vec<String> = chips
+        .iter()
+        .filter_map(|chip| chip.text_content())
+        .collect();
+    assert_eq!(
+        labels,
+        ["Temperature", "Humidity", "VPD", "CO2", "Soil moisture"]
+            .map(str::to_owned)
+            .to_vec(),
+        "the charted roles"
+    );
+    assert_eq!(
+        chips[0].get_attribute("aria-pressed").as_deref(),
+        Some("true"),
+        "temperature starts selected"
+    );
+    assert!(
+        chips[1].get_attribute("aria-pressed").as_deref() == Some("false"),
+        "humidity waits"
+    );
+    click(&chips[1]);
+    wait_for(|| {
+        fetch_calls()
+            .iter()
+            .any(|call| call.url.contains("role=humidity&window=run"))
+    })
+    .await;
+    wait_for(|| {
+        mount
+            .q_all("div[role='group'] button")
+            .get(1)
+            .is_some_and(|chip| chip.get_attribute("aria-pressed").as_deref() == Some("true"))
+    })
+    .await;
+}

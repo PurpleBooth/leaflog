@@ -338,18 +338,19 @@ pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
 
 /// The combined env + lamp + coach dashboard for one grow.
 /// One environment-strip tile: the uppercase micro-label, the big
-/// value, and an optional quiet band footnote. The tile is a wrapping
-/// flex row: the label and the warning mark share the first line, and
-/// the value/band spans carry `w-full` to force their own lines. The
-/// caller decides the tile recipe (plain [`ui::tile`] vs the live
-/// threshold colouring). A dead binding renders a small warning mark
-/// beside the label (spec §4.1's "no data, never in range", surfaced
-/// per tile since D146): the mark is a link to the grow edit page —
-/// where the binding flow lives — and its tooltip names the dead
-/// entity id, so the data the tile is missing stays one hover away.
+/// value, an optional quiet band footnote, and the role's day
+/// sparkline (D199). The tile is a wrapping flex row: the label and
+/// the warning mark share the first line, and the value/band/sparkline
+/// carry `w-full` to force their own lines. The caller decides the
+/// tile recipe (plain [`ui::tile`] vs the live threshold colouring). A
+/// dead binding renders a small warning mark beside the label (spec
+/// §4.1's "no data, never in range", surfaced per tile since D146): the
+/// mark is a link to the grow edit page — where the binding flow lives
+/// — and its tooltip names the dead entity id, so the data the tile is
+/// missing stays one hover away.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
-fn EnvTile(
+pub(crate) fn EnvTile(
     /// Full class list for the tile div (recipe + colouring).
     class: String,
     /// The uppercase micro-label caption.
@@ -370,13 +371,16 @@ fn EnvTile(
     /// Where the warning mark leads: the grow edit page, where the
     /// binding flow lives.
     edit_href: String,
+    /// The grow whose day history the sparkline reads.
+    grow_id: String,
+    /// The quantity the tile shows; the sparkline's history role.
+    role: Role,
 ) -> impl IntoView {
     let i18n = use_i18n();
     // The mark builds before the view: its accessible name needs the
     // localised hint with the entity id baked in, and the closure
     // clones what it captures so the outer render stays `FnMut`.
     let mark = dead_entity.map(|entity_id| {
-        let edit_href = edit_href.clone();
         // The hint closes over its own clone of the id: two attribute
         // closures (title + aria-label) share one moved String.
         let hint_entity = entity_id.clone();
@@ -412,6 +416,7 @@ fn EnvTile(
                         .into_any()
                 },
             )}
+            <crate::chart::Sparkline grow_id role />
         </div>
     }
 }
@@ -452,9 +457,6 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
     // One EventSource per page: the env strip renders the streamed
     // values on top of the fetched snapshot (live values, ticket 02).
     let live = crate::live::subscribe_live();
-    // The Effect below owns `grow_id`; the dead-binding tile marks
-    // link to the edit page (route_href: path-absolute hrefs break
-    // under ingress).
     let edit_href = crate::route_href(&format!("/grows/{grow_id}/edit"));
 
     Effect::new(move |_| dashboard.load());
@@ -536,6 +538,8 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 reference=temp_reference
                                 dead_entity=dead_temp
                                 edit_href=edit_href.clone()
+                                grow_id=grow_id.clone()
+                                role=Role::Temperature
                             />
                         }
                             .into_any(),
@@ -548,6 +552,8 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 band=rh_band
                                 dead_entity=dead_humidity
                                 edit_href=edit_href.clone()
+                                grow_id=grow_id.clone()
+                                role=Role::Humidity
                             />
                         }
                             .into_any(),
@@ -559,6 +565,8 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 band=vpd_band
                                 dead_entity=None
                                 edit_href=edit_href.clone()
+                                grow_id=grow_id.clone()
+                                role=Role::Vpd
                             />
                         }
                             .into_any(),
@@ -570,6 +578,8 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 reference=co2_reference
                                 dead_entity=dead_co2
                                 edit_href=edit_href.clone()
+                                grow_id=grow_id.clone()
+                                role=Role::Co2
                             />
                         }
                             .into_any(),
@@ -581,6 +591,8 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                                 reference=soil_reference
                                 dead_entity=dead_soil
                                 edit_href=edit_href.clone()
+                                grow_id=grow_id.clone()
+                                role=Role::SoilMoisture
                             />
                         }
                             .into_any(),

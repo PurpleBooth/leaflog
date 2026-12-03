@@ -249,7 +249,8 @@
     "dry_g": "Trocken ({{ unit }})",
     "trimmed_g": "Trim ({{ unit }})",
     "grows_col": "Anbauten",
-    "yield_by_feed_schedule": "Ertrag nach Düngeplan"
+    "yield_by_feed_schedule": "Ertrag nach Düngeplan",
+    "run_chart_roles": "Messwert"
   },
   "quick_add": {
     "trigger": "Schnell-Eintrag",
@@ -278,7 +279,8 @@
     "role_light": "Licht",
     "role_reservoir_ph": "Tank-pH",
     "role_reservoir_ec": "Tank-EC",
-    "reference_series": "{{ role }} · Referenz"
+    "reference_series": "{{ role }} · Referenz",
+    "role_vpd": "VPD"
   },
   "light_cycle": {
     "heading": "Lichtzyklus",

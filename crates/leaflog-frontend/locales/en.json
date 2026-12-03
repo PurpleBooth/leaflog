@@ -249,7 +249,8 @@
     "dry_g": "Dry {{ unit }}",
     "trimmed_g": "Trimmed {{ unit }}",
     "grows_col": "Grows",
-    "yield_by_feed_schedule": "Yield by feeding schedule"
+    "yield_by_feed_schedule": "Yield by feeding schedule",
+    "run_chart_roles": "Role"
   },
   "quick_add": {
     "trigger": "Quick add",
@@ -278,7 +279,8 @@
     "role_light": "Light",
     "role_reservoir_ph": "Reservoir pH",
     "role_reservoir_ec": "Reservoir EC",
-    "reference_series": "{{ role }} · reference"
+    "reference_series": "{{ role }} · reference",
+    "role_vpd": "VPD"
   },
   "light_cycle": {
     "heading": "Light cycle",
