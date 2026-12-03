@@ -76,15 +76,18 @@ test('temperature chart renders axes and a hover tooltip', async ({
   // The series draws (not a bare frame): the line is a path.
   await expect(tempSvg.locator('path').first()).toBeAttached();
 
-  // Hovering the grid reveals the tooltip: value with unit plus a UTC
-  // timestamp (the wasm formatter's exact shape).
+  // Hovering the grid reveals the tooltip: a UTC timestamp headed
+  // by its Day/Night word, then the smoothed mean and the raw
+  // reading, each with its unit (D197, D198).
   await tempSvg.scrollIntoViewIfNeeded();
   const box = await tempSvg.boundingBox();
   expect(box, 'chart laid out for hover').not.toBeNull();
   await page.mouse.move(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5, {
     steps: 5,
   });
-  await expect(tempCard.getByText(/°C.*UTC/)).toBeVisible();
+  await expect(tempCard.getByText(/UTC — (Day|Night)/)).toBeVisible();
+  await expect(tempCard.getByText(/mean [\d.,]+ °C/)).toBeVisible();
+  await expect(tempCard.getByText(/raw [\d.,]+ °C/)).toBeVisible();
 });
 
 test('temperature chart draws the tolerance Target Band', async ({

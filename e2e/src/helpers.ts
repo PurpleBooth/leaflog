@@ -151,7 +151,7 @@ interface FilledPathBox {
   height: number;
 }
 
-/** The shared walker under the marker-tick, night-shade and
+/** The shared walker under the marker-tick, strip-block and
  *  band-region predicates: every filled path of one chart's ECharts
  *  SVG that actually paints. zrender's clip shapes carry a fill but
  *  live inside `<clipPath>` and never paint, so they are excluded. */
@@ -174,57 +174,90 @@ async function filledPaths(svg: Locator): Promise<FilledPathBox[]> {
   );
 }
 
-/** The plot height an ECharts history SVG lays out: the SVG minus
- *  the grid insets (top 36, bottom 24). The night-shade and
- *  band-region predicates measure against it. */
-async function plotHeight(svg: Locator): Promise<number> {
-  return svg.evaluate((root) => root.getBoundingClientRect().height - 60);
+/** The plot box an ECharts history svg lays out: the SVG minus the
+ *  grid insets (chart_option.rs: grid top 36, GRID_BOTTOM_PX 38).
+ *  The Day/Night strip paints in its own lane under the axis
+ *  (STRIP_HEIGHT_PX 10, STRIP_BOTTOM_PX 24), so the band and marker
+ *  predicates measure against the plot's bottom edge and the strip's
+ *  against its top; nightBlocks' 8–12 px is STRIP_HEIGHT_PX ± 2. */
+async function plotBox(svg: Locator): Promise<{ height: number; bottom: number }> {
+  const box = await svg.boundingBox();
+  expect(box, 'chart laid out').not.toBeNull();
+  return { height: box!.height - 74, bottom: box!.y + box!.height - 38 };
 }
 
-/** The log-event tick glyphs on one chart's ECharts SVG (ticket
+/** The log-event tick glyphs on one chart's ECharts svg (ticket
  *  04): narrow filled rect paths, 2px wide and 12px tall, in the
  *  muted gridline colour — geometry, not a new hue. Width at most
  *  4px separates them from scatter dots (8px) and Target Band shading
  *  (viewport-wide); the 8–16px height window keeps grid strokes
- *  (1–2px) out. Returns viewport boxes so specs can count and locate
- *  them. */
+ *  (1–2px) out. A tick starts inside the plot and may hang a few
+ *  pixels over its bottom edge; the strip's blocks start below it.
+ *  Returns viewport boxes so specs can count and locate them. */
 export async function markerTicks(
   svg: Locator,
 ): Promise<{ x: number; y: number; height: number }[]> {
-  const boxes = await filledPaths(svg);
+  const [boxes, plot] = await Promise.all([filledPaths(svg), plotBox(svg)]);
   return boxes
-    .filter((box) => box.width <= 4 && box.height >= 8 && box.height <= 16)
+    .filter(
+      (box) =>
+        box.top < plot.bottom &&
+        box.width <= 4 &&
+        box.height >= 8 &&
+        box.height <= 16,
+    )
     .map((box) => ({ x: box.x, y: box.y, height: box.height }));
 }
 
-/** The night-shading regions of one chart's ECharts SVG (ticket
- *  05): filled paths spanning the plot's full height — a region
- *  qualifies at ≥ 95 % of the plot height. Height is the
- *  discriminator: Target Band shading sits inside the padded value
- *  range (≤ ~80 % of the plot) and the log-event ticks are narrow.
+/** The Night blocks of one chart's Day/Night strip (D198): filled
+ *  paths in the 10 px lane under the time axis — at least 8px and at
+ *  most 12px tall, starting at or below the plot's bottom edge. Day
+ *  blocks paint nothing, so the strip's blocks are its nights.
  *  Returns viewport boxes so specs can count and locate them. */
-export async function nightShades(
+export async function nightBlocks(
   svg: Locator,
 ): Promise<{ x: number; width: number; height: number }[]> {
-  const [boxes, plot] = await Promise.all([filledPaths(svg), plotHeight(svg)]);
+  const [boxes, plot] = await Promise.all([filledPaths(svg), plotBox(svg)]);
   return boxes
-    .filter((box) => box.width > 4 && box.height >= plot * 0.95)
+    .filter(
+      (box) =>
+        box.top >= plot.bottom - 0.5 && box.height >= 8 && box.height <= 12,
+    )
     .map((box) => ({ x: box.x, width: box.width, height: box.height }));
+}
+
+/** The "Day"/"Night" words a chart's strip prints (D198): the svg
+ *  text elements inside the strip's lane — a block wears its word
+ *  only when it is wider than the word. */
+export async function stripLabels(svg: Locator): Promise<string[]> {
+  const lane = await plotBox(svg);
+  return svg.evaluate(
+    (root, laneBottom) =>
+      Array.from(root.querySelectorAll<SVGTextElement>('text'))
+        .filter((text) => text.getBoundingClientRect().top >= laneBottom - 0.5)
+        .map((text) => text.textContent ?? ''),
+    lane.bottom,
+  );
 }
 
 /** The filled (non-line) paths of one chart's ECharts SVG: the
  *  rendered Target Band regions, as top/height boxes (viewport
- *  coordinates — comparisons only). The night layer (ticket 05) also
- *  paints filled paths, but spans the full plot height (the SVG
- *  minus the grid insets, top 36 bottom 24) — bands sit inside the
- *  padded value range and never reach it, so the full-height paths
- *  are filtered out here and counted by nightShades instead. */
+ *  coordinates — comparisons only). The Day/Night strip also paints
+ *  filled paths, but in its own lane under the plot's bottom edge —
+ *  bands sit inside the padded value range and never reach it, so
+ *  the strip's blocks are filtered out here and counted by
+ *  nightBlocks instead. */
 export async function bandRegions(
   svg: Locator,
 ): Promise<{ top: number; height: number }[]> {
-  const [boxes, plot] = await Promise.all([filledPaths(svg), plotHeight(svg)]);
+  const [boxes, plot] = await Promise.all([filledPaths(svg), plotBox(svg)]);
   return boxes
-    .filter((box) => box.height > 1 && box.height < plot * 0.95)
+    .filter(
+      (box) =>
+        box.height > 1 &&
+        box.height < plot.height * 0.95 &&
+        box.top + box.height <= plot.bottom + 0.5,
+    )
     .map((box) => ({ top: box.top, height: box.height }));
 }
 

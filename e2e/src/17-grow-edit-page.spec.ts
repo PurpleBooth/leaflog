@@ -151,12 +151,13 @@ test('edit page: binding picks land on the unchanged endpoint', async ({
     temperature.locator('option[value="sensor.grow_temperature"]'),
   ).toBeAttached();
   await temperature.selectOption('sensor.grow_temperature');
-  // The GET returns the map beside the grow's stance (D159); the PUT
-  // wraps the map in { bindings }.
+  // The GET returns both maps beside the grow's stance (D159, D196);
+  // the PUT wraps them in { bindings, references }.
   await expect
     .poll(() =>
       api<{
         bindings: Record<string, string>;
+        references: Record<string, string>;
         light_unavailable_as_off: boolean;
       }>(
         request,
@@ -166,6 +167,7 @@ test('edit page: binding picks land on the unchanged endpoint', async ({
     )
     .toEqual({
       bindings: { temperature: 'sensor.grow_temperature' },
+      references: {},
       light_unavailable_as_off: false,
     });
 
@@ -182,6 +184,7 @@ test('edit page: binding picks land on the unchanged endpoint', async ({
     .poll(() =>
       api<{
         bindings: Record<string, string>;
+        references: Record<string, string>;
         light_unavailable_as_off: boolean;
       }>(
         request,
@@ -189,7 +192,11 @@ test('edit page: binding picks land on the unchanged endpoint', async ({
         `api/grows/${growId}/bindings`,
       ),
     )
-    .toEqual({ bindings: {}, light_unavailable_as_off: false });
+    .toEqual({
+      bindings: {},
+      references: {},
+      light_unavailable_as_off: false,
+    });
 });
 
 test('edit page: delete lives in the danger zone and returns to the overview', async ({
