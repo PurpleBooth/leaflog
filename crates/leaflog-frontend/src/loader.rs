@@ -3,7 +3,8 @@
 //! error and refresh revision, and [`get`] is the GET every page fetch
 //! goes through — a deadline per request, one silent retry after a
 //! stall. Mutations run through [`Loader::run`] with neither: a retried
-//! write could land twice (D180).
+//! write could land twice (D180). A page's second and third GET run
+//! through [`Loader::side_get`] under the same cycle rule (D193).
 
 use std::fmt;
 use std::future::Future;
@@ -178,6 +179,37 @@ impl<T: Send + Sync + 'static> Loader<T> {
                     on_ok(value);
                 }
                 Err(failure) => this.fail(&failure),
+            }
+        });
+    }
+
+    /// Runs a GET beside the page's data — the second and third request
+    /// a page makes — under `load`'s cycle rule: an answer from a
+    /// superseded cycle is dropped, so a slow response never overwrites
+    /// what a newer cycle showed. A failure raises the error text; a
+    /// success leaves it alone, because the banner is the primary load's
+    /// to clear (D193).
+    pub fn side_get<R, P>(&self, path: P, on_ok: impl FnOnce(R) + 'static)
+    where
+        R: DeserializeOwned + 'static,
+        P: Into<String>,
+    {
+        let this = *self;
+        let cycle = this.cycle.get_untracked();
+        let path = path.into();
+        spawn_local(async move {
+            let _busy = BusyGuard::enter(this.side_requests);
+            match get(this.i18n, &path).await {
+                Ok(value) => {
+                    if this.cycle.try_get_untracked() == Some(cycle) {
+                        on_ok(value);
+                    }
+                }
+                Err(failure) => {
+                    if this.cycle.try_get_untracked() == Some(cycle) {
+                        this.fail(&failure);
+                    }
+                }
             }
         });
     }

@@ -4,11 +4,11 @@
 //! defaults shown in the hints.
 
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
 use crate::api;
 use crate::i18n::{t, t_string, use_i18n};
+use crate::loader::{Loader, get};
 use crate::non_empty;
 use crate::ui;
 
@@ -106,51 +106,39 @@ fn whole(value: f64) -> u64 {
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub fn SettingsPage() -> impl IntoView {
     let i18n = use_i18n();
+    let page = Loader::new(i18n, move || get::<Value>(i18n, "api/settings"));
+    let error = page.error();
     let draft = RwSignal::new(Draft::default());
     let status = RwSignal::new(SaveStatus::Idle);
-    let error = RwSignal::new(None::<String>);
     // Nothing can be saved before the stored values are in the draft:
     // an early save, or one after a failed load, would write the
     // defaults over them. The error banner is the only content then;
-    // reloading the page retries.
-    let loaded = RwSignal::new(false);
+    // its Retry reloads the page.
+    let loaded = Memo::new(move |_| page.data().with(Option::is_some));
 
+    Effect::new(move |_| page.load());
     Effect::new(move |_| {
-        spawn_local(async move {
-            match crate::loader::get::<Value>(i18n, "api/settings").await {
-                Ok(settings) => {
-                    draft.set(Draft::from_settings(&settings));
-                    loaded.set(true);
-                }
-                Err(failure) => {
-                    error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
-                }
-            }
-        });
+        if let Some(settings) = page.data().get() {
+            draft.set(Draft::from_settings(&settings));
+        }
     });
 
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         status.set(SaveStatus::Saving);
         let body = draft.with_untracked(Draft::to_body);
-        spawn_local(async move {
-            match api::put::<Value, Value>("api/settings", &body).await {
-                Ok(_) => {
-                    error.set(None);
-                    status.set(SaveStatus::Saved);
-                }
-                Err(failure) => {
-                    error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
-                    status.set(SaveStatus::Failed);
-                }
-            }
-        });
+        page.run(
+            async move {
+                let outcome = api::put::<Value, Value>("api/settings", &body).await;
+                status.set(if outcome.is_ok() {
+                    SaveStatus::Saved
+                } else {
+                    SaveStatus::Failed
+                });
+                outcome
+            },
+            move |_: Value| {},
+        );
     };
 
     view! {

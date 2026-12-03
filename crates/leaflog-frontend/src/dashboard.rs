@@ -1,7 +1,7 @@
 //! Environment, lamp and coach dashboard tiles (M7).
 
 use crate::ErrorIf;
-use crate::api::ApiFailure;
+use crate::api::{ApiFailure, CoachTip, TipCode};
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
 use crate::live::{dead_entity, tile_class};
@@ -92,24 +92,13 @@ pub struct CoachResponse {
     /// The phase the tips were computed for.
     pub phase: Phase,
     /// Tips.
-    pub tips: Vec<CoachTipData>,
+    pub tips: Vec<CoachTip>,
     /// Equipment suggestions (will render as category chips).
     #[allow(dead_code)] // will render as category chips
     pub equipment_suggestions: Vec<String>,
     /// Light state the tips were computed for, so the frontend can
     /// localize the VPD lights-on/off wording.
     pub light_on: bool,
-}
-
-/// One coach tip.
-#[derive(Debug, Clone, Deserialize)]
-pub struct CoachTipData {
-    /// Title (English; kept as fallback for unknown codes).
-    pub title: String,
-    /// Why (English; kept as fallback for unknown codes).
-    pub why: String,
-    /// Stable wire code keying the tip into the catalog (`env.coach_*`).
-    pub code: String,
 }
 
 /// The lamp advice why-sentence, reassembled from the wire codes; an
@@ -177,29 +166,33 @@ fn length_range(
     )
 }
 
-/// One coach tip localized from its wire code; the VPD tip rebuilds
-/// its band numbers from the core table and takes its lights-on/off
-/// wording from the response. Unknown codes keep the English title/why.
+/// One coach tip's lines from the catalogue, keyed by the tip's code
+/// (D195). A parameter the response does not carry (older responses,
+/// e2e mocks) falls back to the value the frontend computed itself
+/// before the wire carried parameters.
 fn coach_tip_lines(
     locale: Locale,
     phase: Phase,
-    tip: &CoachTipData,
+    tip: &CoachTip,
     light_on: bool,
     system: leaflog_core::units::UnitSystem,
 ) -> (String, String) {
-    match tip.code.as_str() {
-        "vpd_band" => {
-            let (min, max) = leaflog_core::env::vpd_band(phase);
+    let params = tip.params;
+    match tip.code {
+        TipCode::VpdBand => {
+            let band = leaflog_core::env::vpd_band(phase);
+            let min = params.vpd_min_kpa.unwrap_or(band.0);
+            let max = params.vpd_max_kpa.unwrap_or(band.1);
             let state = if light_on {
-                td_string!(locale, env.coach_vpd_when_on).to_owned()
+                td_string!(locale, env.tip.vpd_when_on).to_owned()
             } else {
-                td_string!(locale, env.coach_vpd_when_off).to_owned()
+                td_string!(locale, env.tip.vpd_when_off).to_owned()
             };
             let title = format!(
                 "{}{}",
                 td_string!(
                     locale,
-                    env.coach_vpd_title,
+                    env.tip.vpd_band,
                     min = format!("{min:.1}"),
                     max = format!("{max:.1}")
                 ),
@@ -209,62 +202,134 @@ fn coach_tip_lines(
             // carries the whole message, so no why line renders.
             (title, String::new())
         }
-        "coco_fertigate" => (
-            td_string!(locale, env.coach_coco_fertigate).to_owned(),
-            td_string!(locale, env.coach_coco_fertigate_why).to_owned(),
+        TipCode::CocoFertigate => (
+            td_string!(locale, env.tip.coco_fertigate).to_owned(),
+            td_string!(locale, env.tip.coco_fertigate_why).to_owned(),
         ),
-        "coco_runoff_ec" => (
-            td_string!(locale, env.coach_coco_runoff_ec).to_owned(),
-            td_string!(locale, env.coach_coco_runoff_ec_why).to_owned(),
+        TipCode::CocoRunoffEc => (
+            td_string!(locale, env.tip.coco_runoff_ec).to_owned(),
+            td_string!(locale, env.tip.coco_runoff_ec_why).to_owned(),
         ),
-        "hydro_reservoir" => (
-            td_string!(locale, env.coach_hydro_reservoir).to_owned(),
-            td_string!(locale, env.coach_hydro_reservoir_why).to_owned(),
+        TipCode::HydroReservoir => (
+            td_string!(locale, env.tip.hydro_reservoir).to_owned(),
+            td_string!(locale, env.tip.hydro_reservoir_why).to_owned(),
         ),
-        "soil_wet_dry" => (
+        TipCode::SoilWetDry => (
             td_string!(
                 locale,
-                env.coach_soil_wet_dry,
-                distance = length_range(locale, system, 1.0, 2.0)
+                env.tip.soil_wet_dry,
+                distance = length_range(
+                    locale,
+                    system,
+                    params.length_min_in.unwrap_or(1.0),
+                    params.length_max_in.unwrap_or(2.0)
+                )
             )
             .into_owned(),
             String::new(),
         ),
-        "flower_late_rh" => (
-            td_string!(locale, env.coach_flower_late_rh).to_owned(),
-            td_string!(locale, env.coach_flower_late_rh_why).to_owned(),
+        TipCode::FlowerLateRh => (
+            td_string!(locale, env.tip.flower_late_rh).to_owned(),
+            td_string!(locale, env.tip.flower_late_rh_why).to_owned(),
         ),
-        "flower_stretch" => (
+        TipCode::FlowerStretch => (
             td_string!(
                 locale,
-                env.coach_flower_stretch,
-                distance = length_range(locale, system, 2.0, 4.0)
+                env.tip.flower_stretch,
+                distance = length_range(
+                    locale,
+                    system,
+                    params.length_min_in.unwrap_or(2.0),
+                    params.length_max_in.unwrap_or(4.0)
+                )
             )
             .into_owned(),
-            td_string!(locale, env.coach_flower_stretch_why).to_owned(),
+            td_string!(locale, env.tip.flower_stretch_why).to_owned(),
         ),
-        "seedling_rh" => (
-            td_string!(locale, env.coach_seedling_rh).to_owned(),
-            td_string!(locale, env.coach_seedling_rh_why).to_owned(),
+        TipCode::SeedlingRh => (
+            td_string!(locale, env.tip.seedling_rh).to_owned(),
+            td_string!(locale, env.tip.seedling_rh_why).to_owned(),
         ),
-        "drying_conditions" => (
+        TipCode::DryingConditions => (
             td_string!(
                 locale,
-                env.coach_drying_conditions,
-                temperature = if system == leaflog_core::units::UnitSystem::Metric {
-                    "16–20 °C"
-                } else {
-                    "60–68 °F"
-                }
+                env.tip.drying_conditions,
+                temperature = temperature_range(
+                    locale,
+                    system,
+                    params.temp_min_c.unwrap_or(15.6),
+                    params.temp_max_c.unwrap_or(20.0)
+                )
             )
             .into_owned(),
-            td_string!(locale, env.coach_drying_conditions_why).to_owned(),
+            td_string!(locale, env.tip.drying_conditions_why).to_owned(),
         ),
-        "curing_jars" => (
-            td_string!(locale, env.coach_curing_jars).to_owned(),
-            td_string!(locale, env.coach_curing_jars_why).to_owned(),
+        TipCode::CuringJars => (
+            td_string!(locale, env.tip.curing_jars).to_owned(),
+            td_string!(locale, env.tip.curing_jars_why).to_owned(),
         ),
-        _ => (tip.title.clone(), tip.why.clone()),
+    }
+}
+
+fn temperature_range(
+    locale: Locale,
+    system: leaflog_core::units::UnitSystem,
+    min_c: f64,
+    max_c: f64,
+) -> String {
+    let rounded = |celsius| {
+        leaflog_core::format::format_decimal(
+            leaflog_core::units::temperature_value(celsius, system),
+            0,
+            crate::decimal_style(locale),
+        )
+    };
+    format!(
+        "{}–{} {}",
+        rounded(min_c),
+        rounded(max_c),
+        leaflog_core::units::temperature_symbol(system)
+    )
+}
+
+/// The phase coach card: the heading names the phase and every tip
+/// renders from the catalogue by its code (D195).
+#[component]
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
+pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
+    let i18n = use_i18n();
+    let units = crate::presentation_units();
+    move || {
+        let locale = i18n.get_locale();
+        let heading = labels::phase_label(locale, coach.phase);
+        view! {
+            <div class=ui::card()>
+                <h4>{t_string!(i18n, env.coach_heading, phase = heading)}</h4>
+                // Hairline dividers between tips: a loud
+                // colored border per tip is chrome shouting
+                // where quiet structure reads the list.
+                <ul class="list-none m-0 p-0 divide-y divide-base-300">
+                    {coach.tips.iter().map(|tip| {
+                        let (title, why) =
+                            coach_tip_lines(locale, coach.phase, tip, coach.light_on, units.get());
+                        // Tips whose why sentence is gone
+                        // (D137) render the title only —
+                        // no empty paragraph gap.
+                        let why_line = (!why.is_empty()).then(|| {
+                            view! {
+                                <p class="text-base-content/70 text-sm">{why}</p>
+                            }
+                        });
+                        view! {
+                            <li class="py-2 first:pt-0 last:pb-0">
+                                <span>{title}</span>
+                                {why_line}
+                            </li>
+                        }
+                    }).collect::<Vec<_>>()}
+                </ul>
+            </div>
+        }
     }
 }
 
@@ -518,40 +583,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     })
                 }}
 
-                {move || {
-                    coach.get().map(|c| {
-                        let locale = i18n.get_locale();
-                        let heading = labels::phase_label(locale, c.phase);
-                        view! {
-                            <div class=ui::card()>
-                                <h4>{t_string!(i18n, env.coach_heading, phase = heading)}</h4>
-                                // Hairline dividers between tips: a loud
-                                // colored border per tip is chrome shouting
-                                // where quiet structure reads the list.
-                                <ul class="list-none m-0 p-0 divide-y divide-base-300">
-                                    {c.tips.iter().map(|tip| {
-                                        let (title, why) =
-                                            coach_tip_lines(locale, c.phase, tip, c.light_on, units.get());
-                                        // Tips whose why sentence is gone
-                                        // (D137) render the title only —
-                                        // no empty paragraph gap.
-                                        let why_line = (!why.is_empty()).then(|| {
-                                            view! {
-                                                <p class="text-base-content/70 text-sm">{why}</p>
-                                            }
-                                        });
-                                        view! {
-                                            <li class="py-2 first:pt-0 last:pb-0">
-                                                <span>{title}</span>
-                                                {why_line}
-                                            </li>
-                                        }
-                                    }).collect::<Vec<_>>()}
-                                </ul>
-                            </div>
-                        }
-                    })
-                }}
+                {move || coach.get().map(|c| view! { <CoachCard coach=c /> })}
             </div>
         </div>
     }

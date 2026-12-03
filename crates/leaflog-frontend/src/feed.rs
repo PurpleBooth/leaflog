@@ -26,17 +26,6 @@ struct TodaySlice {
     pub today_day: i64,
 }
 
-/// The locale's decimal style: the only locale-dependent bit of the
-/// dose rendering.
-#[must_use]
-pub fn decimal_style(locale: Locale) -> DecimalStyle {
-    if locale == Locale::de {
-        DecimalStyle::Comma
-    } else {
-        DecimalStyle::Dot
-    }
-}
-
 /// One product row of the fitted chart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PlanGridRow {
@@ -240,7 +229,7 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
             {move || {
                 let fitted = plan.get()?;
                 let locale = i18n.get_locale();
-                let style = decimal_style(locale);
+                let style = crate::decimal_style(locale);
                 let grid = grid_from_plan(&fitted);
                 let this_week = feed::this_week(&fitted.days, today.get());
                 let marked = fitted

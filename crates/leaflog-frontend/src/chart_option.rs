@@ -197,7 +197,7 @@ pub fn series_is_empty(chart: &GrowHistory) -> bool {
 fn line_series(chart: &GrowHistory, look: &ChartLook, step: bool) -> serde_json::Value {
     let mut series = serde_json::json!({
         "type": "line",
-        "name": MAIN_SERIES_NAME,
+        "name": SeriesName::Readings.wire(),
         "showSymbol": false,
         "lineStyle": { "width": 2, "color": look.primary },
         "data": series_ms_data(chart),
@@ -329,21 +329,50 @@ fn window_ms(at: &str) -> Option<i64> {
     leaflog_core::chart::parse_epoch(at).map(|seconds| seconds * 1000)
 }
 
-/// The series name every single-line history chart travels under: the
-/// component's tooltip renders the main reading plain (the card title
+/// The names the option builder gives its own series — wire tokens
+/// `ECharts` hands back in the tooltip, never displayed. Every
+/// single-line history chart travels under [`SeriesName::Readings`]:
+/// the component renders the main reading plain (the card title
 /// already names the role), and only an intentionally chosen name
 /// lets it tell that series apart from the pair charts' named
 /// series — `ECharts` fills synthetic `seriesN` names for unnamed
 /// series, which used to leak into the tooltip as a bogus prefix.
-/// A wire token, never displayed.
-pub const MAIN_SERIES_NAME: &str = "Readings";
+/// The markers travel under [`SeriesName::Events`] so the tooltip
+/// names the event instead of formatting the tick's placement y as a
+/// reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeriesName {
+    /// The main reading line of a single-series chart.
+    Readings,
+    /// The log-event markers.
+    Events,
+    /// The night shading back series.
+    Night,
+}
 
-/// The series name every chart's log-event markers travel under: the
-/// component's tooltip recognises it and names the event instead of
-/// formatting the tick's placement y as a reading. A wire token,
-/// never displayed — the tooltip's special case renders the event's
-/// own name (the action's localised caption) instead.
-pub const MARKER_SERIES_NAME: &str = "Events";
+impl SeriesName {
+    /// The token as it travels on the wire.
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Readings => "Readings",
+            Self::Events => "Events",
+            Self::Night => "Night",
+        }
+    }
+
+    /// The builder series a tooltip or click entry names; `None` for
+    /// any other name (the pair scatter's input and runoff).
+    #[must_use]
+    pub fn from_wire(name: &str) -> Option<Self> {
+        match name {
+            "Readings" => Some(Self::Readings),
+            "Events" => Some(Self::Events),
+            "Night" => Some(Self::Night),
+            _ => None,
+        }
+    }
+}
 
 /// The log-event markers as one scatter series of narrow vertical
 /// ticks: `rect` symbols 2×12 in the muted gridline colour — geometry
@@ -371,7 +400,7 @@ fn marker_series(
         })
         .collect();
     serde_json::json!({
-        "name": MARKER_SERIES_NAME,
+        "name": SeriesName::Events.wire(),
         "type": "scatter",
         "symbol": "rect",
         "symbolSize": [2, 12],
@@ -383,7 +412,7 @@ fn marker_series(
 /// The series name the night shading travels under. An empty-data
 /// series never reaches the tooltip; the name exists for debugging
 /// and for the e2e selectors.
-pub const NIGHT_SERIES_NAME: &str = "Night";
+pub const NIGHT_SERIES_NAME: &str = SeriesName::Night.wire();
 
 /// The night shading as its own silent back series: a `markArea` of
 /// full-height regions — each pair names only its x edges, so
@@ -460,7 +489,7 @@ fn window_bounds(chart: &GrowHistory) -> (serde_json::Value, serde_json::Value) 
 #[cfg(test)]
 mod tests {
     use super::{
-        CONNECT_LABEL_WIDTH, ChartStyle, MAIN_SERIES_NAME, SeriesKind, history_option, role_style,
+        CONNECT_LABEL_WIDTH, ChartStyle, SeriesKind, SeriesName, history_option, role_style,
         series_is_empty, window_is_empty,
     };
     use crate::api::GrowHistory;
@@ -469,9 +498,8 @@ mod tests {
     use crate::theme_look::ChartLook;
     use leaflog_core::Phase;
     use leaflog_core::chart::ChartWindow;
-    use leaflog_core::chart::{
-        BandSegment, ChartSeries, EventMarker, LightInterval, PointSource, SeriesPoint,
-    };
+    use leaflog_core::chart::{BandSegment, ChartSeries, EventMarker, PointSource, SeriesPoint};
+    use leaflog_core::light_timeline::LightInterval;
     use leaflog_core::role::Role;
     use leaflog_core::units::UnitSystem;
 
@@ -1659,7 +1687,7 @@ mod tests {
             &style(Role::Temperature),
             Locale::en,
         );
-        assert_eq!(option["series"][0]["name"], MAIN_SERIES_NAME);
+        assert_eq!(option["series"][0]["name"], SeriesName::Readings.wire());
         // The step and pair charts get the same treatment where they
         // are main lines, and stay out of the pair names' way.
         let step = history_option(
@@ -1668,13 +1696,13 @@ mod tests {
             &style(Role::Light),
             Locale::en,
         );
-        assert_eq!(step["series"][0]["name"], MAIN_SERIES_NAME);
+        assert_eq!(step["series"][0]["name"], SeriesName::Readings.wire());
         let pair = history_option(
             &sample_for_role(Role::Ph),
             &ChartLook::fallback(),
             &style(Role::Ph),
             Locale::en,
         );
-        assert_ne!(pair["series"][0]["name"], MAIN_SERIES_NAME);
+        assert_ne!(pair["series"][0]["name"], SeriesName::Readings.wire());
     }
 }

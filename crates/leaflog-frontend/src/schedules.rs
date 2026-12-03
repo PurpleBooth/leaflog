@@ -15,9 +15,10 @@ use serde::Deserialize;
 
 use crate::ErrorIf;
 use crate::api;
-use crate::feed::decimal_style;
+use crate::decimal_style;
 use crate::i18n::{Locale, t_string, use_i18n};
 use crate::loader::{Loader, get};
+use crate::non_empty;
 use crate::route_href;
 use crate::ui;
 use crate::ui::Chip;
@@ -115,13 +116,6 @@ fn column_label(locale: Locale, index: usize, weeks: u8) -> String {
     } else {
         td_string!(locale, schedules.col_water).into_owned()
     }
-}
-
-/// Trims free text; blank reads as `None` (the note convention).
-#[must_use]
-fn non_empty(text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// The dose-unit display suffix for a stored unit label; the two
@@ -463,7 +457,7 @@ pub fn ScheduleEditorPage(
                 } else {
                     group.to_owned()
                 },
-                note: non_empty(&row.note),
+                note: non_empty(row.note.trim().to_owned()),
                 doses,
             });
         }
@@ -478,7 +472,7 @@ pub fn ScheduleEditorPage(
         Ok(FeedSchedule {
             id: id.get_value().unwrap_or_default(),
             name: trimmed_name,
-            source: non_empty(&source.get_untracked()),
+            source: non_empty(source.get_untracked().trim().to_owned()),
             flower_weeks: count,
             products,
             created_at: String::new(),

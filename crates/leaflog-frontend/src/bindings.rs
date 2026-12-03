@@ -11,15 +11,15 @@ use crate::ErrorIf;
 use crate::api;
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels::binding_role_label;
+use crate::loader::{Loader, get};
 use crate::ui;
 use crate::ui::CardTitle;
 use leaflog_core::role::Role;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 /// The bindings endpoint's response: the role→entity map plus the
 /// grow's dead-light stance (D159).
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct BindingsView {
     /// The role→entity-id map the pickers edit.
     #[serde(default)]
@@ -27,6 +27,16 @@ pub struct BindingsView {
     /// Whether a dead light entity reads as off for this grow.
     #[serde(default)]
     pub light_unavailable_as_off: bool,
+}
+
+/// The Home Assistant entity list the binding pickers offer (`GET
+/// api/ha/entities`): the ids with their attributes; the pickers read
+/// `entity_id` and `attributes.friendly_name`.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct EntityList {
+    /// Every entity the Supervisor exposes.
+    #[serde(default)]
+    pub entities: Vec<serde_json::Value>,
 }
 
 /// The Entity bindings section of the grow edit page: one picker per
@@ -38,40 +48,25 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
     let bindings = RwSignal::<BTreeMap<String, String>>::new(BTreeMap::new());
     let light_stance = RwSignal::<bool>::new(false);
     let entities = RwSignal::<Vec<serde_json::Value>>::new(Vec::new());
-    let error = RwSignal::<Option<String>>::new(None);
     let i18n = use_i18n();
+    let path = format!("api/grows/{grow_id}/bindings");
+    let page = Loader::new(i18n, move || {
+        let path = path.clone();
+        async move { get::<BindingsView>(i18n, &path).await }
+    });
+    let error = page.error();
 
-    let refresh = {
-        let grow_id = grow_id.clone();
-        move || {
-            let grow_id = grow_id.clone();
-            spawn_local(async move {
-                match crate::loader::get::<BindingsView>(
-                    i18n,
-                    &format!("api/grows/{grow_id}/bindings"),
-                )
-                .await
-                {
-                    Ok(data) => {
-                        bindings.set(data.bindings);
-                        light_stance.set(data.light_unavailable_as_off);
-                    }
-                    Err(failure) => error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    ))),
-                }
-                match crate::loader::get::<serde_json::Value>(i18n, "api/ha/entities").await {
-                    Ok(value) => {
-                        entities.set(value["entities"].as_array().cloned().unwrap_or_default());
-                    }
-                    Err(_) => entities.set(Vec::new()),
-                }
-            });
-        }
-    };
     Effect::new(move |_| {
-        refresh();
+        page.load();
+        page.side_get("api/ha/entities", move |list: EntityList| {
+            entities.set(list.entities);
+        });
+    });
+    Effect::new(move |_| {
+        if let Some(view) = page.data().get() {
+            bindings.set(view.bindings);
+            light_stance.set(view.light_unavailable_as_off);
+        }
     });
 
     // The stance save needs its own grow-id: `save_binding` moves the
@@ -79,37 +74,32 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
     let stance_grow_id = grow_id.clone();
     let save_binding = move |role: Role, entity_id: String| {
         let grow_id = grow_id.clone();
-        spawn_local(async move {
-            let mut current = bindings.get();
-            if entity_id.is_empty() {
-                current.remove(role.label());
-            } else {
-                current.insert(role.label().to_owned(), entity_id);
-            }
-            let body = serde_json::json!({
-                "bindings": current,
-                // Picker saves preserve the stance (D159).
-                "light_unavailable_as_off": light_stance.get(),
-            });
-            match api::put::<serde_json::Value, serde_json::Value>(
-                &format!("api/grows/{grow_id}/bindings"),
-                &body,
-            )
-            .await
-            {
-                Ok(_) => {
-                    error.set(None);
-                    // Saved bindings change what the grow's observed
-                    // reality says: bump the epoch so the Light Cycle
-                    // caption re-derives (D102).
-                    bindings_epoch.update(|epoch| *epoch += 1);
-                }
-                Err(failure) => error.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
+        let mut current = bindings.get_untracked();
+        if entity_id.is_empty() {
+            current.remove(role.label());
+        } else {
+            current.insert(role.label().to_owned(), entity_id);
+        }
+        let body = serde_json::json!({
+            "bindings": current,
+            // Picker saves preserve the stance (D159).
+            "light_unavailable_as_off": light_stance.get_untracked(),
         });
+        page.run(
+            async move {
+                api::put::<serde_json::Value, serde_json::Value>(
+                    &format!("api/grows/{grow_id}/bindings"),
+                    &body,
+                )
+                .await
+            },
+            move |_| {
+                // Saved bindings change what the grow's observed
+                // reality says: bump the epoch so the Light Cycle
+                // caption re-derives (D102).
+                bindings_epoch.update(|epoch| *epoch += 1);
+            },
+        );
     };
 
     // The stance toggle's save: same endpoint, same map, the flag
@@ -117,33 +107,29 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
     // observed caption re-derives too (D102/D159).
     let save_stance = move |checked: bool| {
         let grow_id = stance_grow_id.clone();
-        spawn_local(async move {
-            let body = serde_json::json!({
-                "bindings": bindings.get(),
-                "light_unavailable_as_off": checked,
-            });
-            match api::put::<serde_json::Value, serde_json::Value>(
-                &format!("api/grows/{grow_id}/bindings"),
-                &body,
-            )
-            .await
-            {
-                Ok(_) => {
-                    error.set(None);
-                    light_stance.set(checked);
-                    bindings_epoch.update(|epoch| *epoch += 1);
-                }
-                Err(failure) => {
-                    // A failed flip reverts the checkbox to the
-                    // stored stance.
-                    light_stance.set(!checked);
-                    error.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
-                }
-            }
+        let body = serde_json::json!({
+            "bindings": bindings.get_untracked(),
+            "light_unavailable_as_off": checked,
         });
+        page.run(
+            async move {
+                let outcome = api::put::<serde_json::Value, serde_json::Value>(
+                    &format!("api/grows/{grow_id}/bindings"),
+                    &body,
+                )
+                .await;
+                // A failed flip reverts the checkbox to the stored
+                // stance.
+                if outcome.is_err() {
+                    light_stance.set(!checked);
+                }
+                outcome
+            },
+            move |_| {
+                light_stance.set(checked);
+                bindings_epoch.update(|epoch| *epoch += 1);
+            },
+        );
     };
 
     view! {

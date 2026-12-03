@@ -7,7 +7,6 @@
 //! (localisation ticket 03; D112).
 
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 
 use leaflog_core::Phase;
 use leaflog_core::grows::PhotoperiodType;
@@ -19,6 +18,7 @@ use leaflog_core::light_cycle::{
 use crate::api;
 use crate::i18n::{Locale, t, t_string, use_i18n};
 use crate::labels::phase_label;
+use crate::loader::{Loader, get};
 use crate::ui::{
     CardTitle, Field, PendingUndo, UNDO_WINDOW_MS, UndoBanner, card, live_undo, now_ms,
 };
@@ -140,72 +140,61 @@ pub fn LightCycleEditor(
 ) -> impl IntoView {
     let i18n = use_i18n();
     let locale = i18n.get_locale();
+    // Loads whatever is stored (the endpoint answers the empty cycle
+    // when nothing is, so blanks always mean "on the default").
+    let page = Loader::new(i18n, move || {
+        let id = grow_id.get_untracked();
+        async move { get::<LightCycleResponse>(i18n, &format!("api/grows/{id}/light-cycle")).await }
+    });
+    let error = page.error();
     let lights_on = RwSignal::<String>::new(String::new());
     let hours = RwSignal::<HoursText>::new(HoursText::default());
     let stored = RwSignal::<bool>::new(false);
     let status = RwSignal::<Option<String>>::new(None);
     let observed = RwSignal::<Option<ObservedReality>>::new(None);
 
-    // Loads whatever is stored (the endpoint answers the empty cycle
-    // when nothing is, so blanks always mean "on the default").
-    let reload = move || {
-        let id = grow_id.get();
-        spawn_local(async move {
-            match crate::loader::get::<LightCycleResponse>(
-                i18n,
-                &format!("api/grows/{id}/light-cycle"),
-            )
-            .await
-            {
-                Ok(response) => {
-                    let (time, fields) = fields_of(&response.cycle);
-                    stored.set(response.cycle.has_override());
-                    observed.set(response.observed);
-                    lights_on.set(time);
-                    hours.set(fields);
-                }
-                Err(failure) => status.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
-    };
     Effect::new(move |_| {
         // A binding change re-derives the observed reality (D102):
         // tracking the epoch reloads alongside the grow id.
         bindings_epoch.get();
-        reload();
+        grow_id.get();
+        page.load();
     });
+    Effect::new(move |_| {
+        if let Some(response) = page.data().get() {
+            let (time, fields) = fields_of(&response.cycle);
+            stored.set(response.cycle.has_override());
+            observed.set(response.observed);
+            lights_on.set(time);
+            hours.set(fields);
+        }
+    });
+
+    let store = move |input: LightCycleInput| {
+        let id = grow_id.get();
+        page.run(
+            async move {
+                api::put::<LightCycleInput, LightCycle>(
+                    &format!("api/grows/{id}/light-cycle"),
+                    &input,
+                )
+                .await
+            },
+            move |cycle| {
+                let (time, fields) = fields_of(&cycle);
+                stored.set(true);
+                lights_on.set(time);
+                hours.set(fields);
+                status.set(Some(t_string!(i18n, light_cycle.saved).into_owned()));
+            },
+        );
+    };
 
     // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let built = build_input(locale, &lights_on.get(), &hours.get());
-        match built {
-            Ok(input) => {
-                let id = grow_id.get();
-                spawn_local(async move {
-                    match api::put::<LightCycleInput, LightCycle>(
-                        &format!("api/grows/{id}/light-cycle"),
-                        &input,
-                    )
-                    .await
-                    {
-                        Ok(cycle) => {
-                            let (time, fields) = fields_of(&cycle);
-                            stored.set(true);
-                            lights_on.set(time);
-                            hours.set(fields);
-                            status.set(Some(t_string!(i18n, light_cycle.saved).into_owned()));
-                        }
-                        Err(failure) => status.set(Some(api::failure_text(
-                            &failure,
-                            i18n.get_locale_untracked(),
-                        ))),
-                    }
-                });
-            }
+        match build_input(locale, &lights_on.get(), &hours.get()) {
+            Ok(input) => store(input),
             Err(message) => status.set(Some(message)),
         }
     };
@@ -230,31 +219,8 @@ pub fn LightCycleEditor(
         };
         dismiss_undo();
         let (time, fields) = record.payload;
-        let built = build_input(locale, &time, &fields);
-        match built {
-            Ok(input) => {
-                let id = grow_id.get();
-                spawn_local(async move {
-                    match api::put::<LightCycleInput, LightCycle>(
-                        &format!("api/grows/{id}/light-cycle"),
-                        &input,
-                    )
-                    .await
-                    {
-                        Ok(cycle) => {
-                            let (time, fields) = fields_of(&cycle);
-                            stored.set(true);
-                            lights_on.set(time);
-                            hours.set(fields);
-                            status.set(Some(t_string!(i18n, light_cycle.saved).into_owned()));
-                        }
-                        Err(failure) => status.set(Some(api::failure_text(
-                            &failure,
-                            i18n.get_locale_untracked(),
-                        ))),
-                    }
-                });
-            }
+        match build_input(locale, &time, &fields) {
+            Ok(input) => store(input),
             Err(message) => status.set(Some(message)),
         }
     };
@@ -270,16 +236,10 @@ pub fn LightCycleEditor(
                 payload: previous.clone(),
             });
         });
-        spawn_local(async move {
-            match api::delete(&format!("api/grows/{id}/light-cycle")).await {
-                Ok(()) => {
-                    stored.set(false);
-                    lights_on.set(String::new());
-                    hours.set(HoursText::default());
-                    status.set(None);
-                    undo_message.set(Some(t_string!(i18n, light_cycle.reset_done).into_owned()));
-                }
-                Err(failure) => {
+        page.run(
+            async move {
+                let outcome = api::delete(&format!("api/grows/{id}/light-cycle")).await;
+                if outcome.is_err() {
                     // Nothing was reset: the capture must not offer an
                     // undo of a no-op. Remove exactly this reset's
                     // record, not whichever sits on top — two resets
@@ -292,13 +252,17 @@ pub fn LightCycleEditor(
                             records.remove(pos);
                         }
                     });
-                    status.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
                 }
-            }
-        });
+                outcome
+            },
+            move |()| {
+                stored.set(false);
+                lights_on.set(String::new());
+                hours.set(HoursText::default());
+                status.set(None);
+                undo_message.set(Some(t_string!(i18n, light_cycle.reset_done).into_owned()));
+            },
+        );
     };
 
     view! {
@@ -307,6 +271,7 @@ pub fn LightCycleEditor(
             <p class="text-base-content/70 text-sm">
                 {t!(i18n, light_cycle.intro)}
             </p>
+            <crate::ErrorIf error />
             {move || {
                 observed.get().map(|reality| {
                     view! {

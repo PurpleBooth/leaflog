@@ -198,6 +198,28 @@ async fn entity_bindings_fetch_failure_shows_the_error_banner() {
 }
 
 #[wasm_bindgen_test(async)]
+async fn entity_bindings_entities_failure_shows_the_error_banner() {
+    fresh_environment();
+    let _stub = FetchStub::new(move |method, url, _body| match (method, url) {
+        ("GET", u) if u.ends_with("/bindings") => (200, r#"{"bindings":{}}"#.to_string()),
+        ("GET", u) if u.ends_with("/ha/entities") => (500, "no entities".to_string()),
+        _ => (404, String::new()),
+    });
+    let epoch = RwSignal::new(0u64);
+    let mount = Mounted::new(move || {
+        with_i18n(
+            move || view! { <crate::bindings::EntityBindings grow_id="g1".to_string() bindings_epoch=epoch /> },
+        )
+    });
+    wait_for(|| mount.q("[role='alert']").is_some()).await;
+    assert!(
+        mount.text().contains("500"),
+        "an empty picker list is not passed off as the grow's entities: {}",
+        mount.text()
+    );
+}
+
+#[wasm_bindgen_test(async)]
 async fn entity_bindings_show_the_stance_toggle_only_with_a_light_binding() {
     fresh_environment();
     let _stub = FetchStub::new(|method, url, _body| match (method, url) {
