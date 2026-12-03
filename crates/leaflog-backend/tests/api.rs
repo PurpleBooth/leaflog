@@ -2391,6 +2391,83 @@ async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
 /// does — Flower from the age anchor with no flip logged, and from a
 /// Flowering pin once the grower sets one.
 #[tokio::test]
+async fn history_window_run_spans_the_grow_from_its_start_date() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let started_on = utc_date_days_ago(40);
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&json!({
+            "name": "Whole run",
+            "photoperiod": "photoperiod",
+            "substrate": "soil",
+            "started_on": started_on,
+            "status": "active",
+            "notes": null,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = grow["id"].as_str().unwrap().to_owned();
+
+    let run: Value = client
+        .get(format!(
+            "{base}/api/grows/{id}/history?role=temperature&window=run"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(run["window"], "run");
+    let from = run["series"]["from"].as_str().unwrap();
+    let from_ts: jiff::Timestamp = from.parse().expect("RFC 3339 from");
+    let start = jiff::civil::Date::strptime("%Y-%m-%d", &started_on)
+        .unwrap()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    assert!(
+        from_ts <= start && start.as_second() - from_ts.as_second() < 3600,
+        "run starts at {from} for a grow started {started_on}"
+    );
+
+    let day: Value = client
+        .get(format!(
+            "{base}/api/grows/{id}/history?role=temperature&window=day"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(day["window"], "day");
+    assert!(day["series"]["from"].as_str().unwrap() > from);
+
+    let rejected = client
+        .get(format!(
+            "{base}/api/grows/{id}/history?role=temperature&window=fortnight"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), 400);
+    let body: Value = rejected.json().await.unwrap();
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("day, week, month or run"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
 async fn autoflower_entries_follow_the_age_anchor_and_a_flowering_pin() {
     let base = spawn_api().await;
     let client = reqwest::Client::new();
