@@ -164,6 +164,59 @@ impl LightCycle {
     }
 }
 
+/// One phase's planned day (D201): the lights-on intervals of the day
+/// beginning at `midnight` (epoch seconds).
+///
+/// The on block starts at the cycle's on time and runs that phase's
+/// hours, wrapped around midnight; the day's intervals come in order,
+/// off and on alternating, covering the whole day. Empty when the
+/// phase has no hours.
+#[must_use]
+pub fn day_light_intervals(
+    cycle: &LightCycle,
+    phase: Phase,
+    photoperiod: PhotoperiodType,
+    midnight: i64,
+) -> Vec<(i64, i64, bool)> {
+    const DAY: i64 = 24 * 3_600;
+    let Some(hours) = cycle.hours_on_for(phase, photoperiod) else {
+        return Vec::new();
+    };
+    let on = cycle.lights_on_resolved();
+    let on_offset = i64::from(on.hour) * 3_600 + i64::from(on.minute) * 60;
+    let length = i64::from(hours) * 3_600;
+    let mut blocks: Vec<(i64, i64)> = (-1..=1)
+        .map(|shift| {
+            let start = midnight + shift * DAY + on_offset;
+            (start, start + length)
+        })
+        .collect();
+    blocks.retain(|(start, end)| *end > midnight && *start < midnight + DAY);
+    let mut intervals = Vec::new();
+    let mut cursor = midnight;
+    for (start, end) in blocks {
+        let start = start.max(midnight);
+        let end = end.min(midnight + DAY);
+        if start > cursor {
+            intervals.push((cursor, start, false));
+        }
+        if end > cursor {
+            if let Some(last @ (_, _, true)) = intervals.last_mut()
+                && last.1 == start
+            {
+                last.1 = end;
+            } else {
+                intervals.push((start, end, true));
+            }
+            cursor = end;
+        }
+    }
+    if cursor < midnight + DAY {
+        intervals.push((cursor, midnight + DAY, false));
+    }
+    intervals
+}
+
 /// The raw wire form of a Light Cycle (`PUT` body): text fields not
 /// yet validated. Hours arrive as JSON numbers; a `None` field leaves
 /// that part on its default (and resetting sends nothing at all).
@@ -473,9 +526,72 @@ pub fn observed_cycle(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phase_day_wraps_the_on_block_around_midnight() {
+        const H: i64 = 3_600;
+        let cycle = LightCycle {
+            lights_on: Some(ClockTime { hour: 6, minute: 0 }),
+            hours_on: PhaseHours {
+                vegetative: Some(18),
+                flower: Some(12),
+                ..PhaseHours::default()
+            },
+        };
+        let veg = day_light_intervals(&cycle, Phase::Vegetative, PhotoperiodType::Photoperiod, 0);
+        assert_eq!(veg, vec![(0, 6 * H, false), (6 * H, 24 * H, true)]);
+        let flower = day_light_intervals(&cycle, Phase::Flower, PhotoperiodType::Photoperiod, 0);
+        assert_eq!(
+            flower,
+            vec![
+                (0, 6 * H, false),
+                (6 * H, 18 * H, true),
+                (18 * H, 24 * H, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_late_on_time_spits_the_day_and_a_full_day_is_one_block() {
+        const H: i64 = 3_600;
+        const DAY: i64 = 24 * H;
+        let cycle = LightCycle {
+            lights_on: Some(ClockTime {
+                hour: 22,
+                minute: 0,
+            }),
+            hours_on: PhaseHours {
+                vegetative: Some(6),
+                flower: Some(24),
+                ..PhaseHours::default()
+            },
+        };
+        let split = day_light_intervals(
+            &cycle,
+            Phase::Vegetative,
+            PhotoperiodType::Photoperiod,
+            DAY * 100,
+        );
+        assert_eq!(
+            split,
+            vec![
+                (DAY * 100, DAY * 100 + 4 * H, true),
+                (DAY * 100 + 4 * H, DAY * 100 + 22 * H, false),
+                (DAY * 100 + 22 * H, DAY * 101, true),
+            ]
+        );
+        let whole = day_light_intervals(&cycle, Phase::Flower, PhotoperiodType::Photoperiod, 0);
+        assert_eq!(whole, vec![(0, DAY, true)]);
+        let blank = LightCycle::default();
+        assert!(
+            day_light_intervals(&blank, Phase::Vegetative, PhotoperiodType::Photoperiod, 0).len()
+                >= 2
+        );
+    }
+
     use super::{
-        DEFAULT_LIGHTS_ON, DEFAULT_LIGHTS_ON_SOURCE, LIT_PHASES, LightCycle, LightCycleError,
-        LightCycleInput, MAX_HOURS_ON, MIN_HOURS_ON, PhaseHours, PhaseHoursInput, default_hours_on,
+        ClockTime, DEFAULT_LIGHTS_ON, DEFAULT_LIGHTS_ON_SOURCE, LIT_PHASES, LightCycle,
+        LightCycleError, LightCycleInput, MAX_HOURS_ON, MIN_HOURS_ON, PhaseHours, PhaseHoursInput,
+        day_light_intervals, default_hours_on,
     };
     use crate::Phase;
     use crate::grows::PhotoperiodType;

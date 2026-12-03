@@ -17,8 +17,8 @@ use crate::Phase;
 use crate::grows::ActionEntry;
 use crate::role::Role;
 
-/// The rolling window length behind a chart (day/week/month toggles
-/// map to rolling 24 h / 7 d / 30 d).
+/// The window behind a chart: the rolling day/week/month toggles
+/// (24 h / 7 d / 30 d) or the grow's whole run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChartWindow {
@@ -28,32 +28,59 @@ pub enum ChartWindow {
     Week,
     /// Rolling 30 days.
     Month,
+    /// The whole run: the grow's `started_on` date to now. Not a
+    /// toggle; its length comes from [`ChartWindow::run_hours`].
+    Run,
 }
 
 impl ChartWindow {
-    /// All windows in toggle order.
+    /// The toggle windows in toggle order.
     #[must_use]
     pub const fn all() -> [Self; 3] {
         [Self::Day, Self::Week, Self::Month]
     }
 
-    /// The window length in hours (24 / 168 / 720).
+    /// The window length in hours (24 / 168 / 720); 0 for the run,
+    /// whose length is the grow's (D200).
     #[must_use]
     pub const fn hours(self) -> i64 {
         match self {
             Self::Day => 24,
             Self::Week => 24 * 7,
             Self::Month => 24 * 30,
+            Self::Run => 0,
         }
     }
 
-    /// The API label (`day` / `week` / `month`).
+    /// The run window's length in hours for a grow that started on
+    /// `started_on` (a calendar date) and ran until `now`: every
+    /// whole hour from the start's midnight, plus the partial one.
+    /// `None` when either timestamp does not parse or the start lies
+    /// after `now`.
+    #[must_use]
+    pub fn run_hours(started_on: &str, now: &str) -> Option<i64> {
+        let start = jiff::civil::Date::strptime("%Y-%m-%d", started_on)
+            .ok()?
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .ok()?
+            .timestamp()
+            .as_second();
+        let end: jiff::Timestamp = now.parse().ok()?;
+        let seconds = end.as_second() - start;
+        if seconds < 0 {
+            return None;
+        }
+        Some((seconds + 3599) / 3600)
+    }
+
+    /// The API label (`day` / `week` / `month` / `run`).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Day => "day",
             Self::Week => "week",
             Self::Month => "month",
+            Self::Run => "run",
         }
     }
 
@@ -64,6 +91,7 @@ impl ChartWindow {
             "day" => Self::Day,
             "week" => Self::Week,
             "month" => Self::Month,
+            "run" => Self::Run,
             _ => return None,
         };
         Some(candidate)
@@ -169,18 +197,30 @@ pub fn parse_ha_epoch(value: f64) -> Option<i64> {
 }
 
 /// Formats Unix seconds back to an RFC 3339 UTC instant.
-pub(crate) fn format_epoch(seconds: i64) -> String {
+#[must_use]
+pub fn format_epoch(seconds: i64) -> String {
     jiff::Timestamp::from_second(seconds)
         .map(|timestamp| timestamp.to_string())
         .unwrap_or_default()
 }
 
 /// The window start: `now − window`, RFC 3339 UTC. `None` when `now`
-/// does not parse.
+/// does not parse or the window is the run (D200), whose start is the
+/// grow's `started_on`, not a span back from now.
 #[must_use]
 pub fn window_from(now: &str, window: ChartWindow) -> Option<String> {
+    if window == ChartWindow::Run {
+        return None;
+    }
+    window_from_hours(now, window.hours())
+}
+
+/// The start of a window `hours` long before `now`, RFC 3339 UTC.
+/// `None` when `now` does not parse.
+#[must_use]
+pub fn window_from_hours(now: &str, hours: i64) -> Option<String> {
     let moment: jiff::Timestamp = now.parse().ok()?;
-    let span = jiff::Span::new().hours(window.hours());
+    let span = jiff::Span::new().hours(hours);
     Some((moment - span).to_string())
 }
 
@@ -503,6 +543,27 @@ mod tests {
         let week = window_from(NOW, ChartWindow::Week).unwrap();
         assert_eq!(parse_epoch(&week), parse_epoch("2026-11-09T12:00:00Z"));
         assert_eq!(window_from("not-a-time", ChartWindow::Day), None);
+    }
+
+    #[test]
+    fn the_run_window_spans_the_grow_and_is_no_toggle() {
+        assert_eq!(ChartWindow::parse("run"), Some(ChartWindow::Run));
+        assert_eq!(ChartWindow::Run.label(), "run");
+        assert_eq!(ChartWindow::Run.hours(), 0);
+        assert!(!ChartWindow::all().contains(&ChartWindow::Run));
+        assert_eq!(window_from(NOW, ChartWindow::Run), None);
+        assert_eq!(ChartWindow::run_hours("2026-11-16", NOW), Some(12));
+        assert_eq!(
+            ChartWindow::run_hours("2026-11-14", "2026-11-16T12:01:00Z"),
+            Some(61)
+        );
+        assert_eq!(
+            ChartWindow::run_hours("2026-11-16", "2026-11-16T00:00:00Z"),
+            Some(0)
+        );
+        assert_eq!(ChartWindow::run_hours("2026-11-17", NOW), None);
+        assert_eq!(ChartWindow::run_hours("garbage", NOW), None);
+        assert_eq!(ChartWindow::run_hours("2026-11-16", "garbage"), None);
     }
 
     /// The chart wire types carry their enums as the lowercase labels

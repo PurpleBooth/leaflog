@@ -119,9 +119,9 @@ pub fn reduce_response(
     role: Role,
     mut sources: Vec<SourceSeries>,
     now: &str,
-    window: ChartWindow,
+    hours: i64,
 ) -> ReducedSeries {
-    let empty = || empty_series(now, window);
+    let empty = || empty_series(now, hours);
     if role.is_pair() {
         let bound = sources.first().is_some_and(|source| source.bound);
         let compare = sources.pop().map(|source| source.series);
@@ -176,7 +176,7 @@ pub const fn mean_window(window: ChartWindow) -> i64 {
     match window {
         ChartWindow::Day => 30 * 60,
         ChartWindow::Week => 6 * 60 * 60,
-        ChartWindow::Month => 24 * 60 * 60,
+        ChartWindow::Month | ChartWindow::Run => 24 * 60 * 60,
     }
 }
 
@@ -412,8 +412,8 @@ fn vpd_corridor(phase: Phase, light_on: Option<bool>, _mean: Option<f64>) -> (f6
 
 /// An empty series covering the requested window (a source whose
 /// storage or fetch produced nothing).
-fn empty_series(now: &str, window: ChartWindow) -> ChartSeries {
-    chart::merge_series(now, window, &[], &[])
+fn empty_series(now: &str, hours: i64) -> ChartSeries {
+    chart::merge_series_span(now, hours, &[], &[])
 }
 
 #[cfg(test)]
@@ -462,14 +462,14 @@ mod tests {
                 source(Some(5.8), false, false),
             ],
             NOW,
-            DAY,
+            24,
         );
         assert_eq!(only_value(&reduced.series), Some(6.2));
         assert_eq!(reduced.compare.as_ref().and_then(only_value), Some(5.8));
         assert!(!reduced.degraded);
         assert!(reduced.bound);
         // No sources: an empty windowed series, never degraded, unbound.
-        let reduced = reduce_response(Role::Ph, vec![], NOW, DAY);
+        let reduced = reduce_response(Role::Ph, vec![], NOW, 24);
         assert_eq!(
             (reduced.series.from.as_str(), reduced.series.to.as_str()),
             (FROM, NOW)
@@ -486,7 +486,7 @@ mod tests {
                 source(Some(25.0), false, false),
             ],
             NOW,
-            DAY,
+            24,
         );
         assert_eq!(only_value(&reduced.series), Some(50.0));
         assert!(reduced.degraded);
@@ -495,7 +495,7 @@ mod tests {
             Role::Humidity,
             vec![source(None, false, false), source(Some(25.0), true, true)],
             NOW,
-            DAY,
+            24,
         );
         assert!(!reduced.degraded);
         assert!(!reduced.bound);
@@ -503,11 +503,11 @@ mod tests {
 
     #[test]
     fn plain_roles_fold_their_sources_and_vpd_derives_from_both() {
-        let reduced = reduce_response(Role::Light, vec![source(Some(1.0), true, false)], NOW, DAY);
+        let reduced = reduce_response(Role::Light, vec![source(Some(1.0), true, false)], NOW, 24);
         assert_eq!(only_value(&reduced.series), Some(1.0));
         assert!(reduced.degraded);
         assert!(!reduced.bound);
-        let reduced = reduce_response(Role::Temperature, vec![source(None, false, true)], NOW, DAY);
+        let reduced = reduce_response(Role::Temperature, vec![source(None, false, true)], NOW, 24);
         assert!(!reduced.degraded);
         assert!(reduced.bound);
 
@@ -518,11 +518,11 @@ mod tests {
             &humidity.series,
             env::DEFAULT_LEAF_OFFSET_C,
         );
-        let reduced = reduce_response(Role::Vpd, vec![temperature, humidity], NOW, DAY);
+        let reduced = reduce_response(Role::Vpd, vec![temperature, humidity], NOW, 24);
         assert_eq!(only_value(&reduced.series), only_value(&derived));
         assert!(reduced.degraded);
         assert!(reduced.bound);
-        let reduced = reduce_response(Role::Vpd, vec![], NOW, DAY);
+        let reduced = reduce_response(Role::Vpd, vec![], NOW, 24);
         assert_eq!(reduced.series.points, []);
         assert!(!reduced.degraded);
         assert!(reduced.bound);
@@ -819,6 +819,7 @@ mod tests {
         assert_eq!(mean_window(ChartWindow::Day), 30 * MINUTE);
         assert_eq!(mean_window(ChartWindow::Week), 6 * 3_600);
         assert_eq!(mean_window(ChartWindow::Month), 24 * 3_600);
+        assert_eq!(mean_window(ChartWindow::Run), 24 * 3_600);
     }
 
     #[test]
