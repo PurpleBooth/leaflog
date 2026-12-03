@@ -13,10 +13,11 @@
 //! history fetch fails keeps its card too, in a degraded presentation
 //! naming the failure — only unbound and dataless roles hide.
 
+use crate::Locale;
 use crate::api;
 use crate::api::{GrowHistory, SoilBand};
 use crate::bindings::BindingsView;
-use crate::chart_option::{self, SeriesName};
+use crate::chart_option::{self, ChartWords, SeriesName, StripPiece, TooltipEntry};
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels;
 use crate::loader::{Loader, get};
@@ -339,6 +340,9 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
     let i18n = use_i18n();
     let instance = StoredValue::new_local(None::<JsValue>);
     let units = crate::presentation_units();
+    // The plot's laid-out width after a resize; the strip's Day/Night
+    // words depend on it, so a new width rebuilds the option.
+    let resized_width = RwSignal::new(None::<f64>);
 
     Effect::new(move |_| {
         let Some(mut chart) = data.get() else { return };
@@ -358,7 +362,18 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
         let style = chart_option::role_style(chart.role, system);
         let unit = chart.role.spec().unit;
         let format_reading = move |value, style| unit.format(value, system, style);
-        let option = chart_option::history_option(&chart, &ChartLook::resolve(), &style, locale);
+        let width = resized_width.get().unwrap_or_else(|| {
+            el.dyn_ref::<web_sys::HtmlElement>()
+                .map_or(0.0, container_width)
+        });
+        let look = ChartLook::resolve();
+        let option = chart_option::history_option(
+            &chart,
+            &look,
+            &style,
+            locale,
+            chart_option::plot_width_for(width),
+        );
         // serde_wasm_bindgen's default maps `serde_json::Value::Object`
         // through `serialize_map`, which produces a JS `Map` — and
         // `setOption` reads plain objects only, so a Map option renders
@@ -372,8 +387,16 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
         // previous references, and `into_js_value` lets the JS GC
         // reclaim each one once nothing points at it any more.
         let axis_labels = axis_label_closure(format_reading, decimal_style).into_js_value();
-        let tooltip_html = tooltip_closure(format_reading, decimal_style).into_js_value();
+        let tooltip_html = tooltip_closure(
+            format_reading,
+            decimal_style,
+            chart_option::strip_pieces(&chart),
+            ChartWords::for_locale(locale),
+        )
+        .into_js_value();
         attach_formatters(&option_js, &axis_labels, &tooltip_html);
+        let strip_painter = strip_render_item(&look, locale).into_js_value();
+        attach_render_item(&option_js, &strip_painter);
         if let Some(existing) = instance.get_value() {
             call_chart_method(
                 &existing,
@@ -408,6 +431,19 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
     let resize = window_event_listener(leptos::ev::resize, move |_| {
         if let Some(existing) = instance.get_value() {
             call_chart_method(&existing, "resize", &[]);
+        }
+        // A new width re-labels the strip; the same width leaves the
+        // option alone.
+        if let Some(width) = container
+            .get()
+            .and_then(|el| el.dyn_ref::<web_sys::HtmlElement>().map(container_width))
+            .filter(|width| {
+                resized_width
+                    .get()
+                    .is_some_and(|before| (before - width).abs() > 0.5)
+            })
+        {
+            resized_width.set(Some(width));
         }
     });
     on_cleanup(move || {
@@ -490,17 +526,116 @@ fn call_chart_method(instance: &JsValue, name: &str, arguments: &[&JsValue]) {
     let _ = function.apply(instance, &args);
 }
 
-/// Attaches the wasm formatter closures: the value-axis label renderer
-/// and the hover tooltip. The builder emits one value-axis object and
-/// pre-creates the `axisLabel` and `tooltip` targets, so a missing path
-/// would mean the builder seam broke; the skip just leaves `ECharts`'s
-/// default formatting.
+/// Attaches the wasm formatter closures: the reading axis's label
+/// renderer (the first of the two y axes the builder emits; the strip
+/// axis stays bare) and the hover tooltip. The builder pre-creates the
+/// `axisLabel` and `tooltip` targets, so a missing path would mean the
+/// builder seam broke; the skip just leaves `ECharts`'s default
+/// formatting.
 fn attach_formatters(option: &JsValue, axis_labels: &JsValue, tooltip_html: &JsValue) {
-    let Ok(y_axis) = Reflect::get(option, &JsValue::from_str("yAxis")) else {
-        return;
-    };
-    set_child_property(&y_axis, "axisLabel", "formatter", axis_labels);
+    let reading_axis = Reflect::get(option, &JsValue::from_str("yAxis"))
+        .ok()
+        .and_then(|axes| axes.dyn_into::<js_sys::Array>().ok())
+        .map(|axes| axes.get(0));
+    if let Some(y_axis) = reading_axis {
+        set_child_property(&y_axis, "axisLabel", "formatter", axis_labels);
+    }
     set_child_property(option, "tooltip", "formatter", tooltip_html);
+}
+
+fn container_width(el: &web_sys::HtmlElement) -> f64 {
+    f64::from(el.offset_width())
+}
+
+/// Hands the strip's `renderItem` to the custom series the builder
+/// emitted (`id` "Strip"); a missing series (no light timeline) or a
+/// failed lookup simply leaves the strip undrawn.
+fn attach_render_item(option: &JsValue, render_item: &JsValue) {
+    let series = Reflect::get(option, &JsValue::from_str("series"))
+        .ok()
+        .and_then(|series| series.dyn_into::<js_sys::Array>().ok());
+    let Some(series) = series else { return };
+    for index in 0..series.length() {
+        {
+            let candidate = series.get(index);
+            let id = Reflect::get(&candidate, &JsValue::from_str("id"))
+                .ok()
+                .and_then(|id| id.as_string());
+            if id.as_deref() == Some(chart_option::SeriesName::Strip.wire()) {
+                let _ = Reflect::set(&candidate, &JsValue::from_str("renderItem"), render_item);
+            }
+        }
+    }
+}
+
+/// The strip's painter: one row `[start_ms, end_ms, on, labelled]`
+/// becomes a group of a Night rectangle (Day blocks stay transparent)
+/// and, when flagged, the block's word centred in it. `api.coord`
+/// maps the row's time edges and the strip's 0..1 range to pixels.
+fn strip_render_item(
+    look: &ChartLook,
+    locale: Locale,
+) -> Closure<dyn Fn(JsValue, JsValue) -> JsValue> {
+    let night_fill = look.strip.clone();
+    let ink = look.ink.clone();
+    let day_word = ChartWords::for_locale(locale).day;
+    let night_word = ChartWords::for_locale(locale).night;
+    Closure::new(move |_params: JsValue, api: JsValue| -> JsValue {
+        let value = |dim: f64| -> f64 {
+            Reflect::get(&api, &JsValue::from_str("value"))
+                .ok()
+                .and_then(|value| value.dyn_into::<Function>().ok())
+                .and_then(|value| value.call1(&api, &JsValue::from_f64(dim)).ok())
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0)
+        };
+        let coord = |x: f64, y: f64| -> Option<(f64, f64)> {
+            let point = js_sys::Array::of2(&JsValue::from_f64(x), &JsValue::from_f64(y));
+            let called = Reflect::get(&api, &JsValue::from_str("coord"))
+                .ok()
+                .and_then(|coord| coord.dyn_into::<Function>().ok())?
+                .call1(&api, &point)
+                .ok()?;
+            let pair = called.dyn_into::<js_sys::Array>().ok()?;
+            Some((pair.get(0).as_f64()?, pair.get(1).as_f64()?))
+        };
+        let (start, end, on, labelled) =
+            (value(0.0), value(1.0), value(2.0) > 0.5, value(3.0) > 0.5);
+        let Some((left, bottom)) = coord(start, 0.0) else {
+            return JsValue::NULL;
+        };
+        let Some((right, top)) = coord(end, 1.0) else {
+            return JsValue::NULL;
+        };
+        let (x, y) = (left, top);
+        let (width, height) = (right - left, bottom - top);
+        let mut children: Vec<serde_json::Value> = Vec::new();
+        if !on {
+            children.push(serde_json::json!({
+                "type": "rect",
+                "shape": { "x": x, "y": y, "width": width, "height": height },
+                "style": { "fill": night_fill },
+            }));
+        }
+        if labelled {
+            children.push(serde_json::json!({
+                "type": "text",
+                "style": {
+                    "x": x + width / 2.0,
+                    "y": y + height / 2.0,
+                    "text": if on { day_word.as_str() } else { night_word.as_str() },
+                    "fill": ink,
+                    "fontSize": chart_option::STRIP_FONT_PX,
+                    "fontFamily": "sans-serif",
+                    "align": "center",
+                    "verticalAlign": "middle",
+                },
+            }));
+        }
+        serde_json::json!({ "type": "group", "children": children })
+            .serialize(&serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true))
+            .unwrap_or(JsValue::NULL)
+    })
 }
 
 /// Sets `target[child_key].[property] = value`, skipping silently when
@@ -536,121 +671,269 @@ fn axis_label_closure(
     })
 }
 
-/// The hover tooltip closure: one line of `value — time (UTC)` per
-/// series entry, joined with line breaks. With the axis trigger
-/// `ECharts` passes an array of series entries; the series data are
-/// `[epoch ms, value]` pairs. Named entries (the pair scatter's input
-/// and runoff) get a `name:` prefix; unnamed single-series charts keep
-/// the plain `value — time` line they always showed.
+/// The hover tooltip closure: a stamp line, then one line per series
+/// entry, joined with line breaks. With the axis trigger `ECharts`
+/// passes an array of series entries; the series data are
+/// `[epoch ms, value]` pairs and every builder series carries its wire
+/// id. [`render_tooltip`] lays the lines out.
 fn tooltip_closure(
     format_value: impl Fn(f64, DecimalStyle) -> String + Copy + 'static,
     style: DecimalStyle,
+    pieces: Vec<StripPiece>,
+    words: ChartWords,
 ) -> Closure<dyn Fn(JsValue, JsValue, JsValue) -> JsValue> {
     Closure::new(
         move |params: JsValue, _ticket: JsValue, _callback: JsValue| {
-            let mut lines: Vec<String> = Vec::new();
-            if let Ok(entries) = params.dyn_into::<js_sys::Array>() {
-                entries.for_each(&mut |entry: JsValue, _index, _array| {
-                    if let Some(line) = tooltip_line(&entry, format_value, style) {
-                        lines.push(line);
+            let mut entries: Vec<TooltipEntry> = Vec::new();
+            let mut at_ms: Option<f64> = None;
+            if let Ok(list) = params.dyn_into::<js_sys::Array>() {
+                list.for_each(&mut |entry: JsValue, _index, _array| {
+                    if at_ms.is_none() {
+                        at_ms = Reflect::get(&entry, &JsValue::from_str("axisValue"))
+                            .ok()
+                            .and_then(|value| value.as_f64());
+                    }
+                    if let Some(parsed) = tooltip_entry(&entry) {
+                        entries.push(parsed);
                     }
                 });
             }
-            JsValue::from_str(&lines.join("<br/>"))
+            let hovered = at_ms.and_then(|at| chart_option::lights_on_at(&pieces, at));
+            JsValue::from_str(&render_tooltip(
+                &entries,
+                at_ms,
+                hovered,
+                &words,
+                format_value,
+                style,
+            ))
         },
     )
 }
 
-/// One tooltip line for one series entry: its `[epoch ms, value]`
-/// pair and wire names, rendered through [`tooltip_text`]. Entries
-/// without a usable pair drop out.
-fn tooltip_line(
-    entry: &JsValue,
-    format_value: impl Fn(f64, DecimalStyle) -> String,
-    style: DecimalStyle,
-) -> Option<String> {
+/// One tooltip entry: its `[epoch ms, value]` pair and wire id.
+/// Entries without a usable pair drop out.
+fn tooltip_entry(entry: &JsValue) -> Option<TooltipEntry> {
     let value = Reflect::get(entry, &JsValue::from_str("value")).ok()?;
     let pair = value.dyn_into::<js_sys::Array>().ok()?;
-    let at = pair.get(0).as_f64().unwrap_or(0.0);
-    let reading = pair.get(1).as_f64().unwrap_or(0.0);
+    let at = pair.get(0).as_f64()?;
+    let reading = pair.get(1).as_f64()?;
     let text = |key: &str| {
         Reflect::get(entry, &JsValue::from_str(key))
             .ok()
             .and_then(|value| value.as_string())
     };
-    Some(tooltip_text(
-        text("seriesName").as_deref(),
-        text("name").as_deref(),
-        &utc_minutes(at),
-        &format_value(reading, style),
-    ))
+    Some(TooltipEntry {
+        series: text("seriesId")
+            .or_else(|| text("seriesName"))
+            .as_deref()
+            .and_then(SeriesName::from_wire),
+        name: text("seriesName"),
+        event: text("name"),
+        at,
+        reading,
+    })
 }
 
-/// Routes one tooltip entry by its wire series name (D193). The main
-/// line ([`SeriesName::Readings`]) renders plain — `value — time` —
-/// because the card title already names the role; a log-event tick
-/// ([`SeriesName::Events`]) names its event instead, its y position
-/// being placement geometry, not a reading. Any other named series
-/// (the pair scatter's input and runoff) earns a `name:` prefix; an
-/// unnamed entry keeps the plain line.
-fn tooltip_text(
-    series_name: Option<&str>,
-    event: Option<&str>,
-    stamp: &str,
-    reading_text: &str,
+/// Lays the tooltip out (D193, D197, D198): the hovered time with its
+/// Day/Night word when the chart has a light timeline; then per entry
+/// the tent reading's mean and raw lines, the Reference reading's lines
+/// under its catalogue name, the pair's `Input: 6.3` lines (the stamp
+/// heads the tooltip now), and the bare event word for a marker tick —
+/// its y position is placement geometry, not a reading.
+#[must_use]
+pub fn render_tooltip(
+    entries: &[TooltipEntry],
+    at_ms: Option<f64>,
+    lights_on: Option<bool>,
+    words: &ChartWords,
+    format_value: impl Fn(f64, DecimalStyle) -> String,
+    style: DecimalStyle,
 ) -> String {
-    let series = series_name.and_then(SeriesName::from_wire);
-    if series == Some(SeriesName::Events) {
-        let event = event.filter(|event| !event.is_empty()).unwrap_or("Event");
-        return format!("{event} — {stamp}");
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(at) = at_ms {
+        let stamp = utc_minutes(at);
+        lines.push(match lights_on {
+            Some(true) => format!("{stamp} — {}", words.day),
+            Some(false) => format!("{stamp} — {}", words.night),
+            None => stamp,
+        });
     }
-    let line = format!("{reading_text} — {stamp}");
-    match series_name.filter(|_| series != Some(SeriesName::Readings)) {
-        Some(name) if !name.is_empty() => format!("{name}: {line}"),
-        _ => line,
+    // The main line first, its raw line under it; the reference pair
+    // after the tent's; everything else in encounter order.
+    let order = |entry: &TooltipEntry| match entry.series {
+        Some(SeriesName::Readings) => 0,
+        Some(SeriesName::ReadingsRaw) => 1,
+        Some(SeriesName::Reference) => 2,
+        Some(SeriesName::ReferenceRaw) => 3,
+        Some(SeriesName::Events) | None => 4,
+        Some(SeriesName::Strip) => 5,
+    };
+    let mut entries: Vec<&TooltipEntry> = entries.iter().collect();
+    entries.sort_by_key(|entry| order(entry));
+    for entry in entries {
+        let reading = format_value(entry.reading, style);
+        let line = match entry.series {
+            Some(SeriesName::Readings) => Some(format!("{} {reading}", words.mean)),
+            Some(SeriesName::ReadingsRaw) => Some(format!("{} {reading}", words.raw)),
+            Some(SeriesName::Reference) => entry
+                .name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .map(|name| format!("{name}: {} {reading}", words.mean)),
+            Some(SeriesName::ReferenceRaw) => entry
+                .name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .map(|name| format!("{name}: {} {reading}", words.raw)),
+            Some(SeriesName::Events) => Some(
+                entry
+                    .event
+                    .clone()
+                    .filter(|event| !event.is_empty())
+                    .unwrap_or_else(|| "Event".to_owned()),
+            ),
+            Some(SeriesName::Strip) => None,
+            None => Some(
+                entry
+                    .name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .map_or_else(|| reading.clone(), |name| format!("{name}: {reading}")),
+            ),
+        };
+        lines.extend(line);
     }
+    lines.join("<br/>")
 }
 
 /// Formats an epoch-ms tooltip timestamp: `2026-11-16 14:03 UTC`.
 #[must_use]
 fn utc_minutes(epoch_ms: f64) -> String {
-    let iso = js_sys::Date::new(&JsValue::from_f64(epoch_ms))
-        .to_iso_string()
-        .as_string()
-        .unwrap_or_default();
-    let date = iso.get(..16).unwrap_or_default().replace('T', " ");
-    format!("{date} UTC")
+    leaflog_core::chart::utc_minute_stamp(epoch_ms).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tooltip_text;
+    use super::utc_minutes;
+    use super::{TooltipEntry, render_tooltip};
+    use crate::chart_option::{ChartWords, SeriesName};
+    use crate::i18n::Locale;
+    use leaflog_core::format::DecimalStyle;
 
-    const STAMP: &str = "2026-11-16 14:03 UTC";
+    fn entry(series: Option<&str>, name: Option<&str>, reading: f64) -> TooltipEntry {
+        TooltipEntry {
+            series: series.and_then(SeriesName::from_wire),
+            name: name.map(str::to_owned),
+            event: None,
+            at: 1_794_787_400_000.0,
+            reading,
+        }
+    }
 
-    fn line(reading: &str) -> String {
-        format!("{reading} — {STAMP}")
+    fn format_value(value: f64, _style: DecimalStyle) -> String {
+        format!("{value} °C")
     }
 
     #[test]
-    fn tooltip_routes_by_wire_series_name() {
-        assert_eq!(
-            tooltip_text(Some("Readings"), None, STAMP, "21.5"),
-            line("21.5")
+    fn tooltip_routes_by_wire_series_id() {
+        let words = ChartWords::for_locale(Locale::en);
+        let style = DecimalStyle::Dot;
+        let stamp = "2026-11-16 00:03 UTC";
+        // Tent mean and raw under one stamp; no light timeline: no word.
+        let text = render_tooltip(
+            &[
+                entry(Some("Readings raw"), Some("Readings raw"), 21.6),
+                entry(Some("Readings"), Some("Readings"), 21.3),
+            ],
+            Some(1_794_787_400_000.0),
+            None,
+            &words,
+            format_value,
+            style,
+        );
+        assert_eq!(text, format!("{stamp}<br/>mean 21.3 °C<br/>raw 21.6 °C"));
+        assert_eq!(words.day, "Day");
+        assert_eq!(words.night, "Night");
+        assert_eq!(ChartWords::for_locale(Locale::de).mean, "Mittel");
+        assert_eq!(ChartWords::for_locale(Locale::de).raw, "Rohwert");
+    }
+
+    #[test]
+    fn the_stamp_carries_the_day_or_night_word_and_the_reference_its_name() {
+        let words = ChartWords::for_locale(Locale::en);
+        let style = DecimalStyle::Dot;
+        let text = render_tooltip(
+            &[
+                entry(Some("Readings raw"), Some("Readings raw"), 21.6),
+                entry(Some("Readings"), Some("Readings"), 21.3),
+                entry(Some("Reference raw"), Some("Temperature · reference"), 17.9),
+                entry(Some("Reference"), Some("Temperature · reference"), 18.1),
+            ],
+            Some(1_794_787_400_000.0),
+            Some(false),
+            &words,
+            format_value,
+            style,
         );
         assert_eq!(
-            tooltip_text(Some("Events"), Some("Water"), STAMP, "0"),
-            format!("Water — {STAMP}")
+            text,
+            "2026-11-16 00:03 UTC — Night<br/>mean 21.3 °C<br/>raw 21.6 °C<br/>\
+             Temperature · reference: mean 18.1 °C<br/>Temperature · reference: raw 17.9 °C"
+        );
+        let day = render_tooltip(
+            &[entry(Some("Readings"), Some("Readings"), 21.3)],
+            Some(1_794_787_400_000.0),
+            Some(true),
+            &words,
+            format_value,
+            style,
+        );
+        assert!(day.starts_with("2026-11-16 00:03 UTC — Day<br/>"));
+    }
+
+    #[test]
+    fn pairs_events_and_the_strip_keep_their_own_shapes() {
+        let words = ChartWords::for_locale(Locale::en);
+        let style = DecimalStyle::Dot;
+        let mut tick = entry(Some("Events"), Some("Events"), 0.0);
+        tick.event = Some("Water".to_owned());
+        let text = render_tooltip(
+            &[
+                entry(None, Some("Input"), 6.3),
+                entry(Some("Events"), Some("Events"), 0.0),
+                tick,
+                entry(Some("Strip"), Some("Strip"), 1.0),
+            ],
+            Some(1_794_787_400_000.0),
+            Some(true),
+            &words,
+            format_value,
+            style,
         );
         assert_eq!(
-            tooltip_text(Some("Events"), None, STAMP, "0"),
-            format!("Event — {STAMP}")
+            text,
+            "2026-11-16 00:03 UTC — Day<br/>Input: 6.3 °C<br/>Event<br/>Water"
         );
         assert_eq!(
-            tooltip_text(Some("Input"), None, STAMP, "6.3"),
-            format!("Input: {}", line("6.3"))
+            render_tooltip(&[], None, None, &words, format_value, style),
+            ""
         );
-        assert_eq!(tooltip_text(None, None, STAMP, "6.3"), line("6.3"));
-        assert_eq!(tooltip_text(Some(""), None, STAMP, "6.3"), line("6.3"));
+        assert_eq!(
+            render_tooltip(
+                &[entry(None, None, 6.3)],
+                None,
+                None,
+                &words,
+                format_value,
+                style
+            ),
+            "6.3 °C"
+        );
+    }
+
+    #[test]
+    fn the_stamp_is_utc_to_the_minute() {
+        assert_eq!(utc_minutes(1_794_787_400_000.0), "2026-11-16 00:03 UTC");
     }
 }

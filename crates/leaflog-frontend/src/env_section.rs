@@ -8,9 +8,9 @@
 //! section with one quiet "not measured" card that chips every
 //! sensor role the grow has not bound yet, each chip linking into the
 //! existing binding flow. Ticket 05 folds the light story into the
-//! Air charts: a night shading behind them (the bound light's
-//! history, or the Light Cycle when no light is bound) replaces the
-//! standalone Light card. Ticket 07 mounts the Root zone chart grid
+//! charts: a Day/Night strip under each time axis (the bound light's
+//! history, or the Light Cycle when no light is bound; D198) replaces
+//! the standalone Light card. Ticket 07 mounts the Root zone chart grid
 //! lazily — the charts wait for the group's first scroll into view
 //! (with an immediate-render fallback), while the group labels stay
 //! structural so the section's outline never flickers.
@@ -305,10 +305,10 @@ fn LazyCharts(children: ChildrenFn) -> impl IntoView {
 /// micro-label header — with one shared window control in the header
 /// that every chart follows. Every group chart joins the connect
 /// group, so a hover anywhere shows the crosshair on every chart at
-/// the same timestamp. The Air charts carry the light story as a
-/// night shading behind them (ticket 05) — observed light states
-/// when a light entity is bound, the Light Cycle otherwise — so the
-/// standalone Light card is gone and its legend rides the Air label.
+/// the same timestamp. Every chart carries the light story as a
+/// Day/Night strip under its time axis (ticket 05, D198) — observed
+/// light states when a light entity is bound, the Light Cycle
+/// otherwise — so the standalone Light card is gone.
 #[component]
 pub fn EnvironmentSection(
     grow_id: String,

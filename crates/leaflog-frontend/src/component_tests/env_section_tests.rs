@@ -21,7 +21,7 @@ const CARD_ROLES: [&str; 7] = [
 /// its title and the no-readings hint, no picture.
 fn history_json(role: &str) -> String {
     format!(
-        r#"{{"role":"{role}","window":"week","series":{{"from":"2026-04-01T00:00:00Z","to":"2026-04-08T00:00:00Z","points":[]}},"compare":null,"bands":[],"markers":[],"nights":[],"degraded":false,"bound":true}}"#
+        r#"{{"role":"{role}","window":"week","series":{{"from":"2026-04-01T00:00:00Z","to":"2026-04-08T00:00:00Z","points":[]}},"mean":{{"from":"2026-04-01T00:00:00Z","to":"2026-04-08T00:00:00Z","points":[]}},"compare":null,"bands":[],"markers":[],"light":[],"degraded":false,"bound":true}}"#
     )
 }
 

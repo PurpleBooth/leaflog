@@ -280,8 +280,10 @@ pub struct SoilBand {
 }
 
 /// The history chart payload (`GET /api/grows/{id}/history`): the
-/// core chart pipeline's wire type.
+/// core chart pipeline's wire type, with the Reference reading's
+/// series (`reference`, D196).
 pub use leaflog_core::chart_pipeline::GrowHistory;
+pub use leaflog_core::chart_pipeline::ReferenceSeries;
 
 /// The live-data snapshot and one of its entities (`GET api/env`
 /// events): the core's live wire types (D188).
