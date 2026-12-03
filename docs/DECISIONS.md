@@ -43,8 +43,9 @@ here. Date format: YYYY-MM-DD.
 - The frontend draws the mean as today's line (width 2, accent colour, `connectNulls` as before)
   and the raw series as a width-1 line at opacity 0.35 in the same colour, hidden from the
   legend and present in the tooltip (raw and mean both listed, tent first, reference after).
-  Light's staircase and the pH/EC pairs are read point by point: no mean, the raw series is the
-  line. Target Bands and feed bars are not averaged.
+  Light's staircase is read step by step: no mean, the raw series is the line. The pH/EC pairs
+  get the mean too, as dots: the mean dots at full size over the raw dots small and faint, the
+  tooltip naming the side ("Input · mean 6.2"). Target Bands and feed bars are not averaged.
 - Allow: `clippy::cast_precision_loss` inside `rolling_mean` — Unix seconds and counts always fit
   an f64.
 - Pinned by `leaflog-core` `chart_pipeline::tests::rolling_mean_*`,

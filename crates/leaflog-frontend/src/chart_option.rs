@@ -91,6 +91,10 @@ pub const STRIP_FONT_PX: f64 = 8.0;
 /// The faint raw line's opacity: the reading is visible under the
 /// smoothed main line without competing with it (D197).
 pub const RAW_LINE_OPACITY: f64 = 0.35;
+/// The pair charts' main dots, px.
+pub const MAIN_DOT_PX: i64 = 8;
+/// The pair charts' raw dots, px.
+pub const RAW_DOT_PX: i64 = 5;
 /// The main line's stroke width (px); the raw line is one pixel.
 pub const MAIN_LINE_WIDTH: i64 = 2;
 
@@ -352,26 +356,70 @@ fn raw_series(id: SeriesName, look: &ChartLook, data: &[(i64, f64)]) -> serde_js
 /// catalog in the active locale (`env.input_series` /
 /// `env.runoff_series`).
 fn scatter_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<serde_json::Value> {
-    let compare_data = chart.compare.as_ref().map_or_else(Vec::new, points_ms_data);
-    vec![
-        serde_json::json!({
-            "name": td_string!(locale, env.input_series),
-            "id": "Input",
-            "type": "scatter",
-            "symbolSize": 8,
-            "itemStyle": { "color": look.primary },
-            "data": points_ms_data(&chart.series),
-            "markArea": band_mark_area(chart, &look.primary),
-        }),
-        serde_json::json!({
-            "name": td_string!(locale, env.runoff_series),
-            "id": "Runoff",
-            "type": "scatter",
-            "symbolSize": 8,
-            "itemStyle": { "color": look.secondary },
-            "data": compare_data,
-        }),
-    ]
+    let input_name = td_string!(locale, env.input_series);
+    let runoff_name = td_string!(locale, env.runoff_series);
+    let input_raw = points_ms_data(&chart.series);
+    let input_mean = points_ms_data(&chart.mean);
+    let compare_raw = chart.compare.as_ref().map_or_else(Vec::new, points_ms_data);
+    let compare_mean = points_ms_data(&chart.compare_mean);
+    let input_mean_is_empty = input_mean.is_empty();
+    let mut series = vec![
+        scatter(
+            SeriesName::Readings,
+            input_name,
+            &input_mean,
+            &look.primary,
+            MAIN_DOT_PX,
+        ),
+        scatter(
+            SeriesName::ReadingsRaw,
+            input_name,
+            &input_raw,
+            &look.primary,
+            RAW_DOT_PX,
+        ),
+        scatter(
+            SeriesName::Compare,
+            runoff_name,
+            &compare_mean,
+            &look.secondary,
+            MAIN_DOT_PX,
+        ),
+        scatter(
+            SeriesName::CompareRaw,
+            runoff_name,
+            &compare_raw,
+            &look.secondary,
+            RAW_DOT_PX,
+        ),
+    ];
+    let band_carrier = usize::from(input_mean_is_empty);
+    series[band_carrier]["markArea"] = band_mark_area(chart, &look.primary);
+    series
+}
+
+/// One scatter series of the pH/EC pairs: the main dots at full size
+/// and the raw dots small and faint beneath them (D197).
+fn scatter(
+    id: SeriesName,
+    name: &str,
+    data: &[(i64, f64)],
+    color: &str,
+    size: i64,
+) -> serde_json::Value {
+    let raw = id == SeriesName::ReadingsRaw || id == SeriesName::CompareRaw;
+    let mut series = serde_json::json!({
+        "name": name,
+        "id": id.wire(),
+        "type": "scatter",
+        "symbolSize": size,
+        "itemStyle": { "color": color },
+        "data": data,
+    });
+    if raw {
+        series["itemStyle"]["opacity"] = serde_json::json!(RAW_LINE_OPACITY);
+    }
+    series
 }
 
 /// Maps one series' points to `[epoch ms, value]` pairs; points with
@@ -560,6 +608,10 @@ pub enum SeriesName {
     Readings,
     /// The raw readings under the main line.
     ReadingsRaw,
+    /// The pair's runoff dots: the smoothed main series.
+    Compare,
+    /// The pair's runoff dots: the raw readings.
+    CompareRaw,
     /// The Reference reading's smoothed line.
     Reference,
     /// The Reference reading's raw line.
@@ -577,6 +629,8 @@ impl SeriesName {
         match self {
             Self::Readings => "Readings",
             Self::ReadingsRaw => "Readings raw",
+            Self::Compare => "Compare",
+            Self::CompareRaw => "Compare raw",
             Self::Reference => "Reference",
             Self::ReferenceRaw => "Reference raw",
             Self::Events => "Events",
@@ -591,6 +645,8 @@ impl SeriesName {
         match id {
             "Readings" => Some(Self::Readings),
             "Readings raw" => Some(Self::ReadingsRaw),
+            "Compare" => Some(Self::Compare),
+            "Compare raw" => Some(Self::CompareRaw),
             "Reference" => Some(Self::Reference),
             "Reference raw" => Some(Self::ReferenceRaw),
             "Events" => Some(Self::Events),
@@ -735,9 +791,9 @@ fn window_bounds(chart: &GrowHistory) -> (serde_json::Value, serde_json::Value) 
 #[cfg(test)]
 mod tests {
     use super::{
-        CONNECT_LABEL_WIDTH, ChartStyle, GRID_BOTTOM_PX, RAW_LINE_OPACITY, STRIP_HEIGHT_PX,
-        SeriesKind, SeriesName, StripPiece, history_option, lights_on_at, role_style,
-        series_is_empty, strip_pieces, window_is_empty,
+        CONNECT_LABEL_WIDTH, ChartStyle, GRID_BOTTOM_PX, MAIN_DOT_PX, RAW_DOT_PX, RAW_LINE_OPACITY,
+        STRIP_HEIGHT_PX, SeriesKind, SeriesName, StripPiece, history_option, lights_on_at,
+        role_style, series_is_empty, strip_pieces, window_is_empty,
     };
     use crate::api::GrowHistory;
     use crate::api::ReferenceSeries;
@@ -844,6 +900,7 @@ mod tests {
             },
             mean: no_points(),
             compare: None,
+            compare_mean: no_points(),
             reference: None,
             bands: Vec::new(),
             markers: Vec::new(),
@@ -1315,11 +1372,13 @@ mod tests {
                 source: PointSource::Ha,
             }],
         });
+        chart.mean = chart.series.clone();
+        chart.compare_mean = chart.compare.clone().unwrap_or_default();
         chart
     }
 
     #[test]
-    fn the_pair_roles_draw_two_named_scatter_series_in_distinct_colours() {
+    fn the_pair_roles_draw_mean_dots_over_faint_raw_dots_in_two_colours() {
         for role in [Role::Ph, Role::Ec] {
             let option = history_option(
                 &pair_history(),
@@ -1328,35 +1387,70 @@ mod tests {
                 Locale::en,
                 Some(600.0),
             );
-            let input = &option["series"][0];
-            let runoff = &option["series"][1];
+            let series = option["series"].as_array().expect("series");
             assert_eq!(
-                input["type"],
-                "scatter",
-                "{} input series is dots",
+                series.len(),
+                4,
+                "{}: mean and raw dots per side",
                 role.label()
             );
+            let [input, input_raw, runoff, runoff_raw] =
+                [&series[0], &series[1], &series[2], &series[3]];
+            assert_eq!(input["id"], "Readings", "{} input mean dots", role.label());
             assert_eq!(input["name"], "Input");
-            assert_eq!(
-                runoff["type"],
-                "scatter",
-                "{} runoff series is dots",
-                role.label()
-            );
-            assert_eq!(runoff["name"], "Runoff");
+            assert_eq!(input["type"], "scatter");
+            assert_eq!(input["symbolSize"], MAIN_DOT_PX);
             assert_eq!(
                 input["itemStyle"]["color"],
                 "#2e7d4f",
                 "{} input dots carry the accent",
                 role.label()
             );
+            assert!(
+                input["markArea"].is_object(),
+                "the main dots carry the bands"
+            );
+            assert_eq!(input_raw["id"], "Readings raw");
+            assert_eq!(input_raw["name"], "Input");
+            assert_eq!(input_raw["symbolSize"], RAW_DOT_PX);
+            assert_eq!(input_raw["itemStyle"]["opacity"], RAW_LINE_OPACITY);
+            assert_eq!(runoff["id"], "Compare", "{} runoff mean dots", role.label());
+            assert_eq!(runoff["name"], "Runoff");
+            assert_eq!(runoff["symbolSize"], MAIN_DOT_PX);
             assert_eq!(
                 runoff["itemStyle"]["color"],
                 "#4c5f4e",
                 "{} runoff dots carry the distinct compare colour",
                 role.label()
             );
+            assert_eq!(runoff_raw["id"], "Compare raw");
+            assert_eq!(runoff_raw["symbolSize"], RAW_DOT_PX);
+            assert_eq!(runoff_raw["itemStyle"]["opacity"], RAW_LINE_OPACITY);
         }
+    }
+
+    #[test]
+    fn a_pair_response_without_means_keeps_its_raw_dots_and_the_band_wash() {
+        let mut chart = pair_history();
+        chart.mean = no_points();
+        chart.compare_mean = no_points();
+        let option = history_option(
+            &chart,
+            &ChartLook::fallback(),
+            &style(Role::Ph),
+            Locale::en,
+            Some(600.0),
+        );
+        let series = option["series"].as_array().expect("series");
+        assert!(
+            series[1]["markArea"].is_object(),
+            "the raw dots carry the wash"
+        );
+        assert_eq!(
+            series[0]["data"].as_array().map(Vec::len),
+            Some(0),
+            "no mean dots without a mean"
+        );
     }
 
     #[test]
@@ -1368,14 +1462,14 @@ mod tests {
             Locale::en,
             Some(600.0),
         );
-        let input = &option["series"][0]["data"][0];
+        let input = &option["series"][1]["data"][0];
         assert_eq!(
             input[0].as_f64(),
             Some(1_794_787_800_000.0),
             "input reading, epoch ms"
         );
         assert_eq!(input[1].as_f64(), Some(6.2), "the input pH");
-        let runoff = &option["series"][1]["data"][0];
+        let runoff = &option["series"][3]["data"][0];
         assert_eq!(runoff[0].as_f64(), Some(1_794_787_800_000.0));
         assert_eq!(runoff[1].as_f64(), Some(6.8), "the runoff pH");
     }
@@ -1405,6 +1499,7 @@ mod tests {
     fn a_pair_without_runoff_still_draws_the_input_series() {
         let mut alone = pair_history();
         alone.compare = None;
+        alone.compare_mean = no_points();
         let option = history_option(
             &alone,
             &ChartLook::fallback(),
@@ -1412,10 +1507,20 @@ mod tests {
             Locale::en,
             Some(600.0),
         );
-        let runoff = option["series"][1]["data"].as_array().expect("runoff data");
-        assert!(runoff.is_empty(), "no runoff, no runoff dots");
+        let runoff = option["series"][2]["data"].as_array().expect("runoff data");
+        let runoff_raw = option["series"][3]["data"]
+            .as_array()
+            .expect("runoff raw data");
+        assert!(
+            runoff.is_empty() && runoff_raw.is_empty(),
+            "no runoff, no runoff dots"
+        );
         let input = option["series"][0]["data"].as_array().expect("input data");
+        let input_raw = option["series"][1]["data"]
+            .as_array()
+            .expect("input raw data");
         assert_eq!(input.len(), 1, "the input dots survive alone");
+        assert_eq!(input_raw.len(), 1);
     }
 
     #[test]
@@ -1789,10 +1894,14 @@ mod tests {
             Some(600.0),
         );
         let series = option["series"].as_array().expect("series array");
-        assert_eq!(series.len(), 3, "input, runoff, ticks");
+        assert_eq!(
+            series.len(),
+            5,
+            "input mean and raw, runoff mean and raw, ticks"
+        );
         assert_eq!(series[0]["name"], "Input");
-        assert_eq!(series[1]["name"], "Runoff");
-        assert_eq!(series[2]["name"], "Events");
+        assert_eq!(series[2]["name"], "Runoff");
+        assert_eq!(series[4]["name"], "Events");
     }
 
     #[test]
@@ -2339,7 +2448,9 @@ mod tests {
             Locale::en,
             Some(600.0),
         );
-        assert_eq!(pair["series"][0]["id"], "Input");
-        assert_eq!(pair["series"][1]["id"], "Runoff");
+        assert_eq!(pair["series"][0]["id"], SeriesName::Readings.wire());
+        assert_eq!(pair["series"][1]["id"], SeriesName::ReadingsRaw.wire());
+        assert_eq!(pair["series"][2]["id"], SeriesName::Compare.wire());
+        assert_eq!(pair["series"][3]["id"], SeriesName::CompareRaw.wire());
     }
 }

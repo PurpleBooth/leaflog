@@ -476,6 +476,11 @@ async fn grow_history(
     // Reference reading gets the same smoothing and rides along only
     // when it has data in the window.
     let mean = mean_series(role, &series, window);
+    let compare_mean = compare
+        .as_ref()
+        .map_or_else(leaflog_core::chart::ChartSeries::default, |series| {
+            mean_series(role, series, window)
+        });
     let reference = reference_series.map(|series| {
         let mean = mean_series(role, &series, window);
         ReferenceSeries { series, mean }
@@ -487,6 +492,7 @@ async fn grow_history(
         series,
         mean,
         compare,
+        compare_mean,
         reference,
         bands,
         markers,
