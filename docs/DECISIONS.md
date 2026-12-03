@@ -4,6 +4,81 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-03 — Every chart carries a Day/Night strip (D198)
+
+### D198: the shaded lights-off bands are replaced by a two-level strip along the time axis, built from the chart's light timeline — the same source the Gantt's light row reads
+- Before: each environment chart painted its nights as `markArea` rectangles behind the lines, a
+  dead bound light made them a "dead-mark" wash, and the History charts carried no light context
+  when HA was down.
+- Now: `GET api/grows/{id}/history` returns `light: Vec<LightInterval>` — a full partition of the
+  window into Lights-On and Lights-Off Periods, resolved with the observed-history → Light Cycle
+  precedence (D159 stance included) — and the chart draws it as a silent ECharts custom series on
+  its own grid under the x axis: Day blocks transparent, Night blocks in the base-300 tone, 10 px
+  tall. A block shows its "Day"/"Night" word only when it is wider than the
+  word; the tooltip header names the hovered level. Chrome stays neutral, so the Phase Accent
+  Rule holds. The Gantt keeps its light row; the light staircase, feed bars and Target Bands are
+  drawn as they were.
+- "Every chart" means the grow overview's Air and Root zone cards: the app has no dashboard
+  sparklines, History-page charts or light-cycle editor charts.
+- Allow: `clippy::cast_precision_loss` on `chart_option::lights_on_at` and
+  `chart_option::strip_series` — epoch milliseconds always fit an f64.
+- Pinned by `leaflog-backend` `tests/ha.rs::grow_history_strip_follows_the_light_cycle_when_unbound`,
+  `grow_history_strip_follows_the_bound_light_history`, `the_dead_light_stance_strips_the_history_nights_dark`;
+  `leaflog-frontend` `chart_option::tests::the_strip_is_a_silent_custom_series_on_its_own_grid_under_the_axis`,
+  `strip_blocks_clip_to_the_window_and_drop_what_fell_out`, `the_strip_alone_keeps_the_empty_window_honest`,
+  `chart::tests::the_stamp_carries_the_day_or_night_word_and_the_reference_its_name`;
+  `e2e/src/33-chart-reference.spec.ts`, `e2e/src/22-night-shading.spec.ts`.
+
+## 2026-12-03 — The main line is a centred, window-scaled mean (D197)
+
+### D197: every sensor series draws a smoothed main line — `rolling_mean` over 30 min / 6 h / 24 h for the 24 h / 7 d / 30 d Chart window — computed in the core, with the raw readings as a faint line under it
+- Before: the chart's one line was the raw merged series.
+- Now: `leaflog_core::chart_pipeline::rolling_mean` is a time-based, centred mean: each point
+  keeps its timestamp and averages the points within half a window on either side; a gap longer
+  than half the window is not bridged, and at the edges the mean is what the points there give (a
+  lone point is itself, exactly). `mean_window` fixes the window per Chart window; the mean is
+  computed where the series are reduced — in the core's pipeline, server-side — so the backend
+  and every client draw the same line and the WASM bundle stays free of the maths. The payload
+  gains `mean` beside `series` (`#[serde(default)]`, so older responses still parse).
+- The frontend draws the mean as today's line (width 2, accent colour, `connectNulls` as before)
+  and the raw series as a width-1 line at opacity 0.35 in the same colour, hidden from the
+  legend and present in the tooltip (raw and mean both listed, tent first, reference after).
+  Light's staircase and the pH/EC pairs are read point by point: no mean, the raw series is the
+  line. Target Bands and feed bars are not averaged.
+- Allow: `clippy::cast_precision_loss` inside `rolling_mean` — Unix seconds and counts always fit
+  an f64.
+- Pinned by `leaflog-core` `chart_pipeline::tests::rolling_mean_*`,
+  `mean_window_scales_with_the_chart_window`, `smooth_marks_the_main_line_derived_and_keeps_the_window`,
+  `the_light_staircase_and_the_pairs_carry_no_smoothed_line`; `leaflog-frontend`
+  `chart_option::tests::a_sensor_chart_draws_the_raw_line_under_the_smoothed_main_line`,
+  `a_main_line_without_points_leaves_the_raw_line_and_the_bands`, `the_light_staircase_stays_one_unsmoothed_line`,
+  `chart::tests::pairs_events_and_the_strip_keep_their_own_shapes`.
+
+## 2026-12-03 — Reference reading: an optional second binding per Role (D196)
+
+### D196: every charted bindable Role (temperature, humidity, CO₂, soil moisture) takes an optional Reference reading — the same quantity outside the tent — stored under the Role's reference scope, snapshotted and charted like the tent reading, and never shown when unbound or silent
+- Before: a Role bound one entity; the room's temperature had no place in Leaflog.
+- Now: the bindings view carries `references` beside `bindings` (role label → entity id); the one
+  PUT validates it like the tent map (Role bindable, entity known to HA) plus one rule — a Role's
+  reference entity must differ from its own tent entity (400, catalogue phrase). Migration
+  `V24__binding_scope.sql` adds a scope column to the snapshot table (`tent` / `reference`); the
+  auto-capture writes the reference reading under the Role's reference scope, and the chart endpoint
+  returns `reference: { series, mean }` only when a reference is bound and produced points.
+- The chart draws the reference as a second main line in the secondary colour with its raw line
+  under it, named "<Role label> · reference"; no binding or no data means no series, no legend
+  entry, no slot. The bindings card offers a second picker per Role ("Reference reading") that
+  keeps the tent's own entity out of its options and saves through the same PUT; Light and the
+  pH/EC pair sources take none (`Role::takes_reference`, refused with a 400). The four live tiles
+  show the reference reading as muted text beside the tent value while it is live.
+- Allows: `clippy::cast_possible_truncation` on `chart::utc_minute_stamp` (a NaN-guarded epoch
+  already fits an i64); `clippy::too_many_arguments` on the snapshot writer, mirroring its tent twin.
+- Pinned by `leaflog-backend` `tests/api.rs::reference_bindings_round_trip_and_reject_the_tent_entity`,
+  `tests/ha.rs::auto_capture_snapshots_the_reference_reading_under_its_role`,
+  `the_chart_carries_the_reference_series_only_when_bound_with_data`, `tests/migrations.rs` (V24);
+  `leaflog-frontend` `chart_option::tests::the_reference_reading_draws_two_secondary_lines_only_when_bound_with_points`,
+  `component_tests::bindings_tests::entity_bindings_pick_save_show_and_clear_a_reference_reading`,
+  `live::tests::a_live_reference_reading_joins_the_strip_only_when_bound`; `e2e/src/33-chart-reference.spec.ts`.
+
 ## 2026-12-03 — Coach tips are codes and parameters (D195)
 
 ### D195: `CoachTip` is `{ code: TipCode, params: TipParams }` — the core answers which tip applies and the numbers it interpolates, the catalogue (`env.tip.<code>`) carries every sentence, and the lamp advice stays numeric
