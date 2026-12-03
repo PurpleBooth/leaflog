@@ -163,6 +163,7 @@ Substrates: soil, coco, hydro (DWC/RDWC), plus user-defined (e.g. peat soilless,
 
 ### 4.10 Phase coach (suggested equipment setup)
 A rules card per phase that lists targets, live status, and recommended equipment. With no inventory to match (the catalogue is gone, §4.1), the advice names generic gear — a 6 in inline fan, a humidifier, a dehumidifier — for the grower to apply or acquire. Presets are stored as editable data, each with a short "why" and a source note.
+- Shipped (D195): the shared crate answers each tip as a code plus the numbers it interpolates (VPD range, lamp height, drying range); the English and German sentences live in the Locale catalogs under that code and the grow overview renders them there. The tip texts did not change.
 
 ### 4.11 Dashboard
 Per grow: phase and day count, next milestone, today's feed target, lamp-height card, live sensor tiles, latest photo, last N log entries, and line charts (temp, RH, VPD, soil moisture, pH/EC/TDS) with log events overlaid as markers.
