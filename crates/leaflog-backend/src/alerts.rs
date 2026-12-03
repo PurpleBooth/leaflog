@@ -1,19 +1,25 @@
-//! Environment-alert routing (spec §4.9).
+//! Environment-alert routing (spec §4.9) and the light auto-log.
 //!
 //! Under an explicit opt-in, out-of-band temperature and VPD readings
 //! raise a Home Assistant notification — rate-limited to one per grow
-//! and alert kind per hour, and never during quiet hours.
+//! and alert kind per hour, and never during quiet hours. The light
+//! auto-log (spec §4.2) writes here too: every HA-sourced write and
+//! notification comes from one module (D187).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use leaflog_core::actions::{ActionDetails, ActionType};
+use leaflog_core::grows::ActionInput;
 use leaflog_core::tz::QuietHours;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 use tracing::warn;
 
 use crate::catalog::{self, Locale, Message};
-use crate::ha::HaBridge;
+use crate::ha::{HaBridge, StateChange};
 use crate::store::settings;
+use crate::timeline::{TimelineError, TimelineMove};
 
 /// Everything one evaluation pass needs from the database, gathered in
 /// a single blocking visit.
@@ -40,6 +46,15 @@ const OPT_IN_SETTING: &str = "env_alert_notifications";
 
 /// Quiet hours, `HH:MM-HH:MM` local wall clock (unset: never quiet).
 const QUIET_HOURS_SETTING: &str = "quiet_hours";
+
+/// The light auto-log setting (spec §4.2): on unless this is `false`.
+const AUTO_LOG_SETTING: &str = "auto_log_ha_events";
+
+/// How long one (entity, state) pair stays logged after its last
+/// entry (audit D145): a flickering automation must not flood the
+/// timeline. Keyed per pair, so an on→off→on inside the window still
+/// logs each distinct transition once.
+const LIGHT_LOG_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One evaluation pass's verdicts for a grow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,13 +108,14 @@ pub fn parse_quiet_hours(text: &str) -> Option<QuietHours> {
     })
 }
 
-/// Spawns the evaluator.
+/// Spawns the light auto-log writer and the evaluator.
 ///
-/// Every minute it checks each active grow's environment and routes
-/// out-of-band verdicts to Home Assistant under the opt-in.
+/// Every minute the evaluator checks each active grow's environment
+/// and routes out-of-band verdicts to Home Assistant under the opt-in.
 /// Rate-limit state is in memory (a restart resets it, which still
 /// honours "at most one per hour").
 pub fn spawn(db: crate::db::Db, bridge: Arc<HaBridge>) {
+    spawn_light_auto_log(db.clone(), Arc::clone(&bridge));
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(minutes(1));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -203,8 +219,94 @@ pub async fn evaluate<S: std::hash::BuildHasher>(
     Ok(())
 }
 
+/// Reads the bridge's state changes and logs each fresh transition of
+/// a light entity. A reader that fell behind skips the overflow and
+/// carries on with the newest changes.
+fn spawn_light_auto_log(db: crate::db::Db, bridge: Arc<HaBridge>) {
+    tokio::spawn(async move {
+        let mut changes = bridge.state_changes();
+        let mut last_logged: HashMap<(String, String), Instant> = HashMap::new();
+        loop {
+            let change = match changes.recv().await {
+                Ok(change) => change,
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            };
+            if !change.entity_id.starts_with("light.") {
+                continue;
+            }
+            let key = (change.entity_id.clone(), change.state.clone());
+            let now = Instant::now();
+            let fresh = last_logged
+                .get(&key)
+                .is_none_or(|seen| now.duration_since(*seen) >= LIGHT_LOG_DEBOUNCE);
+            if !fresh {
+                continue;
+            }
+            last_logged.insert(key, now);
+            let timezone = bridge.cached_timezone();
+            let db = db.clone();
+            tokio::spawn(async move {
+                if let Err(error) = auto_log_light_change(&db, timezone.as_deref(), &change).await {
+                    warn!("auto-log skipped: {error}");
+                }
+            });
+        }
+    });
+}
+
+/// Logs one `lights` entry per grow bound to the entity (spec §4.2),
+/// through the one timeline write path (D184). The day counts in the
+/// HA timezone, UTC when none is known (spec §2).
+///
+/// # Errors
+///
+/// Returns a [`TimelineError`] when the entry has no grow day or the
+/// write fails.
+async fn auto_log_light_change(
+    db: &crate::db::Db,
+    timezone: Option<&str>,
+    change: &StateChange,
+) -> Result<(), TimelineError> {
+    let zone = timezone.unwrap_or(leaflog_core::tz::UTC).to_owned();
+    let entity_id = change.entity_id.clone();
+    let state = change.state.clone();
+    db.with_tx(move |tx| {
+        let opted_out = settings::get(tx, AUTO_LOG_SETTING)
+            .ok()
+            .and_then(|value| value.as_bool())
+            .is_some_and(|enabled| !enabled);
+        if opted_out {
+            return Ok(());
+        }
+        for grow_id in crate::store::sensors::grow_ids_bound_to(tx, &entity_id)? {
+            let input = ActionInput {
+                plant_ids: Vec::new(),
+                occurred_at: crate::db::now_rfc3339(),
+                action_type: ActionType::Lights,
+                details: ActionDetails::default(),
+                notes: Some(format!("auto: light {state}")),
+                appearance_tags: Vec::new(),
+            };
+            input.validate()?;
+            crate::timeline::apply(
+                tx,
+                &TimelineMove::Action {
+                    grow_id: &grow_id,
+                    input: &input,
+                },
+                &zone,
+            )?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
+    use leaflog_core::actions::ActionType;
+
     use super::{QuietHours, Verdict, parse_quiet_hours, should_send};
     use std::time::Duration;
     use tokio::time::Instant;
@@ -255,5 +357,103 @@ mod tests {
             })
         );
         assert_eq!(parse_quiet_hours("whenever"), None);
+    }
+
+    async fn light_logs(
+        db: &crate::db::Db,
+        grow_id: &str,
+    ) -> Vec<leaflog_core::grows::ActionEntry> {
+        let grow_id = grow_id.to_owned();
+        db.with(move |conn| -> Result<Vec<_>, crate::db::StoreError> {
+            crate::store::actions::list(conn, &grow_id, Some(ActionType::Lights), 10)
+        })
+        .await
+        .unwrap()
+    }
+
+    /// A light change logs one entry per grow bound to the light,
+    /// and none once the `auto_log_ha_events` setting is off.
+    #[tokio::test]
+    async fn a_light_change_logs_each_bound_grow_unless_opted_out() {
+        use leaflog_core::grows::{GrowInput, GrowStatus, PhotoperiodType, Tolerance};
+        use leaflog_core::role::Role;
+
+        use crate::db::Db;
+        use crate::ha::StateChange;
+        use crate::store::sensors::BindingsInput;
+
+        let db = Db::open_in_memory().unwrap();
+        let grow = db
+            .with_tx(|tx| -> Result<_, crate::db::StoreError> {
+                let grow = crate::store::grows::create(
+                    tx,
+                    &GrowInput {
+                        name: "Kush".to_owned(),
+                        feed_schedule_id: None,
+                        planned_veg_weeks: None,
+                        strain_label: String::new(),
+                        photoperiod: PhotoperiodType::default(),
+                        heat_tolerance: Tolerance::default(),
+                        cold_tolerance: Tolerance::default(),
+                        light_tolerance: Tolerance::default(),
+                        real_watts: None,
+                        dimmable: false,
+                        substrate: String::new(),
+                        started_on: "2026-11-01".to_owned(),
+                        status: GrowStatus::Active,
+                        notes: None,
+                    },
+                )?;
+                crate::store::sensors::replace(
+                    tx,
+                    &grow.id,
+                    &BindingsInput {
+                        bindings: [(Role::Light.label().to_owned(), "light.grow_led".to_owned())]
+                            .into(),
+                        light_unavailable_as_off: None,
+                    },
+                )?;
+                Ok(grow)
+            })
+            .await
+            .unwrap();
+        let change = StateChange {
+            entity_id: "light.grow_led".to_owned(),
+            state: "on".to_owned(),
+        };
+
+        super::auto_log_light_change(&db, Some("Europe/Berlin"), &change)
+            .await
+            .unwrap();
+        let entries = light_logs(&db, &grow.id).await;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].notes.as_deref(), Some("auto: light on"));
+
+        let other = StateChange {
+            entity_id: "light.other".to_owned(),
+            state: "on".to_owned(),
+        };
+        super::auto_log_light_change(&db, None, &other)
+            .await
+            .unwrap();
+        assert_eq!(
+            light_logs(&db, &grow.id).await.len(),
+            1,
+            "unbound: no entry"
+        );
+
+        db.with_tx(|tx| -> Result<(), crate::db::StoreError> {
+            crate::store::settings::put(tx, super::AUTO_LOG_SETTING, &serde_json::json!(false))
+        })
+        .await
+        .unwrap();
+        super::auto_log_light_change(&db, None, &change)
+            .await
+            .unwrap();
+        assert_eq!(
+            light_logs(&db, &grow.id).await.len(),
+            1,
+            "opted out: no entry"
+        );
     }
 }

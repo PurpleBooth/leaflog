@@ -456,7 +456,6 @@ fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test-token"),
-        leaflog_backend::Db::open_in_memory().unwrap(),
     ))
 }
 
@@ -1318,6 +1317,192 @@ async fn harvest_weights_round_trip_and_summarise() {
     assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
 }
 
+/// D191: the input types validate themselves; every 400 still reads
+/// as it did when the handlers held the rules, catalog wrapper
+/// included, and the first broken rule is the one reported.
+#[tokio::test]
+async fn rejected_inputs_carry_the_rule_text_in_rule_order() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let grow = timeline_grow(&base, &client, "photoperiod").await;
+    let plant: Value = client
+        .post(format!("{base}/api/grows/{grow}/plants"))
+        .json(&json!({ "name": "NL #1" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let plant_id = plant["id"].as_str().unwrap();
+    let other = timeline_grow(&base, &client, "photoperiod").await;
+
+    async fn error_text(request: reqwest::RequestBuilder) -> String {
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+        let body: Value = response.json().await.unwrap();
+        body["error"].as_str().unwrap().to_owned()
+    }
+    let grow_with = |fields: Value| {
+        let mut payload = json!({
+            "name": "Valid", "substrate": "soil", "started_on": "2026-10-01",
+            "status": "active", "notes": null,
+        });
+        for (key, value) in fields.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        payload
+    };
+    let action = |details: Value| {
+        json!({
+            "plant_ids": [], "occurred_at": "2026-10-20T09:30:00Z", "action_type": "water",
+            "details": details, "notes": null, "appearance_tags": [],
+        })
+    };
+
+    for (fields, text) in [
+        (json!({ "name": " \t " }), "name must not be empty"),
+        (
+            json!({ "started_on": "2026-10-1" }),
+            "started_on must be YYYY-MM-DD",
+        ),
+        (
+            json!({ "started_on": "20261001" }),
+            "started_on must be YYYY-MM-DD",
+        ),
+        (json!({ "substrate": " " }), "substrate must not be empty"),
+        (
+            json!({ "real_watts": -1.0 }),
+            "real_watts must not be negative",
+        ),
+        (
+            json!({ "name": " ", "started_on": "yesterday", "real_watts": -1.0 }),
+            "name must not be empty",
+        ),
+    ] {
+        let payload = grow_with(fields);
+        let created = client
+            .post(format!("{base}/api/grows"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(
+            created.json::<Value>().await.unwrap()["error"],
+            format!("bad request: {text}")
+        );
+        let edited = client
+            .put(format!("{base}/api/grows/{grow}"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(edited.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(
+            edited.json::<Value>().await.unwrap()["error"],
+            format!("bad request: {text}")
+        );
+    }
+
+    for (payload, text) in [
+        (json!({ "name": " " }), "name must not be empty"),
+        (
+            json!({ "name": "NL #1", "trimmed_g": -0.5 }),
+            "harvest weights must not be negative",
+        ),
+    ] {
+        let created = client
+            .post(format!("{base}/api/grows/{grow}/plants"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(
+            created.json::<Value>().await.unwrap()["error"],
+            format!("bad request: {text}")
+        );
+        let edited = client
+            .put(format!("{base}/api/plants/{plant_id}"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(edited.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(
+            edited.json::<Value>().await.unwrap()["error"],
+            format!("bad request: {text}")
+        );
+    }
+
+    let mut foreign = action(json!({}));
+    foreign["plant_ids"] = json!([plant_id]);
+    let mut unsavable = action(json!({ "input_ph": 15.0, "runoff_ph": -1.0 }));
+    unsavable["action_type"] = json!("phase_change");
+    let mut targetless = action(json!({}));
+    targetless["action_type"] = json!("phase_change");
+    for (payload, text) in [
+        (
+            targetless,
+            "bad request: phase_change requires a target phase",
+        ),
+        (
+            action(json!({ "input_ph": 15.0, "runoff_ph": -1.0 })),
+            "bad request: input_ph out of range",
+        ),
+        (
+            action(json!({ "runoff_ph": 14.1 })),
+            "bad request: runoff_ph out of range",
+        ),
+        (foreign, "bad request: plant does not belong to grow"),
+    ] {
+        let created = client
+            .post(format!("{base}/api/grows/{other}/actions"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(created.json::<Value>().await.unwrap()["error"], text);
+        let entry = log_entry(
+            &base,
+            &client,
+            &other,
+            "water",
+            "2026-10-20T09:30:00Z",
+            json!({}),
+        )
+        .await;
+        let edited = client
+            .put(format!("{base}/api/actions/{entry}"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(edited.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(edited.json::<Value>().await.unwrap()["error"], text);
+    }
+    // The unsavable entry reports its first rule, not the phase target.
+    let text = error_text(
+        client
+            .post(format!("{base}/api/grows/{other}/actions"))
+            .json(&unsavable),
+    )
+    .await;
+    assert_eq!(text, "bad request: phase_change requires a target phase");
+    // The wire reader keeps its own texts before the type's rules run.
+    let mut unreadable = action(json!({ "input_ph": 15.0 }));
+    unreadable["occurred_at"] = json!("yesterday");
+    let text = error_text(
+        client
+            .post(format!("{base}/api/grows/{other}/actions"))
+            .json(&unreadable),
+    )
+    .await;
+    assert_eq!(text, "bad request: occurred_at must be RFC 3339");
+}
+
 #[tokio::test]
 async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
     let db = Db::open_in_memory().unwrap();
@@ -1894,6 +2079,179 @@ async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
         stored_phase(&base, &client, &id, watered).await,
         "vegetative"
     );
+}
+
+/// D184: deleting a flip is a timeline move like any other — the
+/// chips of the entries around it are re-derived from the windows
+/// that remain, in the same transaction as the delete.
+#[tokio::test]
+async fn deleting_a_flip_rederives_the_chips() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let id = timeline_grow(&base, &client, "photoperiod").await;
+    let watered = "2026-11-05T10:00:00Z";
+    log_entry(&base, &client, &id, "water", watered, json!({})).await;
+    let flip = log_entry(
+        &base,
+        &client,
+        &id,
+        "flip",
+        "2026-11-02T12:00:00Z",
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        stored_phase(&base, &client, &id, watered).await,
+        "flower",
+        "the watering falls after the flip"
+    );
+
+    let response = client
+        .delete(format!("{base}/api/actions/{flip}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+    assert_eq!(
+        stored_phase(&base, &client, &id, watered).await,
+        "vegetative",
+        "without the flip the watering is back in vegetation"
+    );
+    let entries: Vec<Value> = client
+        .get(format!("{base}/api/grows/{id}/actions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1, "the flip row is gone");
+}
+
+/// D189: the timeline windows are the one Phase lookup, so a flip
+/// edit moves the chart bands, the entry chips and the forecast's
+/// Gantt windows together.
+#[tokio::test]
+async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
+    // Day 40 today, so the week window spans days 33..40. The
+    // offline bridge pins the timezone to UTC: a grow day's midnight
+    // is 00:00Z.
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&json!({
+            "name": "One grow clock",
+            "photoperiod": "photoperiod",
+            "substrate": "soil",
+            "started_on": utc_date_days_ago(40),
+            "status": "active",
+            "notes": null,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = grow["id"].as_str().unwrap().to_owned();
+    let watered = format!("{}T10:00:00Z", utc_date_days_ago(3));
+    log_entry(&base, &client, &id, "water", &watered, json!({})).await;
+
+    let week_bands = || async {
+        let body: Value = client
+            .get(format!(
+                "{base}/api/grows/{id}/history?role=temperature&window=week"
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        body["bands"].as_array().unwrap().clone()
+    };
+    let flower_window = || async {
+        let forecast: Value = client
+            .get(format!("{base}/api/grows/{id}/forecast"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        forecast["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["phase"] == "flower")
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+
+    // No flip: the vegetative window is open-ended, so the week is
+    // one vegetative band and the Gantt has no Flower window.
+    let bands = week_bands().await;
+    assert_eq!(bands.len(), 1);
+    assert_eq!(bands[0]["phase"], "vegetative");
+    assert_eq!(flower_window().await, Value::Null);
+
+    // A flip on day 38 starts Flower at that day's midnight.
+    let flip = log_entry(
+        &base,
+        &client,
+        &id,
+        "flip",
+        &format!("{}T12:00:00Z", utc_date_days_ago(2)),
+        json!({}),
+    )
+    .await;
+    let flower_starts = format!("{}T00:00:00Z", utc_date_days_ago(2));
+    let bands = week_bands().await;
+    assert_eq!(bands.len(), 2);
+    assert_eq!(bands[0]["phase"], "vegetative");
+    assert_eq!(bands[0]["end"], flower_starts);
+    assert_eq!(bands[1]["phase"], "flower");
+    assert_eq!(bands[1]["start"], flower_starts);
+    assert_eq!(
+        stored_phase(&base, &client, &id, &watered).await,
+        "vegetative",
+        "day 37 precedes the day-38 flip"
+    );
+    let window = flower_window().await;
+    assert_eq!(window["actual_start"], true);
+    assert_eq!(window["likely_start"], 38);
+
+    // Edited onto day 36, the flip carries every reader with it.
+    let response = client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&json!({
+            "plant_ids": [],
+            "occurred_at": format!("{}T12:00:00Z", utc_date_days_ago(4)),
+            "action_type": "flip",
+            "details": {},
+            "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let flower_starts = format!("{}T00:00:00Z", utc_date_days_ago(4));
+    let bands = week_bands().await;
+    assert_eq!(bands.len(), 2);
+    assert_eq!(bands[0]["phase"], "vegetative");
+    assert_eq!(bands[0]["end"], flower_starts);
+    assert_eq!(bands[1]["phase"], "flower");
+    assert_eq!(bands[1]["start"], flower_starts);
+    assert_eq!(
+        stored_phase(&base, &client, &id, &watered).await,
+        "flower",
+        "day 37 now follows the day-36 flip"
+    );
+    let window = flower_window().await;
+    assert_eq!(window["actual_start"], true);
+    assert_eq!(window["likely_start"], 36);
 }
 
 /// D171: an autoflower's entries follow the forecast like the header

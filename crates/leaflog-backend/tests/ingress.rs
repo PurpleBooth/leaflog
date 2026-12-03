@@ -402,7 +402,6 @@ fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test-token"),
-        leaflog_backend::Db::open_in_memory().unwrap(),
     ))
 }
 

@@ -20,7 +20,6 @@ fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test-token"),
-        Db::open_in_memory().unwrap(),
     ))
 }
 
@@ -140,7 +139,6 @@ async fn spawn_mock_api() -> (String, std::sync::Arc<leaflog_backend::ha::HaBrid
     let bridge = std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         format!("http://{mock_addr}"),
         leaflog_backend::ha::SupervisorToken::new("light-cycle-secret"),
-        db.clone(),
     ));
     let state = AppState::new(
         Assets::Disk(fixture()),
@@ -523,15 +521,12 @@ async fn reject(client: &reqwest::Client, url: &str, body: &Value) -> (u16, Valu
 
 // --- Coach light state (ticket 08) ---
 
-/// The VPD tip's title out of a coach response.
-fn vpd_tip(coach: &Value) -> String {
-    coach["tips"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tip| tip["title"].as_str().unwrap().to_owned())
-        .find(|title| title.contains("Keep VPD"))
-        .expect("the coach must carry the VPD tip")
+/// The light state the coach evaluated the tips for (the VPD wording
+/// is the frontend's, D195).
+fn coach_light_on(coach: &Value) -> bool {
+    coach["light_on"]
+        .as_bool()
+        .expect("the coach response reports the light state")
 }
 
 /// `HH:MM` in the canonical zone (UTC in this suite: the offline
@@ -543,7 +538,7 @@ fn hhmm(moment: time::OffsetDateTime) -> String {
 /// Without a bound light entity the coach evaluates the grow's Light
 /// Cycle for "now": a cycle switched on ten minutes ago (one hour on,
 /// every lit phase) reads as lights on; rewinding it two hours reads
-/// as lights off with the researched night wording (D096).
+/// as lights off (D096).
 #[tokio::test]
 async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
     let base = spawn_memory().await;
@@ -570,9 +565,8 @@ async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
         .await
         .unwrap();
     assert!(
-        vpd_tip(&coach).contains("(lights on)"),
-        "an on-period covering now must read as lit, got {:?}",
-        vpd_tip(&coach)
+        coach_light_on(&coach),
+        "an on-period covering now must read as lit"
     );
 
     // Same grow, cycle wound back two hours: dark for the last hour.
@@ -593,12 +587,10 @@ async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
         .json()
         .await
         .unwrap();
-    let tip = vpd_tip(&coach);
     assert!(
-        tip.contains("(lights off: keep close to daytime; watch the RH spike)"),
-        "an ended on-period must read as dark, got {tip:?}"
+        !coach_light_on(&coach),
+        "an ended on-period must read as dark"
     );
-    assert!(!tip.contains("run higher"));
 }
 
 /// A bound light entity whose live state is unknown (the bridge is
@@ -664,9 +656,8 @@ async fn coach_reads_the_newest_snapshot_when_the_live_map_is_empty() {
         .json()
         .await
         .unwrap();
-    let tip = vpd_tip(&coach);
     assert!(
-        tip.contains("(lights off: keep close to daytime; watch the RH spike)"),
-        "the newest snapshot's off state must win, got {tip:?}"
+        !coach_light_on(&coach),
+        "the newest snapshot's off state must win"
     );
 }

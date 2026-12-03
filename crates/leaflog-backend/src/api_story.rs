@@ -44,7 +44,7 @@ async fn story(
 ) -> Result<Json<StoryPage>, ApiError> {
     let timezone = crate::app::canonical_timezone(&state).await;
     let zone = TimeZone::get(&timezone).unwrap_or(TimeZone::UTC);
-    let earliest = earliest_record(&state, &id, &zone).await?;
+    let earliest = earliest_record(&state, &id, &timezone).await?;
     let (start, end, now) = page_window(&query, &zone)?;
     let from = midnight(start, &zone)?;
     let to = midnight(end, &zone)?;
@@ -83,12 +83,12 @@ async fn story(
     let earliest = local
         .actions
         .iter()
-        .filter_map(|entry| local_date(&entry.occurred_at, &zone))
+        .filter_map(|entry| local_date(&entry.occurred_at, &timezone))
         .chain(
             local
                 .photos
                 .iter()
-                .filter_map(|photo| local_date(&photo.captured_at, &zone)),
+                .filter_map(|photo| local_date(&photo.captured_at, &timezone)),
         )
         .min()
         .map_or(started, |date| date.min(started))
@@ -146,21 +146,20 @@ async fn story(
     // photo date across the grow, newest first, so the Photos (n)
     // button can keep loading older days until its target appears.
     Ok(Json(StoryPage {
-        timezone,
+        timezone: timezone.clone(),
         days,
         before: (start > earliest).then(|| start.to_string()),
-        photo_dates: photo_dates(&all_photos, &zone),
+        photo_dates: photo_dates(&all_photos, &timezone),
     }))
 }
 
 /// Window-independent jump targets for the story page: every
 /// photo date across the grow, newest first, so the Photos (n)
 /// button can keep loading older days until its target appears.
-fn photo_dates(all_photos: &[Photo], zone: &TimeZone) -> Vec<String> {
+fn photo_dates(all_photos: &[Photo], timezone: &str) -> Vec<String> {
     let mut dates: Vec<String> = all_photos
         .iter()
-        .filter_map(|photo| local_date(&photo.captured_at, zone))
-        .map(|date| date.to_string())
+        .filter_map(|photo| crate::timeline::local_date(&photo.captured_at, timezone))
         .collect();
     dates.sort_unstable_by(|a, b| b.cmp(a));
     dates.dedup();
@@ -190,18 +189,18 @@ fn page_window(query: &StoryQuery, zone: &TimeZone) -> Result<(Date, Date, Times
 async fn earliest_record(
     state: &AppState,
     id: &str,
-    zone: &TimeZone,
+    timezone: &str,
 ) -> Result<Option<Date>, ApiError> {
-    let (query_id, query_zone) = (id.to_owned(), zone.clone());
+    let (query_id, query_timezone) = (id.to_owned(), timezone.to_owned());
     state
         .db
         .with(move |conn| -> Result<Option<Date>, ApiError> {
             // A seven-day page must know about older records; the
             // aggregates walk the grow's time indexes, not every row.
             let action = store::actions::earliest_timestamp(conn, &query_id)?
-                .and_then(|at| local_date(&at, &query_zone));
+                .and_then(|at| local_date(&at, &query_timezone));
             let photo = store::photos::earliest_timestamp(conn, &query_id)?
-                .and_then(|at| local_date(&at, &query_zone));
+                .and_then(|at| local_date(&at, &query_timezone));
             Ok(action.into_iter().chain(photo).min())
         })
         .await
@@ -218,10 +217,10 @@ fn midnight(date: Date, zone: &TimeZone) -> Result<Timestamp, ApiError> {
         .map_err(invalid_date)
 }
 
-fn local_date(at: &str, zone: &TimeZone) -> Option<Date> {
-    at.parse::<Timestamp>()
-        .ok()
-        .map(|at| at.to_zoned(zone.clone()).date())
+/// The grow clock's local date ([`crate::timeline::local_date`]) as a
+/// calendar date.
+fn local_date(at: &str, timezone: &str) -> Option<Date> {
+    crate::timeline::local_date(at, timezone)?.parse().ok()
 }
 
 fn in_day(at: &str, lo: Timestamp, hi: Timestamp) -> bool {

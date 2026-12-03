@@ -26,7 +26,6 @@ async fn spawn() -> (String, Db, PathBuf) {
     let bridge = std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test-token"),
-        db.clone(),
     ));
     let state = AppState::new(
         Assets::Disk(fixture),

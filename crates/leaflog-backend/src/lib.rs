@@ -353,7 +353,6 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let ha_bridge = std::sync::Arc::new(ha::HaBridge::spawn(
         config.supervisor_url(),
         config.supervisor_token(),
-        db.clone(),
     ));
     // Environment-alert routing (spec §4.9): under the opt-in, an
     // out-of-band reading raises an HA notification (rate-limited,

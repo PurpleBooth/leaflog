@@ -18,10 +18,11 @@ use leaflog_core::chart::{
     self, ChartGroup, ChartSeries, ChartWindow, EventMarker, PhaseSpan, RawPoint,
 };
 use leaflog_core::chart_pipeline::{
-    GrowHistory, ReducedSeries, SourceSeries, build_role_bands, reduce_response,
+    GrowHistory, ReducedSeries, SourceSeries, build_role_bands, phase_spans, reduce_response,
     resolve_light_timeline,
 };
 use leaflog_core::grows::Grow;
+use leaflog_core::light_timeline::LightInterval;
 use leaflog_core::role::Role;
 use serde::Deserialize;
 use serde_json::Value;
@@ -359,7 +360,9 @@ async fn grow_history(
         bound,
     } = reduce_response(role, fetched, &now, window);
 
-    let spans: Vec<PhaseSpan> = chart::phase_spans(&loaded.grow.started_on, &tz, &loaded.windows);
+    // The windows are the one Phase lookup (D189): projected to
+    // boundaries once, every band below reads the same list.
+    let spans: Vec<PhaseSpan> = phase_spans(&loaded.grow.started_on, &tz, &loaded.windows);
 
     // The light-state timeline: the bound light entity's real history
     // wins wherever it has readings; the Light Cycle schedule fills
@@ -371,7 +374,7 @@ async fn grow_history(
             &staircase,
             &loaded.grow,
             &tz,
-            &spans,
+            &loaded.windows,
             &series.from,
             &series.to,
         )
@@ -408,14 +411,13 @@ async fn grow_history(
     // The night shading rides the same timeline: its dark stretches,
     // already clipped to the window (empty when no timeline exists or
     // the role is outside the Air group).
-    let nights: Vec<chart::LightInterval> =
-        light_periods.as_deref().map_or_else(Vec::new, |timeline| {
-            timeline
-                .iter()
-                .filter(|interval| !interval.on)
-                .cloned()
-                .collect()
-        });
+    let nights: Vec<LightInterval> = light_periods.as_deref().map_or_else(Vec::new, |timeline| {
+        timeline
+            .iter()
+            .filter(|interval| !interval.on)
+            .cloned()
+            .collect()
+    });
 
     Ok(Json(GrowHistory {
         role,
