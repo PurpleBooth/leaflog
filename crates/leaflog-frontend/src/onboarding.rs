@@ -19,6 +19,7 @@ use serde_json::json;
 
 use crate::ErrorIf;
 use crate::api;
+use crate::bindings::EntityList;
 use crate::grows::photoperiod_options;
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels::binding_role_label;
@@ -69,12 +70,8 @@ pub fn OnboardingWizard() -> impl IntoView {
 
     Effect::new(move |_| {
         onboarding.load();
-        spawn_local(async move {
-            if let Ok(value) =
-                crate::loader::get::<serde_json::Value>(i18n, "api/ha/entities").await
-            {
-                entities.set(value["entities"].as_array().cloned().unwrap_or_default());
-            }
+        onboarding.side_get("api/ha/entities", move |list: EntityList| {
+            entities.set(list.entities);
         });
     });
 

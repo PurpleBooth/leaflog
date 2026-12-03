@@ -9,7 +9,7 @@
 
 use crate::i18n::Locale;
 use leaflog_core::Phase;
-use leaflog_core::actions::{ActionType, FactField};
+use leaflog_core::actions::{ActionGroup, ActionType, FactField};
 use leaflog_core::appearance;
 use leaflog_core::feed::FittedPhase;
 use leaflog_core::grows::GrowStatus;
@@ -64,6 +64,19 @@ pub fn action_label_for_kind(locale: Locale, kind: &str) -> String {
         .iter()
         .find(|known| known.label() == kind)
         .map_or_else(|| kind.to_owned(), |&known| action_label(locale, known))
+}
+
+/// The quick-add dialog's heading for one action group, in the given
+/// locale.
+#[must_use]
+pub fn action_group_label(locale: Locale, group: ActionGroup) -> String {
+    match group {
+        ActionGroup::Watering => td_string!(locale, quick_add.group_watering).to_owned(),
+        ActionGroup::PlantCare => td_string!(locale, quick_add.group_plant_care).to_owned(),
+        ActionGroup::Environment => td_string!(locale, quick_add.group_environment).to_owned(),
+        ActionGroup::Observations => td_string!(locale, quick_add.group_observations).to_owned(),
+        ActionGroup::Milestones => td_string!(locale, quick_add.group_milestones).to_owned(),
+    }
 }
 
 /// The caption of one fact field, shared by the form that captures
@@ -217,12 +230,12 @@ pub fn chart_title(locale: Locale, role: Role) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Locale, action_label, action_label_for_kind, appearance_category_label, appearance_label,
-        binding_role_label, chart_title, fact_label, fitted_phase_label, phase_label, status_label,
-        substrate_label,
+        Locale, action_group_label, action_label, action_label_for_kind, appearance_category_label,
+        appearance_label, binding_role_label, chart_title, fact_label, fitted_phase_label,
+        phase_label, status_label, substrate_label,
     };
     use leaflog_core::Phase;
-    use leaflog_core::actions::{ActionType, FactField};
+    use leaflog_core::actions::{ActionGroup, ActionType, FactField};
     use leaflog_core::feed::FittedPhase;
     use leaflog_core::grows::GrowStatus;
     use leaflog_core::role::Role;
@@ -333,6 +346,40 @@ mod tests {
         assert_eq!(
             action_label_for_kind(Locale::en, "seeds popped"),
             "seeds popped"
+        );
+    }
+
+    /// The dialog's five headings read in group order, in both
+    /// catalogues (the e2e dialog oracle spells these).
+    #[test]
+    fn action_group_headings_map_in_dialog_order() {
+        let headings: Vec<String> = ActionGroup::ALL
+            .into_iter()
+            .map(|group| action_group_label(Locale::en, group))
+            .collect();
+        assert_eq!(
+            headings,
+            [
+                "Watering & feeding",
+                "Plant care",
+                "Environment",
+                "Observations",
+                "Milestones"
+            ]
+        );
+        let headings: Vec<String> = ActionGroup::ALL
+            .into_iter()
+            .map(|group| action_group_label(Locale::de, group))
+            .collect();
+        assert_eq!(
+            headings,
+            [
+                "Gießen & Düngen",
+                "Pflanzenpflege",
+                "Umwelt",
+                "Beobachtungen",
+                "Meilensteine"
+            ]
         );
     }
 

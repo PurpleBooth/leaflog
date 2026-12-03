@@ -16,16 +16,16 @@
 use crate::api;
 use crate::api::{GrowHistory, SoilBand};
 use crate::bindings::BindingsView;
-use crate::chart_option;
+use crate::chart_option::{self, SeriesName};
 use crate::i18n::{t, t_string, use_i18n};
 use crate::labels;
+use crate::loader::{Loader, get};
 use crate::theme_look::ChartLook;
 use crate::ui;
 use js_sys::{Function, Reflect};
 use leaflog_core::format::DecimalStyle;
 use leaflog_core::role::Role;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_i18n::td_string;
 use serde::Serialize;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
@@ -36,30 +36,25 @@ use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 #[component]
 pub fn BandEditor() -> impl IntoView {
     let i18n = use_i18n();
+    let page = Loader::new(i18n, move || get::<serde_json::Value>(i18n, "api/settings"));
+    let error = page.error();
     let min = RwSignal::<String>::new(String::new());
     let max = RwSignal::<String>::new(String::new());
     let stored = RwSignal::<bool>::new(false);
     let status = RwSignal::<Option<String>>::new(None);
 
+    Effect::new(move |_| page.load());
     Effect::new(move |_| {
-        spawn_local(async move {
-            match crate::loader::get::<serde_json::Value>(i18n, "api/settings").await {
-                Ok(settings) => {
-                    let parsed = settings
-                        .get("soil_moisture_band")
-                        .and_then(|value| serde_json::from_value::<SoilBand>(value.clone()).ok());
-                    stored.set(parsed.is_some());
-                    if let Some(band) = parsed {
-                        min.set(format!("{}", band.min));
-                        max.set(format!("{}", band.max));
-                    }
-                }
-                Err(failure) => status.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
+        if let Some(settings) = page.data().get() {
+            let parsed = settings
+                .get("soil_moisture_band")
+                .and_then(|value| serde_json::from_value::<SoilBand>(value.clone()).ok());
+            stored.set(parsed.is_some());
+            if let Some(band) = parsed {
+                min.set(format!("{}", band.min));
+                max.set(format!("{}", band.max));
             }
-        });
+        }
     });
 
     let save = move |reset: bool| {
@@ -84,23 +79,20 @@ pub fn BandEditor() -> impl IntoView {
                 }
             }
         };
-        spawn_local(async move {
-            match api::put::<serde_json::Value, serde_json::Value>("api/settings", &payload).await {
-                Ok(_) => {
-                    let locale = i18n.get_locale_untracked();
-                    stored.set(!reset);
-                    status.set(Some(if reset {
-                        td_string!(locale, env.band_reset).into_owned()
-                    } else {
-                        td_string!(locale, env.band_saved).into_owned()
-                    }));
-                }
-                Err(failure) => status.set(Some(api::failure_text(
-                    &failure,
-                    i18n.get_locale_untracked(),
-                ))),
-            }
-        });
+        page.run(
+            async move {
+                api::put::<serde_json::Value, serde_json::Value>("api/settings", &payload).await
+            },
+            move |_: serde_json::Value| {
+                let locale = i18n.get_locale_untracked();
+                stored.set(!reset);
+                status.set(Some(if reset {
+                    td_string!(locale, env.band_reset).into_owned()
+                } else {
+                    td_string!(locale, env.band_saved).into_owned()
+                }));
+            },
+        );
     };
 
     view! {
@@ -131,6 +123,7 @@ pub fn BandEditor() -> impl IntoView {
                 })
             }}
         </div>
+        <crate::ErrorIf error />
     }
 }
 
@@ -166,10 +159,28 @@ pub fn HistoryChart(
     #[prop(optional)] children: Option<ChildrenFn>,
 ) -> impl IntoView {
     let i18n = use_i18n();
-    let data = RwSignal::<Option<GrowHistory>>::new(None);
-    // The last fetch failure, if any: the degraded banner's text. A
-    // successful response clears it (the chart recovered).
-    let fetch_failed = RwSignal::<Option<String>>::new(None);
+    // The Chart window is read per load: the Effect below re-runs on
+    // every window switch and loads the new window in place.
+    let id = grow_id.clone();
+    let page = Loader::new(i18n, move || {
+        let id = id.clone();
+        let window_label = shared_window.get_untracked();
+        async move {
+            get::<GrowHistory>(
+                i18n,
+                &format!(
+                    "api/grows/{id}/history?role={}&window={window_label}",
+                    role.label()
+                ),
+            )
+            .await
+        }
+    });
+    // The loader's data and failure text: a failure keeps the last
+    // data and raises the degraded banner; a success clears it (the
+    // chart recovered).
+    let data = page.data();
+    let fetch_failed = page.error();
     // The bound bit for a failed fetch, resolved against the bindings
     // endpoint (the response normally carries it). Only a role with a
     // binding row flips true, so the pH/EC log-detail roles stay
@@ -182,44 +193,30 @@ pub fn HistoryChart(
         Memo::new(move |_| data.get().is_some_and(|chart| chart.bound) || fallback_bound.get());
 
     Effect::new(move |_| {
-        let id = grow_id.clone();
-        let window_label = shared_window.get();
-        spawn_local(async move {
-            match crate::loader::get::<GrowHistory>(
-                i18n,
-                &format!(
-                    "api/grows/{id}/history?role={}&window={window_label}",
-                    role.label()
-                ),
-            )
-            .await
-            {
-                Ok(value) => {
-                    fetch_failed.set(None);
-                    fallback_bound.set(false);
-                    data.set(Some(value));
-                }
-                Err(failure) => {
-                    fetch_failed.set(Some(api::failure_text(
-                        &failure,
-                        i18n.get_locale_untracked(),
-                    )));
-                    // The response that would say `bound` never
-                    // arrived; the bindings endpoint is the
-                    // independent source. A sensor role with a binding
-                    // keeps its card (degraded); an unbound one stays
-                    // hidden.
-                    if let Ok(bindings) = crate::loader::get::<BindingsView>(
-                        i18n,
-                        &format!("api/grows/{id}/bindings"),
-                    )
-                    .await
-                    {
-                        fallback_bound.set(bindings.bindings.contains_key(role.label()));
-                    }
-                }
-            }
-        });
+        shared_window.get();
+        page.load();
+    });
+    Effect::new(move |_| {
+        // Keyed on the cycle ending, not on the error: a failed fallback
+        // raises the same banner and must not ask again (D193).
+        page.loading().get();
+        if page.loading().get_untracked() {
+            return;
+        }
+        if page.error().get_untracked().is_none() {
+            fallback_bound.set(false);
+            return;
+        }
+        // The response that would say `bound` never arrived; the
+        // bindings endpoint is the independent source. A sensor role
+        // with a binding keeps its card (degraded); an unbound one
+        // stays hidden.
+        page.side_get(
+            format!("api/grows/{grow_id}/bindings"),
+            move |bindings: BindingsView| {
+                fallback_bound.set(bindings.bindings.contains_key(role.label()));
+            },
+        );
     });
 
     view! {
@@ -564,14 +561,9 @@ fn tooltip_closure(
     )
 }
 
-/// One tooltip line for one series entry. The main line travels under
-/// the `MAIN_SERIES_NAME` wire token and renders plain —
-/// `value — time` — because the card title already names the role; a
-/// log-event tick (the marker series) names its event instead, its y
-/// position is placement geometry, not a reading. Any other named
-/// series (the pair scatter's input and runoff) gets a `name:`
-/// prefix. Entries without a usable `[epoch ms, value]` pair drop
-/// out.
+/// One tooltip line for one series entry: its `[epoch ms, value]`
+/// pair and wire names, rendered through [`tooltip_text`]. Entries
+/// without a usable pair drop out.
 fn tooltip_line(
     entry: &JsValue,
     format_value: impl Fn(f64, DecimalStyle) -> String,
@@ -581,35 +573,42 @@ fn tooltip_line(
     let pair = value.dyn_into::<js_sys::Array>().ok()?;
     let at = pair.get(0).as_f64().unwrap_or(0.0);
     let reading = pair.get(1).as_f64().unwrap_or(0.0);
-    let series_name = Reflect::get(entry, &JsValue::from_str("seriesName"))
-        .ok()
-        .and_then(|name| name.as_string())
-        .filter(|name| !name.is_empty());
-    if series_name.as_deref() == Some(chart_option::MARKER_SERIES_NAME) {
-        let event = Reflect::get(entry, &JsValue::from_str("name"))
+    let text = |key: &str| {
+        Reflect::get(entry, &JsValue::from_str(key))
             .ok()
-            .and_then(|name| name.as_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "Event".to_owned());
-        return Some(format!("{event} — {}", utc_minutes(at)));
-    }
-    // The main line (and, defensively, anything still unnamed) keeps
-    // the plain reading line; only intentionally named series earn
-    // the prefix.
-    if series_name.as_deref() != Some(chart_option::MAIN_SERIES_NAME)
-        && let Some(name) = series_name
-    {
-        return Some(format!(
-            "{name}: {} — {}",
-            format_value(reading, style),
-            utc_minutes(at)
-        ));
-    }
-    Some(format!(
-        "{} — {}",
-        format_value(reading, style),
-        utc_minutes(at)
+            .and_then(|value| value.as_string())
+    };
+    Some(tooltip_text(
+        text("seriesName").as_deref(),
+        text("name").as_deref(),
+        &utc_minutes(at),
+        &format_value(reading, style),
     ))
+}
+
+/// Routes one tooltip entry by its wire series name (D193). The main
+/// line ([`SeriesName::Readings`]) renders plain — `value — time` —
+/// because the card title already names the role; a log-event tick
+/// ([`SeriesName::Events`]) names its event instead, its y position
+/// being placement geometry, not a reading. Any other named series
+/// (the pair scatter's input and runoff) earns a `name:` prefix; an
+/// unnamed entry keeps the plain line.
+fn tooltip_text(
+    series_name: Option<&str>,
+    event: Option<&str>,
+    stamp: &str,
+    reading_text: &str,
+) -> String {
+    let series = series_name.and_then(SeriesName::from_wire);
+    if series == Some(SeriesName::Events) {
+        let event = event.filter(|event| !event.is_empty()).unwrap_or("Event");
+        return format!("{event} — {stamp}");
+    }
+    let line = format!("{reading_text} — {stamp}");
+    match series_name.filter(|_| series != Some(SeriesName::Readings)) {
+        Some(name) if !name.is_empty() => format!("{name}: {line}"),
+        _ => line,
+    }
 }
 
 /// Formats an epoch-ms tooltip timestamp: `2026-11-16 14:03 UTC`.
@@ -621,4 +620,37 @@ fn utc_minutes(epoch_ms: f64) -> String {
         .unwrap_or_default();
     let date = iso.get(..16).unwrap_or_default().replace('T', " ");
     format!("{date} UTC")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tooltip_text;
+
+    const STAMP: &str = "2026-11-16 14:03 UTC";
+
+    fn line(reading: &str) -> String {
+        format!("{reading} — {STAMP}")
+    }
+
+    #[test]
+    fn tooltip_routes_by_wire_series_name() {
+        assert_eq!(
+            tooltip_text(Some("Readings"), None, STAMP, "21.5"),
+            line("21.5")
+        );
+        assert_eq!(
+            tooltip_text(Some("Events"), Some("Water"), STAMP, "0"),
+            format!("Water — {STAMP}")
+        );
+        assert_eq!(
+            tooltip_text(Some("Events"), None, STAMP, "0"),
+            format!("Event — {STAMP}")
+        );
+        assert_eq!(
+            tooltip_text(Some("Input"), None, STAMP, "6.3"),
+            format!("Input: {}", line("6.3"))
+        );
+        assert_eq!(tooltip_text(None, None, STAMP, "6.3"), line("6.3"));
+        assert_eq!(tooltip_text(Some(""), None, STAMP, "6.3"), line("6.3"));
+    }
 }

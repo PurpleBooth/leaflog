@@ -47,68 +47,17 @@ fn normalize_history_window(stored: &str) -> &'static str {
     }
 }
 
-/// One chart card the Environment section renders.
-#[derive(Debug, Clone, Copy)]
-struct SectionChart {
-    /// The history query's role and the chart-group key.
-    role: Role,
-    /// Whether a missing binding chips the role on the not-measured
-    /// card. False for VPD (it derives from temperature + humidity,
-    /// so one of those chips explains its absence) and for pH/EC
-    /// (log-detail roles with their own fallback rules).
-    chips_when_unbound: bool,
-}
-
-/// The section's cards in render order — the only roles a missing
-/// binding can hide here. The Air/Root-zone split comes from the
-/// core's per-role table (`RoleSpec::group`); the backend gates its
-/// Air-group light-timeline work on the same table, so membership
-/// lives in exactly one place. Reservoir roles carry no card here, and light
-/// has no card either (ticket 05 folded it into the Air charts'
-/// night shading): both chip nowhere — the edit page still takes
-/// the binding, and the shading reads it.
-const SECTION_CHARTS: &[SectionChart] = &[
-    SectionChart {
-        role: Role::Temperature,
-        chips_when_unbound: true,
-    },
-    SectionChart {
-        role: Role::Humidity,
-        chips_when_unbound: true,
-    },
-    SectionChart {
-        role: Role::Vpd,
-        chips_when_unbound: false,
-    },
-    SectionChart {
-        role: Role::Co2,
-        chips_when_unbound: true,
-    },
-    SectionChart {
-        role: Role::SoilMoisture,
-        chips_when_unbound: true,
-    },
-    SectionChart {
-        role: Role::Ph,
-        chips_when_unbound: false,
-    },
-    SectionChart {
-        role: Role::Ec,
-        chips_when_unbound: false,
-    },
-];
-
-/// Builds one chart card from the section table. The soil-moisture
-/// card carries the Target Bands editor as its child; every other
-/// card is childless — the optional-children prop takes the closure
-/// only when present, so the two shapes branch here.
+/// Builds one chart card for a role that carries one
+/// ([`Role::card_order`]). The soil-moisture card carries the Target
+/// Bands editor as its child; every other card is childless — the
+/// optional-children prop takes the closure only when present, so
+/// the two shapes branch here.
 fn section_chart_card(
-    chart: SectionChart,
+    role: Role,
     grow_id: String,
     window: RwSignal<String>,
     markers: RwSignal<bool>,
 ) -> AnyView {
-    let role = chart.role;
     if role == Role::SoilMoisture {
         // A fresh editor view per call: the children closure may run
         // more than once (Leptos re-invokes it on re-render).
@@ -130,16 +79,16 @@ fn section_chart_card(
     }
 }
 
-/// Derives the unbound chart roles from a grow's binding map: a
-/// role with no key is unbound, whatever else the map carries. Key
-/// presence alone decides — a dead binding keeps its chart card
-/// with the degraded banner, so it must not chip here.
+/// Derives the unbound chart roles from a grow's binding map: the
+/// roles whose row chips when unbound (`RoleSpec::chips_when_unbound`),
+/// in card order, minus those with a key. Key presence alone decides
+/// — a dead binding keeps its chart card with the degraded banner, so
+/// it must not chip here.
 #[must_use]
 fn unbound_chart_roles(bindings: &BTreeMap<String, String>) -> Vec<Role> {
-    SECTION_CHARTS
-        .iter()
-        .filter(|chart| chart.chips_when_unbound && !bindings.contains_key(chart.role.label()))
-        .map(|chart| chart.role)
+    Role::card_order()
+        .into_iter()
+        .filter(|role| role.spec().chips_when_unbound && !bindings.contains_key(role.label()))
         .collect()
 }
 
@@ -410,18 +359,18 @@ pub fn EnvironmentSection(
     // the lazy child (ticket 07): built inside the children closure,
     // which Leptos may call more than once — RwSignals are Copy, the
     // grow id clones per call, so the closure stays `Fn`.
-    let air_cards: Vec<_> = SECTION_CHARTS
-        .iter()
-        .filter(|chart| chart.role.spec().group == ChartGroup::Air)
-        .map(|chart| section_chart_card(*chart, grow_id.clone(), window, markers))
+    let air_cards: Vec<_> = Role::card_order()
+        .into_iter()
+        .filter(|role| role.spec().group == ChartGroup::Air)
+        .map(|role| section_chart_card(role, grow_id.clone(), window, markers))
         .collect();
     let root_zone_grid: ChildrenFn = {
         let grow_id = grow_id.clone();
         std::sync::Arc::new(move || {
-            let cards: Vec<_> = SECTION_CHARTS
-                .iter()
-                .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
-                .map(|chart| section_chart_card(*chart, grow_id.clone(), window, markers))
+            let cards: Vec<_> = Role::card_order()
+                .into_iter()
+                .filter(|role| role.spec().group == ChartGroup::RootZone)
+                .map(|role| section_chart_card(role, grow_id.clone(), window, markers))
                 .collect();
             view! { <div class=ui::CARD_GRID>{cards}</div> }.into_any()
         })
@@ -441,10 +390,10 @@ pub fn EnvironmentSection(
         // `None` = the answer is still in flight: stay safe and
         // reserve, so a bound grow never jumps.
         bindings.get().is_none_or(|map| {
-            SECTION_CHARTS
-                .iter()
-                .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
-                .any(|chart| map.contains_key(chart.role.label()))
+            Role::card_order()
+                .into_iter()
+                .filter(|role| role.spec().group == ChartGroup::RootZone)
+                .any(|role| map.contains_key(role.label()))
                 || has_feed_log.get()
         })
     });
@@ -586,38 +535,57 @@ mod tests {
     }
 
     #[test]
+    fn the_section_lists_the_cards_in_card_order() {
+        // Air (temperature, humidity, VPD, CO₂) then Root zone (soil
+        // moisture, pH, EC): the e2e oracle's heading sequence.
+        let titles: Vec<String> = Role::card_order()
+            .into_iter()
+            .map(|role| labels::chart_title(crate::i18n::Locale::en, role))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Temperature",
+                "Humidity",
+                "VPD",
+                "CO₂",
+                "Soil moisture",
+                "pH",
+                "EC"
+            ]
+        );
+    }
+
+    #[test]
     fn the_section_splits_cards_along_the_core_chart_groups() {
         // The backend gates its light-timeline work on the same
         // table, so the card layout and the light story stay in
         // lockstep by construction.
-        let air: Vec<Role> = SECTION_CHARTS
-            .iter()
-            .filter(|chart| chart.role.spec().group == ChartGroup::Air)
-            .map(|chart| chart.role)
+        let air: Vec<Role> = Role::card_order()
+            .into_iter()
+            .filter(|role| role.spec().group == ChartGroup::Air)
             .collect();
         assert_eq!(
             air,
             [Role::Temperature, Role::Humidity, Role::Vpd, Role::Co2]
         );
-        let root_zone: Vec<Role> = SECTION_CHARTS
-            .iter()
-            .filter(|chart| chart.role.spec().group == ChartGroup::RootZone)
-            .map(|chart| chart.role)
+        let root_zone: Vec<Role> = Role::card_order()
+            .into_iter()
+            .filter(|role| role.spec().group == ChartGroup::RootZone)
             .collect();
         assert_eq!(root_zone, [Role::SoilMoisture, Role::Ph, Role::Ec]);
     }
 
     #[test]
-    fn every_section_role_maps_to_a_charted_group() {
-        // A role that fell out of the core's table would silently
-        // render nowhere — the section table must stay a subset of
-        // the charted groups.
-        for chart in SECTION_CHARTS {
+    fn every_card_role_maps_to_a_charted_group() {
+        // A role that fell out of the core's charted groups would
+        // silently render nowhere.
+        for role in Role::card_order() {
             assert_ne!(
-                chart.role.spec().group,
+                role.spec().group,
                 ChartGroup::Untracked,
                 "role {}",
-                chart.role.label()
+                role.label()
             );
         }
     }
@@ -627,10 +595,9 @@ mod tests {
         // VPD derives from temperature + humidity; pH/EC read the
         // action log. Neither can be "not measured" by a missing
         // binding.
-        let chipping: Vec<Role> = SECTION_CHARTS
-            .iter()
-            .filter(|chart| chart.chips_when_unbound)
-            .map(|chart| chart.role)
+        let chipping: Vec<Role> = Role::card_order()
+            .into_iter()
+            .filter(|role| role.spec().chips_when_unbound)
             .collect();
         assert_eq!(
             chipping,

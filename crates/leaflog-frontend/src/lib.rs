@@ -87,6 +87,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::{A, Route, Router, Routes};
 use leptos_router::path;
+use loader::{Loader, get};
 use schedules::{ScheduleEditRoute, ScheduleNewRoute, SchedulesPage};
 use settings::SettingsPage;
 use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
@@ -239,23 +240,25 @@ pub(crate) fn presentation_units() -> Signal<leaflog_core::units::UnitSystem> {
 fn LocaleChain() -> impl IntoView {
     let i18n = use_i18n();
     let units = expect_context::<RwSignal<leaflog_core::units::UnitSystem>>();
-    let refresh = move |initial| {
-        spawn_local(async move {
-            if let Ok(report) = crate::loader::get::<api::LocaleReport>(i18n, "api/locale").await {
-                if units.get_untracked() != report.unit_system {
-                    units.set(report.unit_system);
-                }
-                if initial
-                    && let Some(locale) = report.language.as_deref().and_then(locale_from_tag)
-                {
-                    i18n.set_locale(locale);
-                }
+    // A failed poll raises nothing: the chain has no banner, and the
+    // next poll simply asks again.
+    let reports = Loader::new(i18n, move || get::<api::LocaleReport>(i18n, "api/locale"));
+    let primed = RwSignal::new(false);
+    Effect::new(move |_| {
+        if let Some(report) = reports.data().get() {
+            let initial = !primed.get_untracked();
+            primed.set(true);
+            if units.get_untracked() != report.unit_system {
+                units.set(report.unit_system);
             }
-        });
-    };
-    Effect::new(move |_| refresh(true));
+            if initial && let Some(locale) = report.language.as_deref().and_then(locale_from_tag) {
+                i18n.set_locale(locale);
+            }
+        }
+    });
+    Effect::new(move |_| reports.load());
     if let Ok(handle) = leptos::leptos_dom::helpers::set_interval_with_handle(
-        move || refresh(false),
+        move || reports.load(),
         std::time::Duration::from_secs(30),
     ) {
         on_cleanup(move || handle.clear());

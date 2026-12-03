@@ -12,7 +12,6 @@ use leaflog_core::grows::{
     Tolerance,
 };
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use wasm_bindgen::JsCast;
@@ -380,22 +379,18 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     let forecast = Signal::derive(move || detail_data.get().map(|current| current.forecast));
     let error = detail.error();
     let entry = EntryDraft::new(timezone, selected_plants, error);
+    let (pick, pick_phase_action) = pickers(entry);
 
     // The phase picker (D073): the grow's photoperiod toggle decides
     // the Flowering mapping — a photoperiod grow records the flip, an
     // autoflower the generic Phase-change. Unset defaults to
     // photoperiod semantics.
-    let pick_phase = RwSignal::<Option<Phase>>::new(None);
-    let pick_date = RwSignal::<String>::new(String::new());
     let grow_photoperiod = Signal::derive(move || {
         grow.get()
             .as_ref()
             .map(|current| current.photoperiod)
             .unwrap_or_default()
     });
-
-    let dialog_open = RwSignal::new(false);
-    let (pick, pick_phase_action) = pickers(entry, pick_phase, pick_date, dialog_open);
 
     // Every successful grow mutation refreshes the story too. The
     // story skips an unchanged revision to avoid repeated history calls.
@@ -416,12 +411,12 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     // on the next refresh.
     let save_pick = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let Some(phase) = pick_phase.get() else {
+        let Some(phase) = entry.phase_pick().get() else {
             return;
         };
         let id = grow_id.get();
         let photoperiod = grow_photoperiod.get();
-        let when = pick_date.get();
+        let when = entry.pick_date().get();
         let day = if when.is_empty() {
             leaflog_core::tz::local_datetime_minutes_now(&timezone.get_untracked())
                 .unwrap_or_default()
@@ -432,12 +427,14 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
         let input = phase_pick::pick_input(phase, photoperiod, format!("{date}T12:00:00"));
         detail.run(
             async move {
-                api::post::<ActionInput, ActionEntry>(&format!("api/grows/{id}/actions"), &input)
-                    .await
+                api::post::<ActionInput, ActionEntry>(
+                    &format!("api/grows/{id}/actions?local_time=true"),
+                    &input,
+                )
+                .await
             },
             move |_| {
-                pick_phase.set(None);
-                pick_date.set(String::new());
+                entry.close_phase_pick();
                 detail.refresh();
             },
         );
@@ -516,7 +513,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                             })}
                                     </div>
                                     <div class="flex items-center gap-2 ml-auto">
-                                        <QuickAddBar pick open=dialog_open dock=false />
+                                        <QuickAddBar pick entry dock=false />
                                         <A href=route_href(&format!("/grows/{}/edit", current.id))
                                             attr:class="btn btn-sm"
                                         >
@@ -539,7 +536,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
 
             <ErrorIf error />
 
-            <QuickAddDialog pick pick_phase=pick_phase_action open=dialog_open />
+            <QuickAddDialog pick pick_phase=pick_phase_action entry />
 
             // The chosen entry form opens directly under the header —
             // the loop is pick, fill, log, without a scroll (PRODUCT
@@ -562,7 +559,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                     </div>
                 </form>
             </Show>
-            <Show when=move || pick_phase.get().is_some()>
+            <Show when=move || entry.phase_pick_open()>
                 <form
                     id=PHASE_PICKER_ID
                     tabindex="-1"
@@ -572,12 +569,12 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                     <div class="flex flex-wrap gap-2 items-end">
                         <ui::Field label=Signal::derive(move || t_string!(i18n, grow.set_phase).into_owned())>
                             <select class="select" required
-                                prop:value=move || pick_phase
+                                prop:value=move || entry
+                                    .phase_pick()
                                     .get()
                                     .map_or(String::new(), |phase| phase.label().to_owned())
                                 on:change=move |ev| {
-                                    let value = event_target_value(&ev);
-                                    pick_phase.set(Phase::from_label(&value));
+                                    entry.phase_pick().set(Phase::from_label(&event_target_value(&ev)));
                                 }
                             >
                                 {picker_phases()
@@ -591,16 +588,16 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                         </ui::Field>
                         <ui::Field label=Signal::derive(move || t_string!(i18n, grow.when).into_owned())>
                             <input class="input" type="date"
-                                prop:value=move || pick_date.get()
-                                on:input=move |ev| pick_date.set(event_target_value(&ev))
+                                prop:value=move || entry.pick_date().get()
+                                on:input=move |ev| entry.pick_date().set(event_target_value(&ev))
                             />
                         </ui::Field>
                         <button class="btn btn-sm btn-primary self-end" type="submit"
-                            disabled=move || pick_phase.get().is_none()
+                            disabled=move || !entry.phase_pick_open()
                         >
                             {t!(i18n, grow.record_phase)}
                         </button>
-                        <button class="btn btn-sm" type="button" on:click=move |_| pick_phase.set(None)>{t!(i18n, grows.cancel)}</button>
+                        <button class="btn btn-sm" type="button" on:click=move |_| entry.close_phase_pick()>{t!(i18n, grows.cancel)}</button>
                     </div>
                     <p class="m-0 mt-1 text-xs text-base-content/70">
                         {t!(i18n, grow.set_phase_hint)}
@@ -645,7 +642,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
 
             <p><A href=route_href("/grows")>{t!(i18n, grow.all_grows)}</A></p>
 
-            <QuickAddBar pick open=dialog_open dock=true />
+            <QuickAddBar pick entry dock=true />
         </section>
     }
 }
@@ -658,17 +655,19 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
     let i18n = use_i18n();
+    let library = Loader::new(i18n, move || {
+        get::<Vec<ScheduleSummary>>(i18n, "api/schedules")
+    });
+    let error = library.error();
     let schedules = RwSignal::new(Vec::<ScheduleSummary>::new());
+    Effect::new(move |_| library.load());
     Effect::new(move |_| {
-        spawn_local(async move {
-            if let Ok(list) =
-                crate::loader::get::<Vec<ScheduleSummary>>(i18n, "api/schedules").await
-            {
-                schedules.set(list);
-            }
-        });
+        if let Some(list) = library.data().get() {
+            schedules.set(list);
+        }
     });
     view! {
+        <crate::ErrorIf error />
         <div class="grid gap-2 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
             <ui::Field label=Signal::derive(move || t_string!(i18n, form.name).into_owned())>
                 <input class="input" type="text" required placeholder=move || t_string!(i18n, form.name_placeholder)

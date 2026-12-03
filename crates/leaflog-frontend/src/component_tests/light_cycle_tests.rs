@@ -230,13 +230,14 @@ async fn light_cycle_invalid_hours_show_a_validation_message() {
 }
 
 #[wasm_bindgen_test(async)]
-async fn light_cycle_fetch_failure_sets_the_status_line() {
+async fn light_cycle_fetch_failure_shows_the_error_banner() {
     fresh_environment();
     let _stub = FetchStub::new(|method, _url, _body| match method {
         "GET" => (500, "nope".to_string()),
         _ => (404, String::new()),
     });
     let mount = editor();
-    wait_for(|| mount.text().contains("500")).await;
-    assert!(mount.text().contains("500"), "status line carries the code");
+    wait_for(|| mount.q("[role='alert']").is_some()).await;
+    assert!(mount.text().contains("500"), "the banner carries the code");
+    assert!(mount.q("input[type='time']").is_some(), "the form stays");
 }

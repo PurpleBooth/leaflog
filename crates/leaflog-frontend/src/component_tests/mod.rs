@@ -11,12 +11,15 @@
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 mod bindings_tests;
+mod dashboard_tests;
 mod entry_draft_tests;
+mod env_section_tests;
 mod feed_tests;
 mod gantt_tests;
 mod grows_tests;
 mod history_tests;
 mod light_cycle_tests;
+mod loader_tests;
 mod onboarding_tests;
 mod quick_add_tests;
 mod schedules_tests;

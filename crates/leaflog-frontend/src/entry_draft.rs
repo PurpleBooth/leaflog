@@ -6,6 +6,7 @@
 
 use gloo_timers::callback::Timeout;
 use gloo_timers::future::TimeoutFuture;
+use leaflog_core::Phase;
 use leaflog_core::actions::{ActionDetails, ActionType};
 use leaflog_core::grows::{ActionEntry, ActionInput};
 use leptos::prelude::*;
@@ -21,7 +22,9 @@ use crate::ui::{self, PendingUndo, UNDO_WINDOW_MS, live_undo, now_ms};
 const FORM_ID: &str = "quick-add-form";
 
 /// One grow's entry form as a `Copy` handle over its signals: `open` is
-/// every entry point, `save` the one posting path.
+/// every entry point, `save` the one posting path. The quick-add
+/// dialog and the phase picker it opens are the form's two gates, so
+/// their state lives here too (D194).
 #[derive(Debug, Clone, Copy)]
 pub struct EntryDraft {
     i18n: leptos_i18n::I18nContext<Locale>,
@@ -34,6 +37,9 @@ pub struct EntryDraft {
     just_logged: RwSignal<bool>,
     undo_pending: RwSignal<Vec<PendingUndo<(String, ActionInput)>>>,
     undo_message: RwSignal<Option<String>>,
+    dialog_open: RwSignal<bool>,
+    pick_phase: RwSignal<Option<Phase>>,
+    pick_date: RwSignal<String>,
 }
 
 impl EntryDraft {
@@ -51,6 +57,9 @@ impl EntryDraft {
         let just_logged = RwSignal::new(false);
         let undo_pending = RwSignal::<Vec<PendingUndo<(String, ActionInput)>>>::new(Vec::new());
         let undo_message = RwSignal::<Option<String>>::new(None);
+        let dialog_open = RwSignal::new(false);
+        let pick_phase = RwSignal::<Option<Phase>>::new(None);
+        let pick_date = RwSignal::<String>::new(String::new());
         Effect::new(move |_| {
             if just_logged.get() {
                 Timeout::new(u32::try_from(UNDO_WINDOW_MS).unwrap_or(0), move || {
@@ -76,6 +85,9 @@ impl EntryDraft {
             just_logged,
             undo_pending,
             undo_message,
+            dialog_open,
+            pick_phase,
+            pick_date,
         }
     }
 
@@ -142,6 +154,64 @@ impl EntryDraft {
     /// Closes the form without saving.
     pub fn close(&self) {
         self.chip.set(None);
+    }
+
+    /// Whether the quick-add dialog is showing.
+    #[must_use]
+    pub fn dialog_is_open(&self) -> bool {
+        self.dialog_open.get()
+    }
+
+    /// Shows the quick-add dialog.
+    pub fn open_dialog(&self) {
+        self.dialog_open.set(true);
+    }
+
+    /// Closes the quick-add dialog from a pick; its own Close button,
+    /// a backdrop tap or Escape reports back through [`Self::dialog_closed`].
+    pub fn close_dialog(&self) {
+        self.dialog_open.set(false);
+        crate::quick_add::close_dialog();
+    }
+
+    /// Records the dialog having closed on its own.
+    pub fn dialog_closed(&self) {
+        self.dialog_open.set(false);
+    }
+
+    /// Whether the phase-picker form is showing.
+    #[must_use]
+    pub fn phase_pick_open(&self) -> bool {
+        self.pick_phase.with(Option::is_some)
+    }
+
+    /// The phase the picker form is set to; `None` while it is closed.
+    #[must_use]
+    pub const fn phase_pick(&self) -> RwSignal<Option<Phase>> {
+        self.pick_phase
+    }
+
+    /// The picker form's optional day (empty: today).
+    #[must_use]
+    pub const fn pick_date(&self) -> RwSignal<String> {
+        self.pick_date
+    }
+
+    /// Swaps the entry form for the phase-picker form on `phase`
+    /// (D073, D148): the pick pins to today until a day is chosen, and
+    /// the picker takes focus.
+    pub fn open_phase_pick(&self, phase: Phase) {
+        self.close();
+        self.close_dialog();
+        self.pick_date.set(String::new());
+        self.pick_phase.set(Some(phase));
+        ui::focus_soon(crate::grows::PHASE_PICKER_ID);
+    }
+
+    /// Closes the phase-picker form (Cancel, or a recorded pick).
+    pub fn close_phase_pick(&self) {
+        self.pick_phase.set(None);
+        self.pick_date.set(String::new());
     }
 
     /// Posts the draft under `grow_id`, remembers its values (D167) and

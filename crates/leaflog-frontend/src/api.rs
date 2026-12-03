@@ -255,26 +255,6 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, ApiFailure>
     })
 }
 
-/// The live-data snapshot shape.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct LiveData {
-    /// Whether the Supervisor WebSocket is connected.
-    pub connected: bool,
-    /// Entity states.
-    pub entities: std::collections::BTreeMap<String, LiveEntity>,
-}
-
-/// One live entity.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct LiveEntity {
-    /// Entity id.
-    pub entity_id: String,
-    /// Raw state.
-    pub state: String,
-    /// Notable attributes.
-    pub attributes: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
 /// The forecast response (grow day timeline).
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Forecast {
@@ -302,6 +282,14 @@ pub struct SoilBand {
 /// The history chart payload (`GET /api/grows/{id}/history`): the
 /// core chart pipeline's wire type.
 pub use leaflog_core::chart_pipeline::GrowHistory;
+
+/// The live-data snapshot and one of its entities (`GET api/env`
+/// events): the core's live wire types (D188).
+pub use leaflog_core::ha::{LiveData, LiveEntity};
+
+/// One coach tip and its wire types (`GET /api/grows/{id}/coach`): the
+/// core's code-plus-parameters shape (D195).
+pub use leaflog_core::env::{CoachTip, TipCode, TipParams};
 
 /// The locale report (`GET api/locale`, D112): the Home Assistant user
 /// language observed on the backend's latest config fetch.

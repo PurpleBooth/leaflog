@@ -6,9 +6,8 @@ use crate::i18n::{Locale, t, t_string, use_i18n};
 use crate::labels;
 use crate::last_used;
 use crate::storage::{self, StorageKey};
-use crate::ui;
 use leaflog_core::Phase;
-use leaflog_core::actions::ActionType;
+use leaflog_core::actions::{ActionGroup, ActionType};
 use leptos::callback::Callback;
 use leptos::prelude::*;
 use leptos_i18n::td_string;
@@ -24,83 +23,21 @@ pub const DIRECT: [ActionType; 4] = [
     ActionType::Note,
 ];
 
-/// One named section of the quick-add dialog. The taxonomy splits the
-/// sixteen actions by grow work — watering/feeding, plant care,
-/// environment, observations, milestones — so the tent-first grower
-/// taps a labelled 44px target instead of scanning a flat menu (D122).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GroupKey {
-    /// Watering and nutrient feeding.
-    Watering,
-    /// Hands-on plant work: trim, train, transplant, pest care.
-    PlantCare,
-    /// The grow environment: lights, climate, lamp settings.
-    Environment,
-    /// Look-and-record checks: measurement, photo, note, trichomes.
-    Observations,
-    /// Events that move the diary: flip, harvest, dry/cure check.
-    Milestones,
-}
-
-impl GroupKey {
-    /// The localized group heading.
-    fn label(self, locale: Locale) -> String {
-        match self {
-            Self::Watering => td_string!(locale, quick_add.group_watering).to_owned(),
-            Self::PlantCare => td_string!(locale, quick_add.group_plant_care).to_owned(),
-            Self::Environment => td_string!(locale, quick_add.group_environment).to_owned(),
-            Self::Observations => td_string!(locale, quick_add.group_observations).to_owned(),
-            Self::Milestones => td_string!(locale, quick_add.group_milestones).to_owned(),
-        }
-    }
-}
-
-/// The dialog's action groups: every [`ActionType`], each kept in
-/// the chip order the pre-picker row had (spec §4.2). `PhaseChange`
-/// sits in Milestones as "Set phase" — the grow page's phase-picker
-/// form moved here (D148).
-fn action_groups() -> Vec<(GroupKey, Vec<ActionType>)> {
-    vec![
-        (
-            GroupKey::Watering,
-            vec![ActionType::Water, ActionType::Feed],
-        ),
-        (
-            GroupKey::PlantCare,
-            vec![
-                ActionType::TrimDefoliate,
-                ActionType::Train,
-                ActionType::Transplant,
-                ActionType::PestIpm,
-            ],
-        ),
-        (
-            GroupKey::Environment,
-            vec![
-                ActionType::Lights,
-                ActionType::EnvChange,
-                ActionType::LightChange,
-            ],
-        ),
-        (
-            GroupKey::Observations,
-            vec![
-                ActionType::Measurement,
-                ActionType::Photo,
-                ActionType::Note,
-                ActionType::TrichomeCheck,
-            ],
-        ),
-        (
-            GroupKey::Milestones,
-            vec![
-                ActionType::Flip,
-                ActionType::Harvest,
-                ActionType::DryCureCheck,
-                ActionType::PhaseChange,
-            ],
-        ),
-    ]
+/// The dialog's action groups in [`ActionGroup::ALL`] order: every
+/// [`ActionType`], each kept in the chip order the pre-picker row had
+/// (spec §4.2). `PhaseChange` sits in Milestones as "Set phase" — the
+/// grow page's phase-picker form moved here (D148).
+fn action_groups() -> Vec<(ActionGroup, Vec<ActionType>)> {
+    ActionGroup::ALL
+        .into_iter()
+        .map(|group| {
+            let members = ActionType::all()
+                .into_iter()
+                .filter(|kind| kind.group() == group)
+                .collect();
+            (group, members)
+        })
+        .collect()
 }
 
 /// The Lucide icon for a quick-add action; every picker action has
@@ -191,7 +128,7 @@ fn picker_label(locale: Locale, kind: ActionType) -> String {
     labels::action_label(locale, kind)
 }
 
-fn close_dialog() {
+pub fn close_dialog() {
     if let Some(el) = document().get_element_by_id(DIALOG_ID)
         && let Ok(dialog) = el.dyn_into::<web_sys::HtmlDialogElement>()
     {
@@ -203,27 +140,14 @@ fn close_dialog() {
 /// (recording it as recent) and the Set-phase entry swaps the draft form
 /// for the phase-picker form; both close the dialog and move focus to
 /// the form they opened.
-pub fn pickers(
-    entry: EntryDraft,
-    pick_phase: RwSignal<Option<Phase>>,
-    pick_date: RwSignal<String>,
-    open: RwSignal<bool>,
-) -> (Callback<ActionType>, Callback<Phase>) {
+pub fn pickers(entry: EntryDraft) -> (Callback<ActionType>, Callback<Phase>) {
     let pick = Callback::new(move |kind: ActionType| {
         entry.open(kind, None, last_used::load(kind));
         record_recent(kind);
-        open.set(false);
-        close_dialog();
+        entry.close_dialog();
     });
-    let pick_phase_action = Callback::new(move |phase: Phase| {
-        pick_phase.set(Some(phase));
-        pick_date.set(String::new());
-        entry.close();
-        open.set(false);
-        close_dialog();
-        ui::focus_soon(crate::grows::PHASE_PICKER_ID);
-    });
-    (pick, pick_phase_action)
+    let pick_phase = Callback::new(move |phase: Phase| entry.open_phase_pick(phase));
+    (pick, pick_phase)
 }
 
 /// One labelled group of dialog buttons: the recents row (D127) and
@@ -298,7 +222,7 @@ fn bar_button(
 #[component]
 pub(crate) fn QuickAddBar(
     pick: Callback<ActionType>,
-    open: RwSignal<bool>,
+    entry: EntryDraft,
     dock: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
@@ -327,8 +251,8 @@ pub(crate) fn QuickAddBar(
                 class=more_class
                 aria-haspopup="dialog"
                 aria-controls=DIALOG_ID
-                aria-expanded=move || if open.get() { "true" } else { "false" }
-                on:click=move |_| open.set(true)
+                aria-expanded=move || if entry.dialog_is_open() { "true" } else { "false" }
+                on:click=move |_| entry.open_dialog()
             >
                 {view! { <Icon icon=icondata_lu::LuEllipsis width=icon_size.clone() height=icon_size /> }}
                 <span>{t!(i18n, quick_add.more)}</span>
@@ -341,14 +265,14 @@ pub(crate) fn QuickAddBar(
 pub(crate) fn QuickAddDialog(
     pick: Callback<ActionType>,
     pick_phase: Callback<Phase>,
-    open: RwSignal<bool>,
+    entry: EntryDraft,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let recents = RwSignal::new(Vec::<ActionType>::new());
 
     Effect::new(move |_| {
-        if !open.get() {
+        if !entry.dialog_is_open() {
             return;
         }
         let Some(el) = dialog.get_untracked() else {
@@ -376,7 +300,7 @@ pub(crate) fn QuickAddDialog(
             class="modal"
             aria-modal="true"
             aria-labelledby="quick-add-dialog-title"
-            on:close=move |_| open.set(false)
+            on:close=move |_| entry.dialog_closed()
         >
             <div class="modal-box">
                 <h2 id="quick-add-dialog-title" class="m-0 text-lg font-semibold">
@@ -386,7 +310,15 @@ pub(crate) fn QuickAddDialog(
                     let locale = i18n.get_locale();
                     let groups = action_groups()
                         .into_iter()
-                        .map(|(key, actions)| action_group(locale, key.label(locale), actions, pick, pick_phase))
+                        .map(|(group, actions)| {
+                            action_group(
+                                locale,
+                                labels::action_group_label(locale, group),
+                                actions,
+                                pick,
+                                pick_phase,
+                            )
+                        })
                         .collect::<Vec<_>>();
                     let recent = recents.get();
                     let recents_group = (!recent.is_empty()).then(|| {
@@ -483,7 +415,7 @@ mod tests {
     fn phase_change_sits_last_in_milestones() {
         let milestones = action_groups()
             .into_iter()
-            .find(|(key, _)| *key == GroupKey::Milestones)
+            .find(|(key, _)| *key == ActionGroup::Milestones)
             .map(|(_, actions)| actions)
             .unwrap_or_default();
         assert_eq!(milestones.last(), Some(&ActionType::PhaseChange));
@@ -514,8 +446,14 @@ mod tests {
     #[test]
     fn every_group_has_a_localized_label() {
         for (key, _) in action_groups() {
-            assert!(!key.label(Locale::en).is_empty(), "no en label for {key:?}");
-            assert!(!key.label(Locale::de).is_empty(), "no de label for {key:?}");
+            assert!(
+                !labels::action_group_label(Locale::en, key).is_empty(),
+                "no en label for {key:?}"
+            );
+            assert!(
+                !labels::action_group_label(Locale::de, key).is_empty(),
+                "no de label for {key:?}"
+            );
         }
     }
 
