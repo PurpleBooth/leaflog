@@ -7,7 +7,7 @@
 // pattern learned from its history (grow-page rework, ticket 03) —
 // display only, the fields stay editable defaults.
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import {
   api,
   createGrow,
@@ -229,4 +229,41 @@ test('out-of-range hours are rejected with a clear error', async ({
   );
   expect(stored!.lights_on).toBeNull();
   expect(stored!.hours_on.flower).toBeNull();
+});
+
+/** The heights of the filled night blocks in a planned-day preview's
+ *  svg: the 3 px strip at the foot of the mini staircase. */
+async function previewNights(svg: Locator): Promise<number[]> {
+  return svg.evaluate((root) =>
+    Array.from(
+      root.querySelectorAll<SVGPathElement>('path[fill]:not([fill="none"])'),
+    )
+      .filter((path) => !path.closest('clipPath'))
+      .map((path) => path.getBoundingClientRect().height),
+  );
+}
+
+test('every phase field previews its planned day with a Day/Night strip', async ({
+  page,
+  request,
+}) => {
+  const growId = await createGrow(request, uniqueName('E2E Preview'));
+  await page.goto(url(`/grows/${growId}/edit`));
+  const flower = page.getByLabel('Flowering hours on');
+  await expect(flower).toBeVisible();
+  const previews = page.locator('svg[aria-label$=" light" i]');
+  await expect(previews).toHaveCount(4);
+  const veg = page.locator('svg[aria-label="Vegetative light" i]');
+  const nights = await previewNights(veg);
+  expect(nights.length, 'the preview paints its nights').toBeGreaterThan(0);
+  for (const height of nights) {
+    expect(height, 'the preview strip is a hairline').toBeGreaterThanOrEqual(2);
+    expect(height, 'the preview strip is a hairline').toBeLessThanOrEqual(5);
+  }
+  expect(await veg.locator('text').count(), 'a preview prints no word').toBe(0);
+  await flower.fill('24');
+  await expect
+    .poll(async () => (await previewNights(page.locator('svg[aria-label="Flowering light" i]'))).length)
+    .toBe(0);
+  expect((await previewNights(veg)).length).toBeGreaterThan(0);
 });
