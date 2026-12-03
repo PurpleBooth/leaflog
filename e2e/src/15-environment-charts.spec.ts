@@ -80,7 +80,7 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     page.locator('.card', { has: page.locator(`svg[aria-label="${label}"]`) });
 
   // Humidity: the % axis name plus tick labels, then a tooltip with
-  // the percent value and the UTC time.
+  // the UTC time and the percent mean and raw values (D197).
   const humiditySvg = page.locator('svg[aria-label="humidity history"]');
   await expect(humiditySvg).toBeVisible();
   expect(
@@ -91,7 +91,9 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     'percent axis name plus tick labels',
   ).toBeGreaterThanOrEqual(2);
   await hoverCenter(page, humiditySvg);
-  await expect(cardOf('humidity history').getByText(/%.*UTC/)).toBeVisible();
+  await expect(cardOf('humidity history').getByText(/UTC — (Day|Night)/)).toBeVisible();
+  await expect(cardOf('humidity history').getByText(/mean [\d.,]+ %/)).toBeVisible();
+  await expect(cardOf('humidity history').getByText(/raw [\d.,]+ %/)).toBeVisible();
 
   // The data line itself is stroked, and no tooltip ever names a
   // synthetic series (D135: an unparseable adopted-theme colour
@@ -109,7 +111,8 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     vpdSvg.locator('text').filter({ hasText: 'kPa' }).first(),
   ).toBeAttached();
   await hoverCenter(page, vpdSvg);
-  await expect(cardOf('vpd history').getByText(/kPa.*UTC/)).toBeVisible();
+  await expect(cardOf('vpd history').getByText(/UTC — (Day|Night)/)).toBeVisible();
+  await expect(cardOf('vpd history').getByText(/mean [\d.,]+ kPa/)).toBeVisible();
 
   // Soil moisture: the % axis and tooltip, with the band editor in
   // the same card (its flow is 11-soil-band.spec.ts).

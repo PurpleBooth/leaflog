@@ -19,16 +19,28 @@ test.beforeAll(async ({ request }) => {
  * are the dots. The log-event tick glyphs (ticket 04) are narrow 2px
  * rect paths in the muted colour — this spec's feed entry is a
  * root-zone event, so its ticks draw too; shapes at most 4px wide
- * are ticks, not dots, and drop out. */
+ * are ticks, not dots, and drop out. The Day/Night strip paints its
+ * Night blocks under the plot (D198), 38px above the SVG's bottom
+ * edge; shapes starting below that line drop out too. */
 async function dotFills(svg: Locator): Promise<string[]> {
-  return svg.locator('circle, path').evaluateAll((shapes) => [
-    ...new Set(
-      shapes
-        .filter((shape) => shape.getBoundingClientRect().width > 4)
-        .map((shape) => shape.getAttribute('fill') ?? getComputedStyle(shape).fill)
-        .filter((fill) => fill && fill !== 'none'),
-    ),
-  ]);
+  const box = await svg.boundingBox();
+  expect(box, 'chart laid out for dots').not.toBeNull();
+  const plotBottom = box!.y + box!.height - 38;
+  return svg.locator('circle, path').evaluateAll(
+    (shapes, bottom) => [
+      ...new Set(
+        shapes
+          .filter(
+            (shape) =>
+              shape.getBoundingClientRect().width > 4 &&
+              shape.getBoundingClientRect().top < bottom,
+          )
+          .map((shape) => shape.getAttribute('fill') ?? getComputedStyle(shape).fill)
+          .filter((fill) => fill && fill !== 'none'),
+      ),
+    ],
+    plotBottom,
+  );
 }
 
 /** Hovers one chart's grid so the axis tooltip snaps. */
@@ -86,16 +98,17 @@ test('feed ph and ec measurements plot as scatter points', async ({
     ecChart.locator('text').filter({ hasText: 'µS/cm' }).first(),
   ).toBeAttached();
 
-  // Hovering reveals both readings with value, unit, and time — named
-  // input and runoff, so the two dot colours are tellable apart.
+  // Hovering reveals the time and both readings with value and unit —
+  // named input and runoff, so the two dot colours are tellable apart.
   const phCard = page.locator('.card', { has: phChart });
   await hoverCenter(page, phChart);
-  await expect(phCard.getByText(/6\.2.*UTC/)).toBeVisible();
+  await expect(phCard.getByText(/UTC — (Day|Night)/)).toBeVisible();
+  await expect(phCard.getByText(/Input.*6\.2/)).toBeVisible();
   await expect(phCard.getByText(/Runoff.*6\.8/)).toBeVisible();
 
   const ecCard = page.locator('.card', { has: ecChart });
   await hoverCenter(page, ecChart);
-  await expect(ecCard.getByText(/1,500.*µS\/cm.*UTC/)).toBeVisible();
+  await expect(ecCard.getByText(/Input.*1,500 µS\/cm/)).toBeVisible();
 });
 
 test('a grow with no entries renders no ph or ec card', async ({

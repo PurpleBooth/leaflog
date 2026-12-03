@@ -154,7 +154,7 @@ test('marker ticks draw, hide behind the toggle, and name the event', async ({
     .poll(async () => (await markerTicks(tempSvg)).length, 'ticks back')
     .toBeGreaterThanOrEqual(1);
   await hoverAt(page, tempSvg, 0.9, 0.5);
-  await expect(tempCard.getByText(/Lights — .*UTC/)).toBeVisible();
+  await expect(tempCard.getByText(/UTC — (Day|Night)Lights$/)).toBeVisible();
 });
 
 /** Hovers one chart at a relative position inside its box. */
