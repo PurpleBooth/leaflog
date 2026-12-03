@@ -41,6 +41,9 @@ pub struct GrowHistory {
     /// The pair role's second series (pH runoff next to input), when
     /// the role has one.
     pub compare: Option<ChartSeries>,
+    /// The main line of the pair's second series (D197).
+    #[serde(default)]
+    pub compare_mean: ChartSeries,
     /// The role's Reference reading in the same window — present only
     /// when a reference binding exists and produced points (D196).
     #[serde(default)]
@@ -246,12 +249,11 @@ pub fn smooth(series: &ChartSeries, window: ChartWindow) -> ChartSeries {
 /// The main line of a charted role: [`rolling_mean`] over the Chart
 /// window (D197).
 ///
-/// Light's on/off staircase and the pH/EC pairs are read point by
-/// point, so their main line stays empty and the raw series is what
-/// the chart draws.
+/// Light's on/off staircase is read step by step, so its main line
+/// stays empty and the raw series is what the chart draws.
 #[must_use]
 pub fn mean_series(role: Role, series: &ChartSeries, window: ChartWindow) -> ChartSeries {
-    if role == Role::Light || role.is_pair() {
+    if role == Role::Light {
         ChartSeries {
             from: series.from.clone(),
             to: series.to.clone(),
@@ -948,7 +950,7 @@ mod tests {
     }
 
     #[test]
-    fn the_light_staircase_and_the_pairs_carry_no_smoothed_line() {
+    fn the_light_staircase_carries_no_smoothed_line() {
         let raw = chart::merge_series(
             NOW,
             DAY,
@@ -958,20 +960,20 @@ mod tests {
             }],
             &[],
         );
-        for role in [Role::Light, Role::Ph, Role::Ec] {
-            let mean = mean_series(role, &raw, ChartWindow::Day);
-            assert!(mean.points.is_empty(), "{role:?} stays unsmoothed");
-            assert_eq!(
-                (mean.from.as_str(), mean.to.as_str()),
-                (raw.from.as_str(), raw.to.as_str())
-            );
-        }
+        let staircase = mean_series(Role::Light, &raw, ChartWindow::Day);
+        assert!(staircase.points.is_empty(), "Light stays unsmoothed");
+        assert_eq!(
+            (staircase.from.as_str(), staircase.to.as_str()),
+            (raw.from.as_str(), raw.to.as_str())
+        );
         for role in [
             Role::Temperature,
             Role::Humidity,
             Role::Vpd,
             Role::SoilMoisture,
             Role::Co2,
+            Role::Ph,
+            Role::Ec,
         ] {
             assert_eq!(
                 mean_series(role, &raw, ChartWindow::Day).points.len(),

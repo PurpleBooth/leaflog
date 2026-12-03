@@ -711,6 +711,15 @@ fn tooltip_closure(
     )
 }
 
+/// The catalogue name of a pair's side, when the entry carries one;
+/// the sensor lines carry their wire token, which says nothing.
+fn side(entry: &TooltipEntry) -> Option<&str> {
+    entry
+        .name
+        .as_deref()
+        .filter(|name| !name.is_empty() && SeriesName::from_wire(name).is_none())
+}
+
 /// One tooltip entry: its `[epoch ms, value]` pair and wire id.
 /// Entries without a usable pair drop out.
 fn tooltip_entry(entry: &JsValue) -> Option<TooltipEntry> {
@@ -764,18 +773,26 @@ pub fn render_tooltip(
     let order = |entry: &TooltipEntry| match entry.series {
         Some(SeriesName::Readings) => 0,
         Some(SeriesName::ReadingsRaw) => 1,
-        Some(SeriesName::Reference) => 2,
-        Some(SeriesName::ReferenceRaw) => 3,
-        Some(SeriesName::Events) | None => 4,
-        Some(SeriesName::Strip) => 5,
+        Some(SeriesName::Compare) => 2,
+        Some(SeriesName::CompareRaw) => 3,
+        Some(SeriesName::Reference) => 4,
+        Some(SeriesName::ReferenceRaw) => 5,
+        Some(SeriesName::Events) | None => 6,
+        Some(SeriesName::Strip) => 7,
     };
     let mut entries: Vec<&TooltipEntry> = entries.iter().collect();
     entries.sort_by_key(|entry| order(entry));
     for entry in entries {
         let reading = format_value(entry.reading, style);
+        let worded = |word: &str| {
+            Some(side(entry).map_or_else(
+                || format!("{word} {reading}"),
+                |side| format!("{side} · {word} {reading}"),
+            ))
+        };
         let line = match entry.series {
-            Some(SeriesName::Readings) => Some(format!("{} {reading}", words.mean)),
-            Some(SeriesName::ReadingsRaw) => Some(format!("{} {reading}", words.raw)),
+            Some(SeriesName::Readings | SeriesName::Compare) => worded(&words.mean),
+            Some(SeriesName::ReadingsRaw | SeriesName::CompareRaw) => worded(&words.raw),
             Some(SeriesName::Reference) => entry
                 .name
                 .as_deref()
@@ -900,7 +917,9 @@ mod tests {
         tick.event = Some("Water".to_owned());
         let text = render_tooltip(
             &[
-                entry(None, Some("Input"), 6.3),
+                entry(Some("Readings raw"), Some("Input"), 6.3),
+                entry(Some("Readings"), Some("Input"), 6.2),
+                entry(Some("Compare raw"), Some("Runoff"), 6.9),
                 entry(Some("Events"), Some("Events"), 0.0),
                 tick,
                 entry(Some("Strip"), Some("Strip"), 1.0),
@@ -913,7 +932,7 @@ mod tests {
         );
         assert_eq!(
             text,
-            "2026-11-16 00:03 UTC — Day<br/>Input: 6.3 °C<br/>Event<br/>Water"
+            "2026-11-16 00:03 UTC — Day<br/>Input · mean 6.2 °C<br/>Input · raw 6.3 °C<br/>Runoff · raw 6.9 °C<br/>Event<br/>Water"
         );
         assert_eq!(
             render_tooltip(&[], None, None, &words, format_value, style),
