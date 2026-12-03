@@ -78,6 +78,16 @@ impl Role {
         Self::ReservoirEc,
     ];
 
+    /// Whether a Reference reading (D196) binds to the role: a role
+    /// whose own chart reads it, not a pH/EC pair source or Light.
+    #[must_use]
+    pub const fn takes_reference(self) -> bool {
+        matches!(
+            self,
+            Self::Temperature | Self::Humidity | Self::Co2 | Self::SoilMoisture
+        )
+    }
+
     /// The roles the history endpoint charts: every bindable one,
     /// the derived VPD and the pH/EC pairs.
     pub const CHARTABLE: [Self; 10] = [
@@ -532,6 +542,23 @@ mod tests {
                 role.label()
             );
         }
+    }
+
+    #[test]
+    fn reference_readings_bind_to_the_charted_roles_alone() {
+        let taken: Vec<Role> = Role::BINDABLE
+            .into_iter()
+            .filter(|role| role.takes_reference())
+            .collect();
+        assert_eq!(
+            taken,
+            vec![
+                Role::Temperature,
+                Role::Humidity,
+                Role::Co2,
+                Role::SoilMoisture
+            ]
+        );
     }
 
     #[test]
