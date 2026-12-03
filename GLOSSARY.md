@@ -22,6 +22,10 @@ _Avoid_: Value, measurement, state (that is the entity's string before it is cla
 A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data" — except a light under the grow's dead-light stance (D159), where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day (D165).
 _Avoid_: Broken sensor
 
+**Reference reading**:
+An optional second binding per Role for the same quantity outside the tent (room temperature, room humidity). When bound and reporting, the chart draws it beside the in-tent series and the live tile beside the tent value; when not bound, nothing is shown.
+_Avoid_: external, outdoor, ambient, reference sensor
+
 **Air**:
 The above-ground chart group on the grow page — temperature, humidity, VPD, and CO₂ — under its uppercase micro-label header. The group shares one crosshair-synced connect group and one Chart window with the whole section; it is a UI grouping term, not a sensor type.
 _Avoid_: Climate, atmosphere, air zone
