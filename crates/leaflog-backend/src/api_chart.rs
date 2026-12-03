@@ -67,6 +67,9 @@ async fn history_markers(
 /// 1000 leaves room for a heavy log's window. An in-window log
 /// longer than this still truncates, newest first.
 pub const MARKER_SCAN_LIMIT: u32 = 1000;
+/// The longest whole run a chart answers for (D200): one year of
+/// history is the most HA fetches in one request.
+pub const MAX_RUN_HOURS: i64 = 24 * 366;
 
 /// Query of `GET /api/grows/{id}/history`.
 #[derive(Debug, Default, Deserialize)]
@@ -280,7 +283,6 @@ async fn fetch_role_series(
     state: &AppState,
     loaded: &LoadedGrow,
     hours: u32,
-    window: ChartWindow,
     now: &str,
 ) -> Vec<SourceSeries> {
     // The roles' history requests are independent: a slow or timing-out
@@ -298,7 +300,7 @@ async fn fetch_role_series(
             }
         }
         SourceSeries {
-            series: chart::merge_series(now, window, &ha_points, &points.snapshots),
+            series: chart::merge_series_span(now, i64::from(hours), &ha_points, &points.snapshots),
             degraded,
             bound: points.bound,
         }
@@ -314,7 +316,6 @@ async fn fetch_light_staircase(
     state: &AppState,
     loaded: &LoadedGrow,
     hours: u32,
-    window: ChartWindow,
     now: &str,
 ) -> Vec<(i64, f64)> {
     let points = &loaded.light;
@@ -325,7 +326,7 @@ async fn fetch_light_staircase(
     } else {
         Vec::new()
     };
-    let merged = chart::merge_series(now, window, &ha_points, &points.snapshots);
+    let merged = chart::merge_series_span(now, i64::from(hours), &ha_points, &points.snapshots);
     series_points(&merged)
 }
 
@@ -339,7 +340,6 @@ async fn fetch_reference_series(
     loaded: &LoadedGrow,
     role: Role,
     hours: u32,
-    window: ChartWindow,
     now: &str,
 ) -> Option<ChartSeries> {
     let points = loaded.reference.as_ref()?;
@@ -350,7 +350,7 @@ async fn fetch_reference_series(
     } else {
         Vec::new()
     };
-    let series = chart::merge_series(now, window, &ha_points, &points.snapshots);
+    let series = chart::merge_series_span(now, i64::from(hours), &ha_points, &points.snapshots);
     (!series.points.is_empty()).then_some(series)
 }
 
@@ -382,7 +382,7 @@ async fn grow_history(
         .window
         .ok_or_else(|| ApiError::BadRequest("window query parameter is required".to_owned()))?;
     let window = ChartWindow::parse(&window_label)
-        .ok_or_else(|| ApiError::BadRequest("window must be day, week or month".to_owned()))?;
+        .ok_or_else(|| ApiError::BadRequest("window must be day, week, month or run".to_owned()))?;
     let tz = crate::app::canonical_timezone(&state).await;
 
     // Every chart shares the light timeline: the stepped bands read
@@ -399,16 +399,26 @@ async fn grow_history(
     // HA history per bound entity (never the token itself). A failure
     // degrades the chart to snapshot-only points instead of surfacing
     // an error wall (the Dead binding rule).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    // Window hours are small positive constants (24 / 168 / 720).
-    let hours = window.hours() as u32;
     let now = crate::db::now_rfc3339();
+    let span_hours = match window {
+        ChartWindow::Run => {
+            let hours = ChartWindow::run_hours(&loaded.grow.started_on, &now)
+                .ok_or_else(|| ApiError::BadRequest("run start date is invalid".to_owned()))?;
+            if hours > MAX_RUN_HOURS {
+                return Err(ApiError::BadRequest("run longer than a year".to_owned()));
+            }
+            hours
+        }
+        _ => window.hours(),
+    };
+    let hours = u32::try_from(span_hours)
+        .map_err(|_| ApiError::BadRequest("window must be day, week, month or run".to_owned()))?;
     // The charted role's series, its Reference reading and the light
     // staircase fetch concurrently: three HA round trips never queue.
     let (fetched, reference_series, staircase) = tokio::join!(
-        fetch_role_series(&state, &loaded, hours, window, &now),
-        fetch_reference_series(&state, &loaded, role, hours, window, &now),
-        fetch_light_staircase(&state, &loaded, hours, window, &now),
+        fetch_role_series(&state, &loaded, hours, &now),
+        fetch_reference_series(&state, &loaded, role, hours, &now),
+        fetch_light_staircase(&state, &loaded, hours, &now),
     );
     // The humidity band solves at the temperature series' points —
     // its second source — pulled off before the reduce consumes the
@@ -425,7 +435,7 @@ async fn grow_history(
         compare,
         degraded,
         bound,
-    } = reduce_response(role, fetched, &now, window);
+    } = reduce_response(role, fetched, &now, span_hours);
 
     // The windows are the one Phase lookup (D189): projected to
     // boundaries once, every band below reads the same list.
@@ -468,7 +478,7 @@ async fn grow_history(
     // The log-event markers come from the action log, not the sensor
     // stores, so they load in their own small pass after the chart
     // pass — same window, same `now`.
-    let from = chart::window_from(&now, window).unwrap_or_default();
+    let from = chart::window_from_hours(&now, span_hours).unwrap_or_default();
     let markers = history_markers(&state.db, &id, role, &from, &now).await?;
 
     // The main line is the window-scaled mean of the raw series
