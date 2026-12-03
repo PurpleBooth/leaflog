@@ -3,7 +3,7 @@
 
 use super::support::*;
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -125,6 +125,59 @@ async fn light_cycle_editor_shows_the_observed_reality_caption() {
         caption.contains("light.tent") && caption.contains("06:05"),
         "caption reports entity and learned time: {caption:?}"
     );
+}
+
+fn preview_series(option: &JsValue) -> Vec<JsValue> {
+    js_sys::Reflect::get(option, &JsValue::from_str("series"))
+        .expect("series present")
+        .dyn_into::<js_sys::Array>()
+        .expect("series is a plain array")
+        .to_vec()
+}
+
+fn near(value: f64, expected: f64) -> bool {
+    (value - expected).abs() < 0.5
+}
+
+fn first_value(option: &JsValue) -> f64 {
+    let data = js_sys::Reflect::get(&preview_series(option)[0], &JsValue::from_str("data"))
+        .expect("staircase data")
+        .dyn_into::<js_sys::Array>()
+        .expect("data array");
+    js_sys::Reflect::get(&data.get(0), &JsValue::from_str("1"))
+        .expect("first value")
+        .as_f64()
+        .expect("number")
+}
+
+#[wasm_bindgen_test(async)]
+async fn light_cycle_editor_previews_each_phase_day() {
+    fresh_environment();
+    mock_echarts();
+    let _stub = FetchStub::new(|method, url, _body| match (method, url) {
+        ("GET", u) if u.ends_with("/light-cycle") => (200, EMPTY_CYCLE.to_string()),
+        _ => (404, String::new()),
+    });
+    let mount = editor();
+    wait_for(|| mount.q_all("svg[role='img']").len() == 4).await;
+    let options = echarts_options(&mount);
+    let latest = &options[options.len() - 4..];
+    for option in latest {
+        let series = preview_series(option);
+        assert_eq!(series.len(), 2, "staircase and strip");
+        assert!(
+            near(first_value(option), 0.0),
+            "the default day starts dark"
+        );
+    }
+    let lights = lights_on_input(&mount);
+    type_input(&lights, "00:00");
+    wait_for(|| {
+        echarts_options(&mount)
+            .last()
+            .is_some_and(|option| near(first_value(option), 100.0))
+    })
+    .await;
 }
 
 #[wasm_bindgen_test(async)]

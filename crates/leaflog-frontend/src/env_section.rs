@@ -195,7 +195,10 @@ const LAZY_WATCH_ARM_DELAY_MS: i32 = 500;
 /// section's outline stays structural, so a visitor always sees
 /// what is coming, and the label is the natural scroll target.
 #[component]
-fn LazyCharts(children: ChildrenFn) -> impl IntoView {
+pub(crate) fn LazyCharts(
+    children: ChildrenFn,
+    #[prop(optional)] reserve: &'static str,
+) -> impl IntoView {
     let available = intersection_observer_available();
     let visible = RwSignal::new(initial_visible(available));
     // The watch arms after the section's own layout has settled;
@@ -291,7 +294,7 @@ fn LazyCharts(children: ChildrenFn) -> impl IntoView {
     on_cleanup(drop_watch);
 
     view! {
-        <div node_ref=wrapper class=reserved_block_height_class()>
+        <div node_ref=wrapper class=if reserve.is_empty() { reserved_block_height_class() } else { reserve }>
             {move || {
                 let children = children.clone();
                 visible.get().then(move || children())

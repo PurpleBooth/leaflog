@@ -24,11 +24,14 @@ use crate::loader::{Loader, get};
 use crate::theme_look::ChartLook;
 use crate::ui;
 use js_sys::{Function, Reflect};
+use leaflog_core::Phase;
 use leaflog_core::format::DecimalStyle;
 use leaflog_core::role::Role;
 use leptos::prelude::*;
 use leptos_i18n::td_string;
 use serde::Serialize;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
 /// The soil-moisture band editor: two percent inputs with save and
@@ -158,6 +161,7 @@ pub fn HistoryChart(
     shared_window: RwSignal<String>,
     shared_markers: RwSignal<bool>,
     #[prop(optional)] children: Option<ChildrenFn>,
+    #[prop(optional)] bare: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
     // The Chart window is read per load: the Effect below re-runs on
@@ -233,11 +237,13 @@ pub fn HistoryChart(
                 let locale = i18n.get_locale();
                 let footer = children.clone().map(|build| build());
                 view! {
-                    <div class=ui::card()>
+                    <div class=move || if bare { "mt-3" } else { ui::card() }>
                         <div class="flex flex-wrap items-baseline gap-2">
-                            <h5 class="m-0 text-base font-semibold">{
-                                labels::chart_title(locale, role)
-                            }</h5>
+                            {(!bare).then(|| view! {
+                                <h5 class="m-0 text-base font-semibold">{
+                                    labels::chart_title(locale, role)
+                                }</h5>
+                            })}
                             <Show
                                 when=move || data.get().is_some_and(|chart| chart.degraded)
                                 fallback=|| ()
@@ -374,18 +380,6 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
             locale,
             chart_option::plot_width_for(width),
         );
-        // serde_wasm_bindgen's default maps `serde_json::Value::Object`
-        // through `serialize_map`, which produces a JS `Map` — and
-        // `setOption` reads plain objects only, so a Map option renders
-        // an empty chart. Maps become objects here; the tuple points
-        // stay `[epoch_ms, value]` arrays.
-        let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
-        let Ok(option_js) = option.serialize(&serializer) else {
-            return;
-        };
-        // Fresh closures per option build: setOption replaces the
-        // previous references, and `into_js_value` lets the JS GC
-        // reclaim each one once nothing points at it any more.
         let axis_labels = axis_label_closure(format_reading, decimal_style).into_js_value();
         let tooltip_html = tooltip_closure(
             format_reading,
@@ -394,27 +388,19 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
             ChartWords::for_locale(locale),
         )
         .into_js_value();
-        attach_formatters(&option_js, &axis_labels, &tooltip_html);
         let strip_painter = strip_render_item(&look, locale).into_js_value();
-        attach_render_item(&option_js, &strip_painter);
-        if let Some(existing) = instance.get_value() {
-            call_chart_method(
-                &existing,
-                "setOption",
-                &[&option_js, &JsValue::from_bool(true)],
-            );
-        } else {
-            let Some(echarts) = echarts_global() else {
-                return;
-            };
-            let mounted = init_svg_chart(&echarts, el.as_ref());
-            instance.set_value(Some(mounted.clone()));
-            call_chart_method(
-                &mounted,
-                "setOption",
-                &[&option_js, &JsValue::from_bool(true)],
-            );
-            label_svg_root(el.as_ref(), &format!("{} history", chart.role.label()));
+        let Some(mounted) = mount_chart(
+            instance,
+            el.as_ref(),
+            &option,
+            Some(&axis_labels),
+            &tooltip_html,
+            &strip_painter,
+            &format!("{} history", chart.role.label()),
+        ) else {
+            return;
+        };
+        {
             // The mounted chart joins the section's connect group so
             // a hover anywhere moves the crosshair on every chart at
             // the same timestamp — every remaining chart sits in one
@@ -424,7 +410,7 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
             // different-scale card would translate the same pixels
             // to a different timestamp (the full-width light card
             // that once opted out is retired — D110).
-            join_connect_group(&echarts, &mounted);
+            join_connect_group(&mounted);
         }
     });
 
@@ -457,28 +443,322 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
     view! { <div node_ref=container class="h-36 lg:h-44 w-full" /> }
 }
 
+thread_local! {
+    static SPARKLINES: RefCell<HashMap<(String, Role), (f64, GrowHistory)>> = RefCell::new(HashMap::new());
+}
+const SPARKLINE_TTL_MS: f64 = 60_000.0;
+
+fn cached_sparkline(key: &(String, Role)) -> Option<GrowHistory> {
+    SPARKLINES.with(|cache| {
+        cache
+            .borrow()
+            .get(key)
+            .filter(|(loaded_at, _)| js_sys::Date::now() - loaded_at < SPARKLINE_TTL_MS)
+            .map(|(_, chart)| chart.clone())
+    })
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+pub fn forget_sparklines() {
+    SPARKLINES.with(|cache| cache.borrow_mut().clear());
+}
+
+fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
+    SPARKLINES.with(|cache| {
+        cache.borrow_mut().insert(key, (js_sys::Date::now(), chart));
+    });
+}
+
+/// One environment tile's sparkline (D199): the Day mean line of the
+/// tile role's day history, the Reference reading's mean beside it and
+/// a hairline Day/Night strip under it, mounted through the same path
+/// as the big charts and hovering through the same tooltip. The
+/// history is fetched once when the tile mounts; a failed or empty
+/// fetch leaves the tile without a picture, and live pushes leave the
+/// picture alone.
+#[component]
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+pub(crate) fn Sparkline(grow_id: String, role: Role) -> impl IntoView {
+    let i18n = use_i18n();
+    let units = crate::presentation_units();
+    let container = NodeRef::<leptos::html::Div>::new();
+    let instance = StoredValue::new_local(None::<JsValue>);
+    let history = RwSignal::new(None::<GrowHistory>);
+    Effect::new(move |_| {
+        let key = (grow_id.clone(), role);
+        if let Some(chart) = cached_sparkline(&key) {
+            history.set(Some(chart));
+            return;
+        }
+        let path = format!(
+            "api/grows/{grow_id}/history?role={}&window=day",
+            role.label()
+        );
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(chart) = get::<GrowHistory>(i18n, &path).await {
+                remember_sparkline(key, chart.clone());
+                history.set(Some(chart));
+            }
+        });
+    });
+    Effect::new(move |_| {
+        let Some(chart) = history.get() else { return };
+        let Some(el) = container.get() else { return };
+        let locale = i18n.get_locale();
+        let decimal_style = crate::decimal_style(locale);
+        let system = units.get();
+        let unit = chart.role.spec().unit;
+        let format_reading = move |value, style| unit.format(value, system, style);
+        let look = ChartLook::resolve();
+        let option = chart_option::sparkline_option(&chart, &look, locale);
+        let tooltip_html = tooltip_closure(
+            format_reading,
+            decimal_style,
+            chart_option::strip_pieces(&chart),
+            ChartWords::for_locale(locale),
+        )
+        .into_js_value();
+        let strip_painter = strip_render_item(&look, locale).into_js_value();
+        mount_chart(
+            instance,
+            el.as_ref(),
+            &option,
+            None,
+            &tooltip_html,
+            &strip_painter,
+            &format!("{} sparkline", chart.role.label()),
+        );
+    });
+    let resize = window_event_listener(leptos::ev::resize, move |_| {
+        if let Some(existing) = instance.get_value() {
+            call_chart_method(&existing, "resize", &[]);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(existing) = instance.get_value() {
+            call_chart_method(&existing, "dispose", &[]);
+        }
+        instance.set_value(None);
+        resize.remove();
+    });
+    view! {
+        {move || {
+            history
+                .get()
+                .filter(|chart| !chart_option::sparkline_is_empty(chart))
+                .map(|_| view! { <div node_ref=container class="h-10 w-full" /> })
+        }}
+    }
+}
+
 /// The connect-group id the section's history charts share: hovering
 /// any chart moves the axis pointer and shows the role-scoped tooltip
 /// on every chart in the group at the same timestamp. The shared
 /// y-label gutter the option builder emits keeps the pixel broadcast
 /// aligned across the plots.
+/// The Light Cycle editor's preview (D201): one phase's planned day
+/// from the draft, rebuilt as the grower types.
+#[component]
+pub(crate) fn LightPreview(
+    cycle: Memo<leaflog_core::light_cycle::LightCycle>,
+    phase: Phase,
+    photoperiod: Signal<leaflog_core::grows::PhotoperiodType>,
+    label: String,
+) -> impl IntoView {
+    let i18n = use_i18n();
+    let units = crate::presentation_units();
+    let container = NodeRef::<leptos::html::Div>::new();
+    let instance = StoredValue::new_local(None::<JsValue>);
+    let intervals = Memo::new(move |_| {
+        leaflog_core::light_cycle::day_light_intervals(
+            &cycle.get(),
+            phase,
+            photoperiod.get(),
+            local_midnight(),
+        )
+    });
+    Effect::new(move |_| {
+        let intervals = intervals.get();
+        let Some(el) = container.get() else { return };
+        let locale = i18n.get_locale();
+        let decimal_style = crate::decimal_style(locale);
+        let system = units.get();
+        let unit = Role::Light.spec().unit;
+        let format_reading = move |value, style| unit.format(value, system, style);
+        let chart = preview_history(&intervals);
+        let look = ChartLook::resolve();
+        let option = chart_option::light_preview_option(&chart, &look);
+        let tooltip_html = tooltip_closure(
+            format_reading,
+            decimal_style,
+            chart_option::strip_pieces(&chart),
+            ChartWords::for_locale(locale),
+        )
+        .into_js_value();
+        let strip_painter = strip_render_item(&look, locale).into_js_value();
+        mount_chart(
+            instance,
+            el.as_ref(),
+            &option,
+            None,
+            &tooltip_html,
+            &strip_painter,
+            &label,
+        );
+    });
+    let resize = window_event_listener(leptos::ev::resize, move |_| {
+        if let Some(existing) = instance.get_value() {
+            call_chart_method(&existing, "resize", &[]);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(existing) = instance.get_value() {
+            call_chart_method(&existing, "dispose", &[]);
+        }
+        instance.set_value(None);
+        resize.remove();
+    });
+    view! {
+        {move || {
+            (!intervals.get().is_empty())
+                .then(|| view! { <div node_ref=container class="h-10 w-full mt-1" /> })
+        }}
+    }
+}
+
+/// The synthetic history of a planned day: the staircase points the
+/// step line holds ("end"), the same intervals as the strip's pieces.
+fn preview_history(intervals: &[(i64, i64, bool)]) -> GrowHistory {
+    let from = intervals.first().map_or_else(String::new, |interval| {
+        leaflog_core::chart::format_epoch(interval.0)
+    });
+    let to = intervals.last().map_or_else(String::new, |interval| {
+        leaflog_core::chart::format_epoch(interval.1)
+    });
+    let points = intervals
+        .iter()
+        .map(|interval| leaflog_core::chart::SeriesPoint {
+            at: leaflog_core::chart::format_epoch(interval.0),
+            value: if interval.2 { 100.0 } else { 0.0 },
+            source: leaflog_core::chart::PointSource::Derived,
+        })
+        .chain(
+            intervals
+                .last()
+                .map(|interval| leaflog_core::chart::SeriesPoint {
+                    at: leaflog_core::chart::format_epoch(interval.1),
+                    value: if interval.2 { 100.0 } else { 0.0 },
+                    source: leaflog_core::chart::PointSource::Derived,
+                }),
+        )
+        .collect();
+    let light = intervals
+        .iter()
+        .map(|interval| leaflog_core::light_timeline::LightInterval {
+            start: leaflog_core::chart::format_epoch(interval.0),
+            end: leaflog_core::chart::format_epoch(interval.1),
+            on: interval.2,
+        })
+        .collect();
+    GrowHistory {
+        role: Role::Light,
+        window: leaflog_core::chart::ChartWindow::Day,
+        series: leaflog_core::chart::ChartSeries { from, to, points },
+        mean: leaflog_core::chart::ChartSeries::default(),
+        compare: None,
+        compare_mean: leaflog_core::chart::ChartSeries::default(),
+        reference: None,
+        bands: Vec::new(),
+        markers: Vec::new(),
+        light,
+        degraded: false,
+        bound: true,
+    }
+}
+
+/// The browser's local midnight as epoch seconds: the preview's day
+/// starts where the grower's does.
+#[allow(clippy::cast_possible_truncation)] // epoch seconds fit an i64; see docs/DECISIONS.md
+fn local_midnight() -> i64 {
+    let now = js_sys::Date::new_0();
+    now.set_hours(0);
+    now.set_minutes(0);
+    now.set_seconds(0);
+    now.set_milliseconds(0);
+    (now.get_time() / 1000.0) as i64
+}
+
 const CONNECT_GROUP: &str = "leaflog-env-history";
 
 /// Joins a mounted chart instance to the section's connect group: the
 /// instance's `group` property names it, and `echarts.connect`
-/// registers the group so hover actions broadcast. Both are
-/// idempotent, so the per-mount repetition is safe; a disposed
-/// instance leaves the group with its registration.
-fn join_connect_group(echarts: &js_sys::Object, instance: &JsValue) {
+/// registers the group so hover actions broadcast.
+fn join_connect_group(instance: &JsValue) {
+    let Some(echarts) = echarts_global() else {
+        return;
+    };
     let group = JsValue::from_str(CONNECT_GROUP);
     let _ = Reflect::set(instance, &JsValue::from_str("group"), &group);
-    let Some(connect) = Reflect::get(echarts, &JsValue::from_str("connect"))
+    let Some(connect) = Reflect::get(&echarts, &JsValue::from_str("connect"))
         .ok()
         .and_then(|value| value.dyn_into::<Function>().ok())
     else {
         return;
     };
-    let _ = connect.call1(echarts, &group);
+    let _ = connect.call1(&echarts, &group);
+}
+
+/// The one mount path of every chart (ADR 0001): the option becomes
+/// plain JS objects, the formatter closures attach, and an existing
+/// instance takes `setOption` (after its strip is emptied) while a fresh
+/// container gets the SVG renderer and a labelled svg root. Returns the
+/// instance, or `None`
+/// when the option failed to serialize or the bundle's `window.echarts`
+/// is missing. `axis_labels` is the reading axis's label closure; a
+/// chart without an axis passes `None`.
+fn mount_chart(
+    instance: StoredValue<Option<JsValue>, leptos::reactive::owner::LocalStorage>,
+    el: &JsValue,
+    option: &serde_json::Value,
+    axis_labels: Option<&JsValue>,
+    tooltip_html: &JsValue,
+    strip_painter: &JsValue,
+    label: &str,
+) -> Option<JsValue> {
+    // serde_wasm_bindgen's default maps `serde_json::Value::Object`
+    // through `serialize_map`, which produces a JS `Map` — and
+    // `setOption` reads plain objects only, so a Map option renders
+    // an empty chart. Maps become objects here; the tuple points
+    // stay `[epoch_ms, value]` arrays.
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    let Ok(option_js) = option.serialize(&serializer) else {
+        return None;
+    };
+    attach_formatters(&option_js, axis_labels, tooltip_html);
+    attach_render_item(&option_js, strip_painter);
+    let mounted = if let Some(existing) = instance.get_value() {
+        // The strip empties before the option replaces it: ECharts keeps
+        // a stale block of a custom series that shrank under
+        // setOption(notMerge) (D198).
+        let clear =
+            serde_json::json!({ "series": [{ "id": SeriesName::Strip.wire(), "data": [] }] });
+        if let Ok(clear_js) = clear.serialize(&serializer) {
+            call_chart_method(&existing, "setOption", &[&clear_js]);
+        }
+        existing
+    } else {
+        let echarts = echarts_global()?;
+        let mounted = init_svg_chart(&echarts, el);
+        instance.set_value(Some(mounted.clone()));
+        label_svg_root(el, label);
+        mounted
+    };
+    call_chart_method(
+        &mounted,
+        "setOption",
+        &[&option_js, &JsValue::from_bool(true)],
+    );
+    Some(mounted)
 }
 
 /// Reads `window.echarts`; `None` when the bundle script did not load
@@ -526,18 +806,18 @@ fn call_chart_method(instance: &JsValue, name: &str, arguments: &[&JsValue]) {
     let _ = function.apply(instance, &args);
 }
 
-/// Attaches the wasm formatter closures: the reading axis's label
-/// renderer (the first of the two y axes the builder emits; the strip
-/// axis stays bare) and the hover tooltip. The builder pre-creates the
-/// `axisLabel` and `tooltip` targets, so a missing path would mean the
-/// builder seam broke; the skip just leaves `ECharts`'s default
-/// formatting.
-fn attach_formatters(option: &JsValue, axis_labels: &JsValue, tooltip_html: &JsValue) {
+/// Attaches the wasm formatter closures: the hover tooltip and, when
+/// the chart has a reading axis, that axis's label renderer (the
+/// first of the two y axes the builders emit; the strip axis stays
+/// bare). The builder pre-creates the `axisLabel` and `tooltip`
+/// targets, so a missing path would mean the builder seam broke; the
+/// skip just leaves `ECharts`'s default formatting.
+fn attach_formatters(option: &JsValue, axis_labels: Option<&JsValue>, tooltip_html: &JsValue) {
     let reading_axis = Reflect::get(option, &JsValue::from_str("yAxis"))
         .ok()
         .and_then(|axes| axes.dyn_into::<js_sys::Array>().ok())
         .map(|axes| axes.get(0));
-    if let Some(y_axis) = reading_axis {
+    if let (Some(y_axis), Some(axis_labels)) = (reading_axis, axis_labels) {
         set_child_property(&y_axis, "axisLabel", "formatter", axis_labels);
     }
     set_child_property(option, "tooltip", "formatter", tooltip_html);
@@ -954,5 +1234,34 @@ mod tests {
     #[test]
     fn the_stamp_is_utc_to_the_minute() {
         assert_eq!(utc_minutes(1_794_787_400_000.0), "2026-11-16 00:03 UTC");
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::preview_history;
+
+    #[test]
+    fn the_staircase_ends_on_the_last_interval_so_the_line_reaches_the_edge() {
+        let midnight = 1_793_827_200; // 2026-11-05T00:00:00Z
+        let hour = 3_600;
+        let chart = preview_history(&[
+            (midnight, midnight + 6 * hour, false),
+            (midnight + 6 * hour, midnight + 24 * hour, true),
+        ]);
+        let values: Vec<f64> = chart
+            .series
+            .points
+            .iter()
+            .map(|point| point.value)
+            .collect();
+        assert_eq!(values, [0.0, 100.0, 100.0]);
+        assert_eq!(
+            chart.series.points.last().map(|point| point.at.clone()),
+            Some(chart.series.to.clone())
+        );
+        let lit_all_day = preview_history(&[(midnight, midnight + 24 * hour, true)]);
+        assert_eq!(lit_all_day.series.points.len(), 2);
+        assert_eq!(preview_history(&[]).series.points.len(), 0);
     }
 }

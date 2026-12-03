@@ -200,12 +200,9 @@ pub fn clear_calls() {
         .call0(&api);
 }
 
-/// Installs a minimal `window.echarts` mock: `init` appends an
-/// `<svg role="img" aria-label="mock chart">` to the container so the
-/// component's SVG-label assertions can find something, and the chart
-/// object accepts `setOption`/`dispose`/`resize`/`group` no-ops.
 /// Clears web storage and the recorded calls between tests. Does not
-/// restore fetch — use [`FetchStub`] scoping for that.
+/// restore fetch — use [`FetchStub`] scoping for that — and installs
+/// no chart mock; [`mock_echarts`] does.
 pub fn fresh_environment() {
     eval(
         // Pin the browser language to English at the source:
@@ -228,6 +225,7 @@ pub fn fresh_environment() {
     if !get_global("__testApi").is_undefined() {
         clear_calls();
     }
+    crate::chart::forget_sparklines();
 }
 
 /// A mounted view inside a per-test container appended to
@@ -442,6 +440,64 @@ pub fn local_storage(key: &str) -> String {
 /// Evaluates a JS snippet, ignoring its result.
 pub fn eval(source: &str) {
     js_sys::eval(source).ok();
+}
+
+/// The `window.echarts` mock, installed once per page by
+/// [`mock_echarts`]: `init` appends a bare `<svg role="img">` to the
+/// container (the component under test labels it) and every chart
+/// records the options it was handed, so a test reads what reached
+/// `setOption` through the real mount path.
+const MOCK_ECHARTS_JS: &str = r"
+(() => {
+  if (window.echarts) { return; }
+  window.__echartsMock = { charts: [] };
+  window.echarts = {
+    init(el) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('role', 'img');
+      el.appendChild(svg);
+      const chart = {
+        el,
+        options: [],
+        group: null,
+        setOption(option) { this.options.push(option); },
+        resize() {},
+        dispose() { svg.remove(); },
+      };
+      window.__echartsMock.charts.push(chart);
+      return chart;
+    },
+    connect() {},
+  };
+})();
+";
+
+/// Installs the `window.echarts` mock (see [`MOCK_ECHARTS_JS`]); a
+/// second call leaves the page's mock in place.
+pub fn mock_echarts() {
+    eval(MOCK_ECHARTS_JS);
+}
+
+/// The options every mock chart mounted inside `mount`'s container
+/// was handed, oldest first — what reached `setOption` through the
+/// real mount path, scoped to the test's own view.
+pub fn echarts_options<V: IntoView>(mount: &Mounted<V>) -> Vec<JsValue> {
+    let mock = get_global("__echartsMock");
+    prop(&mock, "charts")
+        .unchecked_into::<Array>()
+        .iter()
+        .filter(|chart| {
+            let el = prop(chart, "el");
+            mount
+                .container
+                .contains(Some(el.unchecked_ref::<web_sys::Node>()))
+        })
+        .flat_map(|chart| {
+            let options = prop(&chart, "options").unchecked_into::<Array>();
+            let held: Vec<JsValue> = options.iter().collect();
+            held
+        })
+        .collect()
 }
 
 /// The shared test-script object (`window.__testApi`).

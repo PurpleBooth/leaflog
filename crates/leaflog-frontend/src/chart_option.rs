@@ -71,6 +71,12 @@ const CONNECT_LABEL_WIDTH: f64 = 96.0;
 /// word sits inside a 10 px block with a hairline of air above and
 /// below it.
 pub const STRIP_HEIGHT_PX: f64 = 10.0;
+/// The Day/Night strip's height under a sparkline (D199): a hairline
+/// with no room for a word, a hairline of air above it.
+pub const SPARKLINE_STRIP_HEIGHT_PX: f64 = 3.0;
+/// The sparkline plot's bottom inset: the hairline strip plus the air
+/// above it.
+const SPARKLINE_GRID_BOTTOM_PX: f64 = SPARKLINE_STRIP_HEIGHT_PX + 3.0;
 /// The strip's inset from the chart's bottom edge; the x tick labels
 /// take the 20 px beneath it.
 const STRIP_BOTTOM_PX: f64 = 24.0;
@@ -229,6 +235,118 @@ pub fn history_option(
     })
 }
 
+/// The option for one environment tile's sparkline (D199): the Day
+/// mean as the main line, the Reference reading's mean beside it when
+/// one is bound with points, over a bare plot — no axes, no raw line,
+/// no band wash, no markers — with a hairline Day/Night strip under
+/// it. The axis tooltip stays the big charts' formatter. An empty Day
+/// mean yields no series at all; `sparkline_is_empty` says so ahead
+/// of time so the caller can leave the tile bare.
+#[must_use]
+pub fn sparkline_option(
+    chart: &GrowHistory,
+    look: &ChartLook,
+    locale: Locale,
+) -> serde_json::Value {
+    let (x_min, x_max) = window_bounds(chart);
+    let mut series = Vec::new();
+    let mean = points_ms_data(&chart.mean);
+    let mut values: Vec<f64> = Vec::new();
+    if !mean.is_empty() {
+        values.extend(mean.iter().map(|(_, value)| *value));
+        series.push(main_series(SeriesName::Readings, look, &mean));
+        if let Some(reference) = &chart.reference {
+            values.extend(reference.mean.points.iter().map(|point| point.value));
+        }
+        series.extend(reference_mean_line(chart, look, locale));
+        if let Some(strip) = strip_series(chart, look, None) {
+            series.push(strip);
+        }
+    }
+    let (y_min, y_max) = padded(&values);
+    serde_json::json!({
+        "animation": false,
+        "grid": [
+            { "left": 0.0, "right": 0.0, "top": 0.0, "bottom": SPARKLINE_GRID_BOTTOM_PX },
+            {
+                "left": 0.0,
+                "right": 0.0,
+                "height": SPARKLINE_STRIP_HEIGHT_PX,
+                "bottom": 0.0,
+            },
+        ],
+        "tooltip": { "trigger": "axis", "axisPointer": { "type": "line" } },
+        "xAxis": [
+            { "type": "time", "min": x_min, "max": x_max, "show": false },
+            {
+                "type": "time",
+                "gridIndex": 1,
+                "min": x_min,
+                "max": x_max,
+                "show": false,
+                "axisPointer": { "show": false },
+            },
+        ],
+        "yAxis": [
+            { "type": "value", "min": y_min, "max": y_max, "show": false },
+            { "type": "value", "gridIndex": 1, "min": 0, "max": 1, "show": false },
+        ],
+        "series": series,
+    })
+}
+
+/// Whether `sparkline_option` has a line to draw: the Day mean carries
+/// at least one point.
+/// The Light Cycle editor's planned day (D201): the draft's staircase
+/// over the Day/Night strip, nothing else.
+#[must_use]
+pub fn light_preview_option(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
+    let (x_min, x_max) = window_bounds(chart);
+    let points = points_ms_data(&chart.series);
+    let mut series = Vec::new();
+    if !points.is_empty() {
+        let mut line = main_series(SeriesName::Readings, look, &points);
+        line["step"] = serde_json::json!("end");
+        series.push(line);
+        if let Some(strip) = strip_series(chart, look, None) {
+            series.push(strip);
+        }
+    }
+    serde_json::json!({
+        "animation": false,
+        "grid": [
+            { "left": 0.0, "right": 0.0, "top": 0.0, "bottom": SPARKLINE_GRID_BOTTOM_PX },
+            {
+                "left": 0.0,
+                "right": 0.0,
+                "height": SPARKLINE_STRIP_HEIGHT_PX,
+                "bottom": 0.0,
+            },
+        ],
+        "tooltip": { "trigger": "axis", "axisPointer": { "type": "line" } },
+        "xAxis": [
+            { "type": "time", "min": x_min, "max": x_max, "show": false },
+            {
+                "type": "time",
+                "gridIndex": 1,
+                "min": x_min,
+                "max": x_max,
+                "show": false,
+                "axisPointer": { "show": false },
+            },
+        ],
+        "yAxis": [
+            { "type": "value", "min": 0, "max": 100, "show": false },
+            { "type": "value", "gridIndex": 1, "min": 0, "max": 1, "show": false },
+        ],
+        "series": series,
+    })
+}
+#[must_use]
+pub fn sparkline_is_empty(chart: &GrowHistory) -> bool {
+    points_ms_data(&chart.mean).is_empty()
+}
+
 /// Whether the loaded window carries nothing drawable: no points, no
 /// pair series, no reference series, no band segments. `history_option`
 /// quiets the value axis for such a window, and the chart card shows a
@@ -286,6 +404,33 @@ fn step_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
 /// them apart. The Target Band regions ride the main line. A main
 /// line without points (a response from before the mean existed)
 /// draws no second series.
+fn reference_series_name(locale: Locale, role: Role) -> String {
+    td_string!(
+        locale,
+        binding.reference_series,
+        role = crate::labels::binding_role_label(locale, role)
+    )
+}
+
+/// The Reference reading's mean line: the main line's shape in the
+/// secondary colour, named for its role (the tooltip reads the name).
+/// `None` without a bound reference or without a smoothed point.
+fn reference_mean_line(
+    chart: &GrowHistory,
+    look: &ChartLook,
+    locale: Locale,
+) -> Option<serde_json::Value> {
+    let reference = chart.reference.as_ref()?;
+    let mean = points_ms_data(&reference.mean);
+    if mean.is_empty() {
+        return None;
+    }
+    let mut line = main_series(SeriesName::Reference, look, &mean);
+    line["name"] = serde_json::json!(reference_series_name(locale, chart.role));
+    line["lineStyle"]["color"] = serde_json::json!(look.secondary);
+    Some(line)
+}
+
 fn sensor_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<serde_json::Value> {
     let raw = points_ms_data(&chart.series);
     let mut series = vec![raw_series(SeriesName::ReadingsRaw, look, &raw)];
@@ -299,26 +444,13 @@ fn sensor_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<s
     }
     if let Some(reference) = &chart.reference {
         let reference_raw = points_ms_data(&reference.series);
-        let reference_mean = points_ms_data(&reference.mean);
-        if !reference_raw.is_empty() || !reference_mean.is_empty() {
-            let name = td_string!(
-                locale,
-                binding.reference_series,
-                role = crate::labels::binding_role_label(locale, chart.role)
-            );
-            if !reference_raw.is_empty() {
-                let mut line = raw_series(SeriesName::ReferenceRaw, look, &reference_raw);
-                line["name"] = serde_json::json!(name);
-                line["lineStyle"]["color"] = serde_json::json!(look.secondary);
-                series.push(line);
-            }
-            if !reference_mean.is_empty() {
-                let mut line = main_series(SeriesName::Reference, look, &reference_mean);
-                line["name"] = serde_json::json!(name);
-                line["lineStyle"]["color"] = serde_json::json!(look.secondary);
-                series.push(line);
-            }
+        if !reference_raw.is_empty() {
+            let mut line = raw_series(SeriesName::ReferenceRaw, look, &reference_raw);
+            line["name"] = serde_json::json!(reference_series_name(locale, chart.role));
+            line["lineStyle"]["color"] = serde_json::json!(look.secondary);
+            series.push(line);
         }
+        series.extend(reference_mean_line(chart, look, locale));
     }
     series
 }
@@ -459,6 +591,13 @@ fn padded_range(chart: &GrowHistory) -> (f64, f64) {
         values.push(band.min);
         values.push(band.max);
     }
+    padded(&values)
+}
+
+/// The lowest and highest of `values` padded by a tenth of the span —
+/// at least half a unit — so nothing touches the frame. Without a
+/// finite value the range falls back to 0..1.
+fn padded(values: &[f64]) -> (f64, f64) {
     let low = values.iter().copied().fold(f64::INFINITY, f64::min);
     let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let (low, high) = if low.is_finite() && high.is_finite() {
@@ -792,8 +931,9 @@ fn window_bounds(chart: &GrowHistory) -> (serde_json::Value, serde_json::Value) 
 mod tests {
     use super::{
         CONNECT_LABEL_WIDTH, ChartStyle, GRID_BOTTOM_PX, MAIN_DOT_PX, RAW_DOT_PX, RAW_LINE_OPACITY,
-        STRIP_HEIGHT_PX, SeriesKind, SeriesName, StripPiece, history_option, lights_on_at,
-        role_style, series_is_empty, strip_pieces, window_is_empty,
+        SPARKLINE_STRIP_HEIGHT_PX, STRIP_HEIGHT_PX, SeriesKind, SeriesName, StripPiece,
+        history_option, light_preview_option, lights_on_at, role_style, series_is_empty,
+        sparkline_is_empty, sparkline_option, strip_pieces, window_is_empty,
     };
     use crate::api::GrowHistory;
     use crate::api::ReferenceSeries;
@@ -2452,5 +2592,154 @@ mod tests {
         assert_eq!(pair["series"][1]["id"], SeriesName::ReadingsRaw.wire());
         assert_eq!(pair["series"][2]["id"], SeriesName::Compare.wire());
         assert_eq!(pair["series"][3]["id"], SeriesName::CompareRaw.wire());
+    }
+
+    /// A reference reading with a smoothed line of two points and no
+    /// raw points: the sparkline's second line.
+    fn history_with_reference_mean() -> GrowHistory {
+        let mut chart = history_with_light();
+        chart.reference = Some(ReferenceSeries {
+            series: no_points(),
+            mean: ChartSeries {
+                from: chart.series.from.clone(),
+                to: chart.series.to.clone(),
+                points: vec![
+                    SeriesPoint {
+                        at: "2026-11-16T00:10:00+00:00".to_owned(),
+                        value: 17.0,
+                        source: PointSource::Derived,
+                    },
+                    SeriesPoint {
+                        at: "2026-11-16T00:50:00+00:00".to_owned(),
+                        value: 18.1,
+                        source: PointSource::Derived,
+                    },
+                ],
+            },
+        });
+        chart
+    }
+
+    fn series_ids(option: &serde_json::Value) -> Vec<&str> {
+        option["series"]
+            .as_array()
+            .expect("series array")
+            .iter()
+            .map(|series| series["id"].as_str().expect("wire id"))
+            .collect()
+    }
+
+    #[test]
+    fn a_sparkline_draws_the_day_mean_the_reference_mean_and_a_three_pixel_strip() {
+        let option = sparkline_option(&history_with_reference_mean(), &dark_look(), Locale::en);
+
+        assert_eq!(series_ids(&option), ["Readings", "Reference", "Strip"]);
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(series[0]["lineStyle"]["color"], "#9ccc65");
+        assert_eq!(series[0]["lineStyle"]["width"], 2);
+        assert_eq!(
+            series[0]["data"],
+            serde_json::json!([[1_794_787_800_000_i64, 21.7], [1_794_790_200_000_i64, 24.1]])
+        );
+        assert_eq!(series[1]["lineStyle"]["color"], "#8a9a5b");
+        assert_eq!(series[1]["name"], "Temperature · reference");
+        assert_eq!(
+            series[1]["data"],
+            serde_json::json!([[1_794_787_800_000_i64, 17.0], [1_794_790_200_000_i64, 18.1]])
+        );
+        for line in series {
+            assert!(line.get("markArea").is_none(), "no band wash: {line}");
+            assert!(line.get("markPoint").is_none(), "no markers: {line}");
+        }
+
+        assert_eq!(option["grid"][1]["height"], SPARKLINE_STRIP_HEIGHT_PX);
+        assert_eq!(SPARKLINE_STRIP_HEIGHT_PX, 3.0);
+        assert_eq!(option["xAxis"][0]["show"], false);
+        assert_eq!(option["xAxis"][1]["show"], false);
+        assert_eq!(option["yAxis"][0]["show"], false);
+        assert_eq!(option["yAxis"][1]["show"], false);
+        assert_eq!(option["xAxis"][0]["min"], 1_794_787_200_000_i64);
+        assert_eq!(option["xAxis"][0]["max"], 1_794_790_800_000_i64);
+        assert_eq!(option["tooltip"]["trigger"], "axis");
+
+        let low = option["yAxis"][0]["min"].as_f64().expect("min");
+        let high = option["yAxis"][0]["max"].as_f64().expect("max");
+        assert!((low - 16.29).abs() < 1e-9, "low {low}");
+        assert!((high - 24.81).abs() < 1e-9, "high {high}");
+
+        let strip = &series[2];
+        assert_eq!(strip["type"], "custom");
+        assert_eq!(strip["xAxisIndex"], 1);
+        assert_eq!(strip["silent"], true);
+        assert_eq!(strip["itemStyle"]["color"], "#2c422a");
+        let rows = strip["data"].as_array().expect("strip rows");
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| row[3] == 0), "{rows:?}");
+    }
+
+    #[test]
+    fn the_light_preview_draws_the_planned_staircase_over_the_strip() {
+        let mut chart = history_with_light();
+        chart.series.points = chart
+            .light
+            .iter()
+            .map(|interval| leaflog_core::chart::SeriesPoint {
+                at: interval.start.clone(),
+                value: if interval.on { 100.0 } else { 0.0 },
+                source: leaflog_core::chart::PointSource::Derived,
+            })
+            .collect();
+        chart.series.from = chart.series.points[0].at.clone();
+        chart.series.to = chart.light.last().expect("light").end.clone();
+        chart.mean = leaflog_core::chart::ChartSeries::default();
+        let option = light_preview_option(&chart, &dark_look());
+        assert_eq!(series_ids(&option), ["Readings", "Strip"]);
+        let series = option["series"].as_array().expect("series array");
+        assert_eq!(series[0]["type"], "line");
+        assert_eq!(series[0]["step"], "end");
+        assert_eq!(series[0]["showSymbol"], false);
+        assert_eq!(series[0]["lineStyle"]["color"], "#9ccc65");
+        let data = series[0]["data"].as_array().expect("staircase points");
+        assert_eq!(data.len(), chart.light.len());
+        for (point, interval) in data.iter().zip(&chart.light) {
+            assert_eq!(point[1], if interval.on { 100.0 } else { 0.0 });
+        }
+        assert!(
+            chart.light.iter().any(|interval| interval.on),
+            "the fixture has a lit block"
+        );
+        assert_eq!(
+            data[0][0],
+            leaflog_core::chart::parse_epoch(&chart.light[0].start).expect("epoch") * 1000
+        );
+        assert_eq!(option["yAxis"][0]["min"], 0);
+        assert_eq!(option["yAxis"][0]["max"], 100);
+        assert_eq!(option["grid"][1]["height"], SPARKLINE_STRIP_HEIGHT_PX);
+        let strip = &series[1];
+        assert_eq!(strip["type"], "custom");
+        assert_eq!(strip["xAxisIndex"], 1);
+        let rows = strip["data"].as_array().expect("strip rows");
+        assert_eq!(rows.len(), chart.light.len());
+        chart.series.points.clear();
+        assert_eq!(
+            series_ids(&light_preview_option(&chart, &dark_look())),
+            Vec::<String>::new()
+        );
+    }
+    #[test]
+    fn a_sparkline_without_a_reference_or_light_timeline_draws_its_mean_alone() {
+        let option = sparkline_option(&sensor_history(Role::Humidity), &dark_look(), Locale::en);
+        assert_eq!(series_ids(&option), ["Readings"]);
+        assert_eq!(option["grid"].as_array().expect("grids").len(), 2);
+    }
+
+    #[test]
+    fn an_empty_day_mean_leaves_the_sparkline_without_series() {
+        let mut chart = history_with_reference_mean();
+        chart.mean = no_points();
+        assert!(sparkline_is_empty(&chart));
+        let option = sparkline_option(&chart, &dark_look(), Locale::en);
+        assert_eq!(series_ids(&option), Vec::<&str>::new());
+        assert!(!sparkline_is_empty(&sensor_history(Role::Co2)));
     }
 }

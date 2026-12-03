@@ -9,7 +9,10 @@ use serde::Deserialize;
 
 use crate::ErrorIf;
 use crate::api;
+use crate::chart::HistoryChart;
+use crate::env_section::LazyCharts;
 use crate::i18n::{t, t_string, use_i18n};
+use crate::labels;
 use crate::labels::action_label_for_kind;
 use crate::loader::{Loader, get};
 use crate::route_href;
@@ -17,6 +20,7 @@ use crate::ui;
 use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid};
 use leaflog_core::grows::{Plant, PlantInput};
 use leaflog_core::history::YieldAggregate;
+use leaflog_core::role::Role;
 use leaflog_core::units::Measure;
 
 /// One logged-boundary comparison from the backend.
@@ -270,6 +274,7 @@ pub fn HistoryPage() -> impl IntoView {
                                             })
                                             .collect::<Vec<_>>()}
                                     </FactGrid>
+                                    <RunChart grow_id=grow_id.clone() />
                                     <div class="flex flex-wrap gap-2 mt-4">
                                         <button class="btn btn-sm" on:click=move |_| next_run(&grow_id)>
                                             {t!(i18n, history.start_next_run)}
@@ -311,6 +316,75 @@ pub fn HistoryPage() -> impl IntoView {
 /// One yield-aggregate table, carded so the three groupings sit as
 /// one band. The title arrives as a signal so a locale swap
 /// re-translates it alongside the rows.
+const RUN_CHART_ROLES: [Role; 5] = [
+    Role::Temperature,
+    Role::Humidity,
+    Role::Vpd,
+    Role::Co2,
+    Role::SoilMoisture,
+];
+
+/// One grow's whole run (D200): the role switches under the chart,
+/// the window stays "run".
+#[component]
+fn RunChart(grow_id: String) -> impl IntoView {
+    let grow_id = StoredValue::new(grow_id);
+    view! {
+        <LazyCharts reserve="min-h-[20rem]">
+            <RunChartCard grow_id />
+        </LazyCharts>
+    }
+}
+
+#[component]
+fn RunChartCard(grow_id: StoredValue<String>) -> impl IntoView {
+    let role = RwSignal::new(Role::Temperature);
+    let window = RwSignal::new("run".to_owned());
+    let markers = RwSignal::new(false);
+    view! {
+        {move || {
+            let current = role.get();
+            view! {
+                <HistoryChart grow_id=grow_id.get_value() role=current shared_window=window shared_markers=markers bare=true>
+                    <RunRoleChips role />
+                </HistoryChart>
+            }
+        }}
+    }
+}
+
+#[component]
+fn RunRoleChips(role: RwSignal<Role>) -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <div
+            class="flex flex-wrap gap-1 mt-2"
+            role="group"
+            aria-label=move || t_string!(i18n, history.run_chart_roles).into_owned()
+        >
+            {RUN_CHART_ROLES
+                .into_iter()
+                .map(|candidate| {
+                    view! {
+                        <button
+                            class=move || if role.get() == candidate {
+                                "btn btn-xs btn-primary"
+                            } else {
+                                "btn btn-xs btn-outline"
+                            }
+                            type="button"
+                            aria-pressed=move || if role.get() == candidate { "true" } else { "false" }
+                            on:click=move |_| role.set(candidate)
+                        >
+                            {move || labels::binding_role_label(i18n.get_locale(), candidate)}
+                        </button>
+                    }
+                })
+                .collect::<Vec<_>>()}
+        </div>
+    }
+}
+
 #[component]
 fn Aggregate(title: Signal<String>, rows: Signal<Vec<YieldAggregate>>) -> impl IntoView {
     let units = crate::presentation_units();

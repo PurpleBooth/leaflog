@@ -14,9 +14,11 @@ use leaflog_core::light_cycle::{
     LIT_PHASES, LightCycle, LightCycleInput, LightCycleResponse, ObservedReality, PhaseHoursInput,
     default_hours_on,
 };
+use leaflog_core::role::Role;
 
 use crate::api;
 use crate::i18n::{Locale, t, t_string, use_i18n};
+use crate::labels;
 use crate::labels::phase_label;
 use crate::loader::{Loader, get};
 use crate::ui::{
@@ -153,6 +155,12 @@ pub fn LightCycleEditor(
     let status = RwSignal::<Option<String>>::new(None);
     let observed = RwSignal::<Option<ObservedReality>>::new(None);
 
+    let planned = Memo::new(move |_| {
+        build_input(locale, &lights_on.get(), &hours.get())
+            .ok()
+            .and_then(|input| input.validate().ok())
+            .unwrap_or_default()
+    });
     Effect::new(move |_| {
         // A binding change re-derives the observed reality (D102):
         // tracking the epoch reloads alongside the grow id.
@@ -293,35 +301,44 @@ pub fn LightCycleEditor(
                 .iter()
                 .map(|phase| {
                     let phase = *phase;
+                    let light = labels::chart_title(locale, Role::Light);
                     view! {
-                        <Field
-                            label=Signal::derive(move || {
-                                td_string!(
-                                    i18n.get_locale(),
-                                    light_cycle.hours_on,
-                                    phase = phase_label(i18n.get_locale(), phase),
-                                )
-                                .into_owned()
-                            })
-                            title=Signal::derive(move || {
-                                default_hours_on(phase, photoperiod.get())
-                                    .map_or_else(String::new, |default| default.source.to_owned())
-                            })
-                        >
-                            <input class="input input-sm w-24" type="number"
-                                prop:placeholder=move || {
+                        <div class="flex flex-col">
+                            <Field
+                                label=Signal::derive(move || {
+                                    td_string!(
+                                        i18n.get_locale(),
+                                        light_cycle.hours_on,
+                                        phase = phase_label(i18n.get_locale(), phase),
+                                    )
+                                    .into_owned()
+                                })
+                                title=Signal::derive(move || {
                                     default_hours_on(phase, photoperiod.get())
-                                        .map_or_else(String::new, |default| {
-                                            default.hours.to_string()
-                                        })
-                                }
-                                prop:value=move || hours.get().get(phase)
-                                on:input=move |ev| {
-                                    let text = event_target_value(&ev);
-                                    hours.update(|fields| fields.set(phase, text));
-                                }
+                                        .map_or_else(String::new, |default| default.source.to_owned())
+                                })
+                            >
+                                <input class="input input-sm w-24" type="number"
+                                    prop:placeholder=move || {
+                                        default_hours_on(phase, photoperiod.get())
+                                            .map_or_else(String::new, |default| {
+                                                default.hours.to_string()
+                                            })
+                                    }
+                                    prop:value=move || hours.get().get(phase)
+                                    on:input=move |ev| {
+                                        let text = event_target_value(&ev);
+                                        hours.update(|fields| fields.set(phase, text));
+                                    }
+                                />
+                            </Field>
+                            <crate::chart::LightPreview
+                                cycle=planned
+                                phase
+                                photoperiod
+                                label=format!("{} {light}", phase_label(locale, phase))
                             />
-                        </Field>
+                        </div>
                     }
                 })
                 .collect::<Vec<_>>()}
