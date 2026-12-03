@@ -2,6 +2,35 @@
 All notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.
 
 - - -
+## 0.24.0
+
+_Released 2026-12-03._
+
+#### Features
+- (**backend**) history answers the whole run for a grow (D200) - (3ee4b45) - Billie Thompson
+- (**backend**) reference bindings, scoped snapshots and the mean on history (D196, D197) - (2b89aeb) - Billie Thompson
+- (**core**) the run chart window and a phase's planned light day (D200, D201) - (a296a04) - Billie Thompson
+- (**core**) reference readings, window-scaled rolling mean and chart stamps (D196-D198) - (4f5c269) - Billie Thompson
+- (**frontend**) sparklines, History run charts and Light Cycle previews (D199-D201) - (2c683a5) - Billie Thompson
+- (**frontend**) the pH/EC pairs draw the mean over faint raw dots (D197) - (9f1df55) - Billie Thompson
+- (**frontend**) Day/Night strip, smoothed main line and reference series on every chart (D196-D198) - (d57638a) - Billie Thompson
+#### Documentation
+- decisions D199-D201, the run window and the previews in the spec and glossary - (559a31a) - Billie Thompson
+- decisions D196-D198 and Reference reading in the glossary and spec - (a0da559) - Billie Thompson
+- decisions D184-D195, module map, glossary, research and grill rulings - (cdad08e) - Billie Thompson
+#### Tests
+- (**e2e**) sparklines, run charts, light previews and the strip expectations - (b2cd632) - Billie Thompson
+- (**e2e**) chart reference, Day/Night strip and smoothed line specs - (08f3f0a) - Billie Thompson
+#### Refactoring
+- (**backend**) timeline::apply owns the moving writes, typed HA bridge, dated rows (D184-D187) - (cbc6560) - Billie Thompson
+- (**core**) one grow clock, light timeline, typed inputs and live wire types (D188-D192) - (5a06e3d) - Billie Thompson
+- (**frontend**) Loader side requests, SeriesName, entry-draft state, coach tip codes (D193-D195) - (55721cc) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.23.2 - (cb7f87c) - github-actions[bot]
+- (**version**) 0.24.0 - (d9115e0) - Billie Thompson
+
+- - -
+
 ## 0.23.2
 
 _Released 2026-12-02._
