@@ -120,6 +120,20 @@ pub fn phase_day(actuals: &Actuals, phase: Phase, today: Day) -> Day {
     (today - anchor).max(0)
 }
 
+/// The phase whose window contains `day`.
+///
+/// The last window starting at or before it wins, Germination as the
+/// fallback. This is the one Phase lookup — every stored phase and
+/// every chart boundary reads it (D189).
+#[must_use]
+pub fn phase_at(windows: &[PhaseWindow], day: Day) -> Phase {
+    windows
+        .iter()
+        .rev()
+        .find(|window| window.likely_start <= day)
+        .map_or(Phase::Germination, |window| window.phase)
+}
+
 /// The inputs to [`forecast`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForecastInput {
@@ -539,7 +553,7 @@ fn add(
 #[cfg(test)]
 mod tests {
     use super::{
-        Actuals, Day, ForecastInput, Phase, PhaseDefaults, forecast, input_for, phase_day,
+        Actuals, Day, ForecastInput, Phase, PhaseDefaults, forecast, input_for, phase_at, phase_day,
     };
     use crate::forecast::PhaseWindow;
 
@@ -1167,6 +1181,23 @@ mod tests {
             ..Actuals::default()
         };
         assert_eq!(phase_day(&actuals, Phase::Flower, 35), 0);
+    }
+
+    #[test]
+    fn phase_at_walks_the_windows() {
+        let windows = forecast(&ForecastInput {
+            planned_veg_weeks: Some(4),
+            ..base_input()
+        });
+        // Germ 3–10 (likely 6): the boundary day belongs to the next
+        // phase.
+        assert_eq!(phase_at(&windows, 0), Phase::Germination);
+        assert_eq!(phase_at(&windows, 5), Phase::Germination);
+        assert_eq!(phase_at(&windows, 6), Phase::Seedling);
+        assert_eq!(phase_at(&windows, 22), Phase::Seedling);
+        assert_eq!(phase_at(&windows, 23), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, 51), Phase::Flower);
+        assert_eq!(phase_at(&windows, 500), Phase::Curing);
     }
 
     #[test]

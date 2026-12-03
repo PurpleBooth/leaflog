@@ -143,6 +143,66 @@ impl ActionType {
             _ => &[],
         }
     }
+
+    /// The quick-add dialog group the action sits in.
+    #[must_use]
+    pub const fn group(self) -> ActionGroup {
+        match self {
+            Self::Water | Self::Feed => ActionGroup::Watering,
+            Self::TrimDefoliate | Self::Train | Self::Transplant | Self::PestIpm => {
+                ActionGroup::PlantCare
+            }
+            Self::Lights | Self::EnvChange | Self::LightChange => ActionGroup::Environment,
+            Self::Measurement | Self::Photo | Self::Note | Self::TrichomeCheck => {
+                ActionGroup::Observations
+            }
+            Self::Flip | Self::Harvest | Self::DryCureCheck | Self::PhaseChange => {
+                ActionGroup::Milestones
+            }
+        }
+    }
+}
+
+/// One named section of the quick-add dialog: the taxonomy splits the
+/// actions by grow work so a grower taps a labelled group instead of
+/// scanning a flat menu (D122, D192).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionGroup {
+    /// Watering and nutrient feeding.
+    Watering,
+    /// Hands-on plant work: trim, train, transplant, pest care.
+    PlantCare,
+    /// The grow environment: lights, climate, lamp settings.
+    Environment,
+    /// Look-and-record checks: measurement, photo, note, trichomes.
+    Observations,
+    /// Events that move the diary: flip, harvest, dry/cure check, set
+    /// phase.
+    Milestones,
+}
+
+impl ActionGroup {
+    /// The five groups in dialog order.
+    pub const ALL: [Self; 5] = [
+        Self::Watering,
+        Self::PlantCare,
+        Self::Environment,
+        Self::Observations,
+        Self::Milestones,
+    ];
+
+    /// The group's `snake_case` label: the suffix of the catalogue's
+    /// `quick_add.group_*` heading keys.
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Watering => "watering",
+            Self::PlantCare => "plant_care",
+            Self::Environment => "environment",
+            Self::Observations => "observations",
+            Self::Milestones => "milestones",
+        }
+    }
 }
 
 /// The structured fields of an action entry.
@@ -468,7 +528,7 @@ impl ActionDetails {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActionDetails, ActionType, FactField, FactUnit, FactValue};
+    use super::{ActionDetails, ActionGroup, ActionType, FactField, FactUnit, FactValue};
     use crate::format::DecimalStyle;
     use crate::units::UnitSystem;
 
@@ -644,6 +704,79 @@ mod tests {
                 .spec()
                 .format(&FactValue::Text("a\nb".into()), metric, dot),
             "a\nb"
+        );
+    }
+
+    #[test]
+    fn the_groups_carry_the_dialog_membership_in_chip_order() {
+        // The quick-add dialog's five headings in order, each listing
+        // its actions in the chip order; Set phase closes Milestones
+        // (D148).
+        let membership: [(ActionGroup, &[ActionType]); 5] = [
+            (
+                ActionGroup::Watering,
+                &[ActionType::Water, ActionType::Feed],
+            ),
+            (
+                ActionGroup::PlantCare,
+                &[
+                    ActionType::TrimDefoliate,
+                    ActionType::Train,
+                    ActionType::Transplant,
+                    ActionType::PestIpm,
+                ],
+            ),
+            (
+                ActionGroup::Environment,
+                &[
+                    ActionType::Lights,
+                    ActionType::EnvChange,
+                    ActionType::LightChange,
+                ],
+            ),
+            (
+                ActionGroup::Observations,
+                &[
+                    ActionType::Measurement,
+                    ActionType::Photo,
+                    ActionType::Note,
+                    ActionType::TrichomeCheck,
+                ],
+            ),
+            (
+                ActionGroup::Milestones,
+                &[
+                    ActionType::Flip,
+                    ActionType::Harvest,
+                    ActionType::DryCureCheck,
+                    ActionType::PhaseChange,
+                ],
+            ),
+        ];
+        assert_eq!(ActionGroup::ALL, membership.map(|(group, _)| group));
+        let mut grouped = 0;
+        for (group, types) in membership {
+            let members: Vec<ActionType> = ActionType::all()
+                .into_iter()
+                .filter(|kind| kind.group() == group)
+                .collect();
+            assert_eq!(members, types, "group {}", group.label_key());
+            grouped += members.len();
+        }
+        assert_eq!(grouped, ActionType::all().len());
+    }
+
+    #[test]
+    fn group_label_keys_name_the_catalogue_keys() {
+        assert_eq!(
+            ActionGroup::ALL.map(ActionGroup::label_key),
+            [
+                "watering",
+                "plant_care",
+                "environment",
+                "observations",
+                "milestones"
+            ]
         );
     }
 }

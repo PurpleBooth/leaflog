@@ -4,6 +4,8 @@
 //! label and substrate, and carries the photoperiod and tolerance
 //! facts the recommendation engines read (D075).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
@@ -239,6 +241,77 @@ pub struct GrowInput {
     pub notes: Option<String>,
 }
 
+/// Why an input was rejected; the message is the detail the API
+/// returns with status 400 (D191).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputError {
+    /// `name` is blank.
+    NameEmpty,
+    /// `started_on` is not a `YYYY-MM-DD` calendar date.
+    StartedOn,
+    /// `substrate` is blank.
+    SubstrateEmpty,
+    /// `real_watts` is negative.
+    NegativeWatts,
+    /// A harvest weight is negative.
+    NegativeWeight,
+    /// A phase change names no target phase.
+    TargetPhase,
+    /// `input_ph` is outside 0..=14.
+    InputPhRange,
+    /// `runoff_ph` is outside 0..=14.
+    RunoffPhRange,
+    /// A plant the entry applies to is not a plant of the grow.
+    ForeignPlant,
+}
+
+impl fmt::Display for InputError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::NameEmpty => "name must not be empty",
+            Self::StartedOn => "started_on must be YYYY-MM-DD",
+            Self::SubstrateEmpty => "substrate must not be empty",
+            Self::NegativeWatts => "real_watts must not be negative",
+            Self::NegativeWeight => "harvest weights must not be negative",
+            Self::TargetPhase => "phase_change requires a target phase",
+            Self::InputPhRange => "input_ph out of range",
+            Self::RunoffPhRange => "runoff_ph out of range",
+            Self::ForeignPlant => "plant does not belong to grow",
+        })
+    }
+}
+
+impl std::error::Error for InputError {}
+
+/// Parses a `YYYY-MM-DD` calendar date (leap-day aware) in that exact
+/// shape; a leading sign on the year is taken as the reader it
+/// replaces did (D191).
+fn parse_calendar_date(text: &str) -> Option<jiff::civil::Date> {
+    let (sign, digits) = match text.as_bytes().first()? {
+        b'-' => (-1, &text[1..]),
+        b'+' => (1, &text[1..]),
+        _ => (1, text),
+    };
+    let bytes = digits.as_bytes();
+    let digits_only = |index: usize, byte: u8| index == 4 || index == 7 || byte.is_ascii_digit();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| digits_only(index, *byte))
+    {
+        return None;
+    }
+    jiff::civil::Date::new(
+        sign * digits[0..4].parse::<i16>().ok()?,
+        digits[5..7].parse::<i8>().ok()?,
+        digits[8..10].parse::<i8>().ok()?,
+    )
+    .ok()
+}
+
 impl GrowInput {
     /// Extracts the create/replace payload from a stored grow.
     ///
@@ -262,6 +335,30 @@ impl GrowInput {
             status: grow.status,
             notes: grow.notes.clone(),
         }
+    }
+
+    /// Checks the payload the way the API does, reporting the first
+    /// broken rule: a blank name, a `started_on` that is not a
+    /// `YYYY-MM-DD` calendar date, a blank substrate, a negative
+    /// `real_watts`.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] for the first broken rule.
+    pub fn validate(&self) -> Result<(), InputError> {
+        if self.name.trim().is_empty() {
+            return Err(InputError::NameEmpty);
+        }
+        if parse_calendar_date(&self.started_on).is_none() {
+            return Err(InputError::StartedOn);
+        }
+        if self.substrate.trim().is_empty() {
+            return Err(InputError::SubstrateEmpty);
+        }
+        if self.real_watts.is_some_and(|watts| watts < 0.0) {
+            return Err(InputError::NegativeWatts);
+        }
+        Ok(())
     }
 }
 
@@ -315,6 +412,26 @@ impl PlantInput {
             dry_g: plant.dry_g,
             trimmed_g: plant.trimmed_g,
         }
+    }
+
+    /// Checks the payload the way the API does: a blank name, then a
+    /// negative harvest weight.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] for the first broken rule.
+    pub fn validate(&self) -> Result<(), InputError> {
+        if self.name.trim().is_empty() {
+            return Err(InputError::NameEmpty);
+        }
+        if [self.wet_g, self.dry_g, self.trimmed_g]
+            .into_iter()
+            .flatten()
+            .any(|grams| grams < 0.0)
+        {
+            return Err(InputError::NegativeWeight);
+        }
+        Ok(())
     }
 }
 
@@ -414,6 +531,54 @@ pub struct ActionInput {
     pub appearance_tags: Vec<String>,
 }
 
+impl ActionInput {
+    /// Checks the entry the way the API does, reporting the first
+    /// broken rule: a phase change without a target phase, an input
+    /// or runoff pH outside 0..=14. `occurred_at` is read by the API
+    /// before this runs (D191).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] for the first broken rule.
+    pub fn validate(&self) -> Result<(), InputError> {
+        if self.action_type == ActionType::PhaseChange && self.details.target_phase.is_none() {
+            return Err(InputError::TargetPhase);
+        }
+        if self
+            .details
+            .input_ph
+            .is_some_and(|ph| !(0.0..=14.0).contains(&ph))
+        {
+            return Err(InputError::InputPhRange);
+        }
+        if self
+            .details
+            .runoff_ph
+            .is_some_and(|ph| !(0.0..=14.0).contains(&ph))
+        {
+            return Err(InputError::RunoffPhRange);
+        }
+        Ok(())
+    }
+
+    /// Checks that every plant this entry applies to is one of
+    /// `plants`, the grow's plants.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::ForeignPlant`] for the first plant the grow does
+    /// not have.
+    pub fn validate_plants(&self, plants: &[Plant]) -> Result<(), InputError> {
+        self.plant_ids.iter().try_for_each(|plant_id| {
+            if plants.iter().any(|plant| &plant.id == plant_id) {
+                Ok(())
+            } else {
+                Err(InputError::ForeignPlant)
+            }
+        })
+    }
+}
+
 /// One stored photo (spec §4.3). Original and thumbnail bytes live on
 /// disk under the photo store; this row is the metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,4 +613,220 @@ pub struct Photo {
     pub created_at: String,
     /// Last modification instant, RFC 3339 UTC.
     pub updated_at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ActionInput, GrowInput, GrowStatus, InputError, PhotoperiodType, Plant, PlantInput,
+        Tolerance,
+    };
+    use crate::Phase;
+    use crate::actions::{ActionDetails, ActionType};
+
+    fn grow_input() -> GrowInput {
+        GrowInput {
+            name: "Kitchen".to_owned(),
+            feed_schedule_id: None,
+            planned_veg_weeks: None,
+            strain_label: String::new(),
+            photoperiod: PhotoperiodType::default(),
+            heat_tolerance: Tolerance::default(),
+            cold_tolerance: Tolerance::default(),
+            light_tolerance: Tolerance::default(),
+            real_watts: None,
+            dimmable: true,
+            substrate: "Soil".to_owned(),
+            started_on: "2026-10-01".to_owned(),
+            status: GrowStatus::default(),
+            notes: None,
+        }
+    }
+
+    fn action_input(action_type: ActionType, details: ActionDetails) -> ActionInput {
+        ActionInput {
+            plant_ids: Vec::new(),
+            occurred_at: "2026-10-20T09:30:00Z".to_owned(),
+            action_type,
+            details,
+            notes: None,
+            appearance_tags: Vec::new(),
+        }
+    }
+
+    fn plant(id: &str, grow_id: &str) -> Plant {
+        Plant {
+            id: id.to_owned(),
+            grow_id: grow_id.to_owned(),
+            name: "NL #1".to_owned(),
+            wet_g: None,
+            dry_g: None,
+            trimmed_g: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn input_error_displays_the_api_detail() {
+        let texts = [
+            (InputError::NameEmpty, "name must not be empty"),
+            (InputError::StartedOn, "started_on must be YYYY-MM-DD"),
+            (InputError::SubstrateEmpty, "substrate must not be empty"),
+            (InputError::NegativeWatts, "real_watts must not be negative"),
+            (
+                InputError::NegativeWeight,
+                "harvest weights must not be negative",
+            ),
+            (
+                InputError::TargetPhase,
+                "phase_change requires a target phase",
+            ),
+            (InputError::InputPhRange, "input_ph out of range"),
+            (InputError::RunoffPhRange, "runoff_ph out of range"),
+            (InputError::ForeignPlant, "plant does not belong to grow"),
+        ];
+        for (error, text) in texts {
+            assert_eq!(error.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn grow_input_reports_the_first_broken_rule_in_api_order() {
+        let mut input = grow_input();
+        assert_eq!(input.validate(), Ok(()));
+
+        input.name = "  ".to_owned();
+        input.started_on = "yesterday".to_owned();
+        input.substrate = String::new();
+        input.real_watts = Some(-1.0);
+        assert_eq!(input.validate(), Err(InputError::NameEmpty));
+
+        input.name = "Kitchen".to_owned();
+        assert_eq!(input.validate(), Err(InputError::StartedOn));
+
+        input.started_on = "2026-10-01".to_owned();
+        assert_eq!(input.validate(), Err(InputError::SubstrateEmpty));
+
+        input.substrate = "Soil".to_owned();
+        assert_eq!(input.validate(), Err(InputError::NegativeWatts));
+
+        input.real_watts = Some(0.0);
+        assert_eq!(input.validate(), Ok(()));
+    }
+
+    #[test]
+    fn started_on_is_a_calendar_date_in_its_exact_shape() {
+        for date in [
+            "2026-10-01",
+            "2024-02-29",
+            "2000-02-29",
+            "0000-01-01",
+            "+2024-01-01",
+            "-2024-01-01",
+        ] {
+            let mut input = grow_input();
+            input.started_on = date.to_owned();
+            assert!(input.validate().is_ok(), "{date} must be accepted");
+        }
+        for date in [
+            "2026-1-1",
+            "20261001",
+            "24-01-01",
+            "02024-01-01",
+            "2023-02-29",
+            "2100-02-29",
+            "2026-13-01",
+            "2026-01-00",
+            "2026-04-31",
+            "2026-10-01 ",
+            " 2026-10-01",
+            "2026-10-01T00:00:00",
+            "yesterday",
+            "",
+        ] {
+            let mut input = grow_input();
+            input.started_on = date.to_owned();
+            assert_eq!(
+                input.validate(),
+                Err(InputError::StartedOn),
+                "{date:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn plant_input_rejects_a_blank_name_and_negative_harvest_weights() {
+        let mut input = PlantInput {
+            name: "NL #1".to_owned(),
+            wet_g: None,
+            dry_g: Some(0.0),
+            trimmed_g: None,
+        };
+        assert_eq!(input.validate(), Ok(()));
+
+        input.name = "\t".to_owned();
+        input.trimmed_g = Some(-0.5);
+        assert_eq!(input.validate(), Err(InputError::NameEmpty));
+
+        input.name = "NL #1".to_owned();
+        for weights in [
+            [Some(-1.0), None, None],
+            [None, Some(-1.0), None],
+            [None, None, Some(-1.0)],
+        ] {
+            input.wet_g = weights[0];
+            input.dry_g = weights[1];
+            input.trimmed_g = weights[2];
+            assert_eq!(input.validate(), Err(InputError::NegativeWeight));
+        }
+    }
+
+    #[test]
+    fn action_input_reports_the_first_broken_rule_in_api_order() {
+        let mut details = ActionDetails {
+            target_phase: None,
+            input_ph: Some(15.0),
+            runoff_ph: Some(-0.1),
+            ..ActionDetails::default()
+        };
+        let mut input = action_input(ActionType::PhaseChange, details.clone());
+        assert_eq!(input.validate(), Err(InputError::TargetPhase));
+
+        details.target_phase = Some(Phase::Flower);
+        input.details = details.clone();
+        assert_eq!(input.validate(), Err(InputError::InputPhRange));
+
+        details.input_ph = Some(14.0);
+        input.details = details.clone();
+        assert_eq!(input.validate(), Err(InputError::RunoffPhRange));
+
+        details.runoff_ph = Some(0.0);
+        input.details = details;
+        assert_eq!(input.validate(), Ok(()));
+
+        // A flip target on any other type is not a rule.
+        let details = ActionDetails {
+            target_phase: Some(Phase::Flower),
+            input_ph: Some(7.0),
+            ..ActionDetails::default()
+        };
+        assert_eq!(action_input(ActionType::Lights, details).validate(), Ok(()));
+    }
+
+    #[test]
+    fn action_input_plants_must_be_the_grows_plants() {
+        let mut input = action_input(ActionType::Note, ActionDetails::default());
+        assert_eq!(input.validate_plants(&[]), Ok(()));
+
+        let plants = [plant("a", "grow"), plant("b", "grow")];
+        input.plant_ids = vec!["a".to_owned(), "b".to_owned()];
+        assert_eq!(input.validate_plants(&plants), Ok(()));
+
+        input.plant_ids = vec!["a".to_owned(), "elsewhere".to_owned()];
+        assert_eq!(
+            input.validate_plants(&plants),
+            Err(InputError::ForeignPlant)
+        );
+    }
 }
