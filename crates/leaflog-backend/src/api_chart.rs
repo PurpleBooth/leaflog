@@ -14,15 +14,12 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use leaflog_core::chart::{
-    self, ChartGroup, ChartSeries, ChartWindow, EventMarker, PhaseSpan, RawPoint,
-};
+use leaflog_core::chart::{self, ChartSeries, ChartWindow, EventMarker, PhaseSpan, RawPoint};
 use leaflog_core::chart_pipeline::{
-    GrowHistory, ReducedSeries, SourceSeries, build_role_bands, phase_spans, reduce_response,
-    resolve_light_timeline,
+    GrowHistory, ReducedSeries, ReferenceSeries, SourceSeries, build_role_bands, mean_series,
+    phase_spans, reduce_response, resolve_light_timeline,
 };
 use leaflog_core::grows::Grow;
-use leaflog_core::light_timeline::LightInterval;
 use leaflog_core::role::Role;
 use serde::Deserialize;
 use serde_json::Value;
@@ -94,9 +91,12 @@ struct LoadedGrow {
     /// order (VPD and humidity carry two).
     roles: Vec<(Role, RolePoints)>,
     /// The light role's binding + snapshot points, for the bound-light
-    /// staircase (loaded for the Air-group roles: the stepped bands
-    /// and the night shading both read it).
-    light: Option<RolePoints>,
+    /// staircase. Loaded for every chart: the stepped bands and the
+    /// Day/Night strip (D198) both read it.
+    light: RolePoints,
+    /// The charted role's Reference reading (D196): its binding and
+    /// snapshot points, when a reference entity is bound.
+    reference: Option<RolePoints>,
     /// The user's soil-moisture band override, when stored (else the
     /// core default applies).
     soil_band: Option<(f64, f64)>,
@@ -152,6 +152,30 @@ fn load_detail_role(
     })
 }
 
+/// Parses one role's snapshots into series points; the storage half
+/// of both of a role's bindings.
+fn snapshot_points(
+    role: Role,
+    snapshots: Vec<store::sensors::SensorSnapshot>,
+    dead_light_as_off: bool,
+) -> Vec<RawPoint> {
+    snapshots
+        .into_iter()
+        .filter_map(|snapshot| {
+            let value = parse_value(role, &snapshot.state, dead_light_as_off)?;
+            let value = if role == Role::Temperature {
+                leaflog_core::units::sensor_celsius(value, Some(snapshot.unit.as_deref()?))?
+            } else {
+                value
+            };
+            Some(RawPoint {
+                at: snapshot.captured_at,
+                value,
+            })
+        })
+        .collect()
+}
+
 /// Loads one role's storage half: the binding and the role's snapshot
 /// points (pH/EC roles read their points from log-entry details).
 /// `dead_light_as_off` is the grow's dead-light stance (D159); it
@@ -167,26 +191,42 @@ pub(crate) fn load_role(
     }
     let bindings = store::sensors::list(conn, grow_id)?;
     let entity_id = bindings.get(role.label()).cloned();
-    let snapshots = store::sensors::snapshots_for_role(conn, grow_id, role.label())?
-        .into_iter()
-        .filter_map(|snapshot| {
-            let value = parse_value(role, &snapshot.state, dead_light_as_off)?;
-            let value = if role == Role::Temperature {
-                leaflog_core::units::sensor_celsius(value, Some(snapshot.unit.as_deref()?))?
-            } else {
-                value
-            };
-            Some(RawPoint {
-                at: snapshot.captured_at,
-                value,
-            })
-        })
-        .collect();
+    let snapshots = snapshot_points(
+        role,
+        store::sensors::snapshots_for_role(conn, grow_id, role.label())?,
+        dead_light_as_off,
+    );
     Ok(RolePoints {
         bound: entity_id.is_some(),
         entity_id,
         snapshots,
     })
+}
+
+/// Loads the charted role's Reference reading (D196): the reference
+/// binding and its snapshots. `None` when no reference entity is
+/// bound — the chart then carries no second series at all.
+fn load_reference(
+    conn: &rusqlite::Connection,
+    grow_id: &str,
+    role: Role,
+    dead_light_as_off: bool,
+) -> Result<Option<RolePoints>, ApiError> {
+    let references = store::sensors::list_references(conn, grow_id)?;
+    let entity_id = references.get(role.label()).cloned();
+    let Some(entity_id) = entity_id else {
+        return Ok(None);
+    };
+    let snapshots = snapshot_points(
+        role,
+        store::sensors::reference_snapshots_for_role(conn, grow_id, role.label())?,
+        dead_light_as_off,
+    );
+    Ok(Some(RolePoints {
+        bound: true,
+        entity_id: Some(entity_id),
+        snapshots,
+    }))
 }
 
 /// Parses a stored soil-moisture band override: an object with
@@ -201,27 +241,26 @@ fn parse_soil_band(value: &Value) -> Option<(f64, f64)> {
     Some((min, max))
 }
 
-/// The DB half of the chart: the grow, its forecast windows and the
-/// wanted roles' points, in one connection pass. The stepped-band
-/// roles also load the light role's binding (the bound-light
-/// staircase).
+/// The DB half of the chart: the grow, its forecast windows, the
+/// wanted roles' points, the light role's binding (the bound-light
+/// staircase) and the charted role's Reference reading, in one
+/// connection pass.
 fn load_grow_db(
     conn: &rusqlite::Connection,
     grow_id: &str,
     wanted: &[Role],
-    load_light: bool,
+    role: Role,
 ) -> Result<LoadedGrow, ApiError> {
     let grow = store::grows::get(conn, grow_id)?;
     let windows = crate::timeline::windows(conn, &grow)?;
     let stance = grow.light_unavailable_as_off;
     let mut roles = Vec::with_capacity(wanted.len());
-    for role in wanted {
-        let points = load_role(conn, &grow.id, *role, stance)?;
-        roles.push((*role, points));
+    for wanted_role in wanted {
+        let points = load_role(conn, &grow.id, *wanted_role, stance)?;
+        roles.push((*wanted_role, points));
     }
-    let light = load_light
-        .then(|| load_role(conn, &grow.id, Role::Light, stance))
-        .transpose()?;
+    let light = load_role(conn, &grow.id, Role::Light, stance)?;
+    let reference = load_reference(conn, &grow.id, role, stance)?;
     let soil_band = store::settings::get(conn, "soil_moisture_band")
         .ok()
         .and_then(|value| parse_soil_band(&value));
@@ -230,6 +269,7 @@ fn load_grow_db(
         windows,
         roles,
         light,
+        reference,
         soil_band,
     })
 }
@@ -277,9 +317,7 @@ async fn fetch_light_staircase(
     window: ChartWindow,
     now: &str,
 ) -> Vec<(i64, f64)> {
-    let Some(points) = &loaded.light else {
-        return Vec::new();
-    };
+    let points = &loaded.light;
     let ha_points = if let Some(entity_id) = &points.entity_id
         && let Ok(value) = state.ha.history(entity_id, hours).await
     {
@@ -289,6 +327,31 @@ async fn fetch_light_staircase(
     };
     let merged = chart::merge_series(now, window, &ha_points, &points.snapshots);
     series_points(&merged)
+}
+
+/// The Reference reading's series (D196): the reference entity's HA
+/// history merged with its snapshots. `None` when nothing is bound or
+/// the window holds no point — a reference without data draws
+/// nothing. A failed HA fetch contributes no points and never marks
+/// the chart degraded (the tent series decides that).
+async fn fetch_reference_series(
+    state: &AppState,
+    loaded: &LoadedGrow,
+    role: Role,
+    hours: u32,
+    window: ChartWindow,
+    now: &str,
+) -> Option<ChartSeries> {
+    let points = loaded.reference.as_ref()?;
+    let ha_points = if let Some(entity_id) = &points.entity_id
+        && let Ok(value) = state.ha.history(entity_id, hours).await
+    {
+        ha_history_points(role, &value, loaded.grow.light_unavailable_as_off)
+    } else {
+        Vec::new()
+    };
+    let series = chart::merge_series(now, window, &ha_points, &points.snapshots);
+    (!series.points.is_empty()).then_some(series)
 }
 
 /// The epochs of a series' points — the band builder's mean input.
@@ -322,17 +385,15 @@ async fn grow_history(
         .ok_or_else(|| ApiError::BadRequest("window must be day, week or month".to_owned()))?;
     let tz = crate::app::canonical_timezone(&state).await;
 
-    // The Air-group charts share the light timeline: the stepped
-    // bands read it directly, and every Air chart shades its nights
-    // from it (env-section ticket 05). Group membership comes from the
-    // core role table — the same row the frontend lays its cards
-    // out from.
-    let in_air_group = role.spec().group == ChartGroup::Air;
+    // Every chart shares the light timeline: the stepped bands read
+    // it directly, and every chart draws its Day/Night strip from it
+    // (D198). The timeline resolves after the series: its window is
+    // the series' own.
     let sources = role.spec().sources;
     let id_for_db = id.clone();
     let loaded = state
         .db
-        .with(move |conn| load_grow_db(conn, &id_for_db, sources, in_air_group))
+        .with(move |conn| load_grow_db(conn, &id_for_db, sources, role))
         .await?;
 
     // HA history per bound entity (never the token itself). A failure
@@ -342,7 +403,13 @@ async fn grow_history(
     // Window hours are small positive constants (24 / 168 / 720).
     let hours = window.hours() as u32;
     let now = crate::db::now_rfc3339();
-    let fetched = fetch_role_series(&state, &loaded, hours, window, &now).await;
+    // The charted role's series, its Reference reading and the light
+    // staircase fetch concurrently: three HA round trips never queue.
+    let (fetched, reference_series, staircase) = tokio::join!(
+        fetch_role_series(&state, &loaded, hours, window, &now),
+        fetch_reference_series(&state, &loaded, role, hours, window, &now),
+        fetch_light_staircase(&state, &loaded, hours, window, &now),
+    );
     // The humidity band solves at the temperature series' points —
     // its second source — pulled off before the reduce consumes the
     // fetched series.
@@ -366,21 +433,17 @@ async fn grow_history(
 
     // The light-state timeline: the bound light entity's real history
     // wins wherever it has readings; the Light Cycle schedule fills
-    // the gaps (and the whole window when unbound). Every Air chart
-    // needs it — the stepped bands and the night shading alike.
-    let light_periods = if in_air_group {
-        let staircase = fetch_light_staircase(&state, &loaded, hours, window, &now).await;
-        resolve_light_timeline(
-            &staircase,
-            &loaded.grow,
-            &tz,
-            &loaded.windows,
-            &series.from,
-            &series.to,
-        )
-    } else {
-        None
-    };
+    // the gaps (and the whole window when unbound). Every chart needs
+    // it — the stepped bands and the Day/Night strip alike.
+    let light = resolve_light_timeline(
+        &staircase,
+        &loaded.grow,
+        &tz,
+        &loaded.windows,
+        &series.from,
+        &series.to,
+    )
+    .unwrap_or_default();
 
     // The humidity band solves at the temperature series' points;
     // every other role's band input is its own series (the VPD
@@ -397,7 +460,7 @@ async fn grow_history(
         &series,
         &band_points,
         &spans,
-        light_periods.as_deref(),
+        Some(&light),
         &loaded.grow,
         loaded.soil_band,
     );
@@ -408,25 +471,26 @@ async fn grow_history(
     let from = chart::window_from(&now, window).unwrap_or_default();
     let markers = history_markers(&state.db, &id, role, &from, &now).await?;
 
-    // The night shading rides the same timeline: its dark stretches,
-    // already clipped to the window (empty when no timeline exists or
-    // the role is outside the Air group).
-    let nights: Vec<LightInterval> = light_periods.as_deref().map_or_else(Vec::new, |timeline| {
-        timeline
-            .iter()
-            .filter(|interval| !interval.on)
-            .cloned()
-            .collect()
+    // The main line is the window-scaled mean of the raw series
+    // (D197), computed here where the series are merged; the
+    // Reference reading gets the same smoothing and rides along only
+    // when it has data in the window.
+    let mean = mean_series(role, &series, window);
+    let reference = reference_series.map(|series| {
+        let mean = mean_series(role, &series, window);
+        ReferenceSeries { series, mean }
     });
 
     Ok(Json(GrowHistory {
         role,
         window,
         series,
+        mean,
         compare,
+        reference,
         bands,
         markers,
-        nights,
+        light,
         degraded,
         bound,
     }))

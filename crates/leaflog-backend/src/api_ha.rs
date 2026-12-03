@@ -9,6 +9,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::Stream;
+use leaflog_core::role::Role;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::warn;
@@ -118,6 +119,8 @@ async fn live_stream(
 struct BindingsView {
     /// Role → Home Assistant entity id.
     bindings: BTreeMap<String, String>,
+    /// Role → entity id of its Reference reading (D196).
+    references: BTreeMap<String, String>,
     /// Whether the bound Light entity's dead states read as
     /// lights-off (spec §4.1, D159).
     light_unavailable_as_off: bool,
@@ -132,9 +135,11 @@ async fn get_bindings(
         .db
         .with(move |conn| {
             let bindings = store::sensors::list(conn, &id)?;
+            let references = store::sensors::list_references(conn, &id)?;
             let stance = store::grows::get(conn, &id)?.light_unavailable_as_off;
             Ok::<_, ApiError>(BindingsView {
                 bindings,
+                references,
                 light_unavailable_as_off: stance,
             })
         })
@@ -152,20 +157,45 @@ async fn put_bindings(
     // lowercase); rejecting anything else at the boundary (audit
     // D145) keeps malformed ids out of subscriptions and history
     // queries.
-    if input.bindings.values().any(|entity| {
-        entity.trim().is_empty()
-            || !entity.split_once('.').is_some_and(|(domain, object)| {
-                !domain.is_empty()
-                    && !object.is_empty()
-                    && domain.chars().all(|c| c.is_ascii_lowercase() || c == '_')
-                    && object
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-            })
-    }) {
+    if input
+        .bindings
+        .values()
+        .chain(input.references.values())
+        .any(|entity| {
+            entity.trim().is_empty()
+                || !entity.split_once('.').is_some_and(|(domain, object)| {
+                    !domain.is_empty()
+                        && !object.is_empty()
+                        && domain.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                        && object
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                })
+        })
+    {
         return Err(ApiError::BadRequest(
             "entity ids must be `domain.object_id` (lowercase)".to_owned(),
         ));
+    }
+    // A Reference reading is the same quantity somewhere else: the
+    // tent's own sensor cannot stand in for it (D196).
+    if input
+        .references
+        .iter()
+        .any(|(role, entity)| input.bindings.get(role) == Some(entity))
+    {
+        return Err(ApiError::BadRequest(
+            "a reference reading must be a different entity than the role's binding".to_owned(),
+        ));
+    }
+    if let Some(role) = input
+        .references
+        .keys()
+        .find(|role| Role::from_label(role).is_none_or(|role| !role.takes_reference()))
+    {
+        return Err(ApiError::BadRequest(format!(
+            "role {role} takes no reference reading"
+        )));
     }
     let bridge = state.ha.clone();
     let observed_id = id.clone();
@@ -186,12 +216,14 @@ async fn put_bindings(
                 store::grows::set_light_unavailable_as_off(conn, &id, flag)?;
             }
             let bindings = store::sensors::list(conn, &id)?;
+            let references = store::sensors::list_references(conn, &id)?;
             let stance = store::grows::get(conn, &id)?.light_unavailable_as_off;
             // The union across all drives the WS subscription.
             let entities = store::sensors::all_bound_entities(conn)?;
             bridge.track_entities(entities);
             Ok(BindingsView {
                 bindings,
+                references,
                 light_unavailable_as_off: stance,
             })
         })
@@ -215,20 +247,30 @@ pub async fn capture_into(state: &AppState, grow_id: &str, action_log_id: &str) 
     let result = db
         .with(move |conn| -> Result<(), crate::db::StoreError> {
             let bindings = store::sensors::list(conn, &grow)?;
-            for (role, entity_id) in &bindings {
-                if let Some(entity) = live.entities.get(entity_id) {
-                    let unit = entity.unit();
-                    let (value, unit) = if role == "temperature" {
-                        let Some(celsius) = entity.temperature_c() else {
-                            continue;
+            let references = store::sensors::list_references(conn, &grow)?;
+            for (reference, bound) in [(false, &bindings), (true, &references)] {
+                for (role, entity_id) in bound {
+                    if let Some(entity) = live.entities.get(entity_id) {
+                        let unit = entity.unit();
+                        let (value, unit) = if role == "temperature" {
+                            let Some(celsius) = entity.temperature_c() else {
+                                continue;
+                            };
+                            (celsius.to_string(), Some("°C"))
+                        } else {
+                            (entity.state.clone(), unit)
                         };
-                        (celsius.to_string(), Some("°C"))
-                    } else {
-                        (entity.state.clone(), unit)
-                    };
-                    store::sensors::snapshot_with_unit(
-                        conn, &action, role, entity_id, &value, unit,
-                    )?;
+                        let captured = if reference {
+                            store::sensors::snapshot_reference_with_unit(
+                                conn, &action, role, entity_id, &value, unit,
+                            )
+                        } else {
+                            store::sensors::snapshot_with_unit(
+                                conn, &action, role, entity_id, &value, unit,
+                            )
+                        };
+                        captured?;
+                    }
                 }
             }
             Ok(())

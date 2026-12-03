@@ -389,6 +389,7 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
                         ("humidity".to_owned(), "sensor.grow_hum".to_owned()),
                     ]),
                     light_unavailable_as_off: None,
+                    references: Default::default(),
                 };
                 Ok((grow.id, input.bindings))
             },
@@ -404,6 +405,7 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
             &BindingsInput {
                 bindings,
                 light_unavailable_as_off: None,
+                references: Default::default(),
             },
         )
     })
@@ -430,6 +432,7 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
                 &BindingsInput {
                     bindings: BTreeMap::from([("co2".to_owned(), "sensor.grow_co2".to_owned())]),
                     light_unavailable_as_off: None,
+                    references: Default::default(),
                 },
             )
         })
@@ -1932,6 +1935,136 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
         .await
         .unwrap();
     assert_eq!(fourth["light_unavailable_as_off"], json!(false));
+}
+
+/// A Reference reading (D196) is a role's second binding: saved and
+/// read beside the tent's map through the same request, and refused
+/// when it points at the tent's own entity — the reference would
+/// repeat the tent series under another name.
+#[tokio::test]
+async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
+    let base = spawn_api().await;
+    let client = reqwest::Client::new();
+    let grow: Value = client
+        .post(format!("{base}/api/grows"))
+        .json(&json!({
+            "name": "Reference run",
+            "feed_schedule_id": null,
+            "substrate": "soil",
+            "started_on": "2026-10-01",
+            "status": "active",
+            "notes": null,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let grow_id = grow["id"].as_str().unwrap().to_owned();
+    let url = format!("{base}/api/grows/{grow_id}/bindings");
+    let get = || async {
+        client
+            .get(&url)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+
+    // A save without references reads back as none: the reference map
+    // is optional, not a required slot.
+    client
+        .put(&url)
+        .json(&json!({ "bindings": { "temperature": "sensor.grow_temperature" } }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get().await["references"], json!({}));
+
+    let saved = client
+        .put(&url)
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature" },
+            "references": { "temperature": "sensor.room_temperature" },
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), 200);
+    let view = saved.json::<Value>().await.unwrap();
+    assert_eq!(view["references"]["temperature"], "sensor.room_temperature");
+    assert_eq!(view["bindings"]["temperature"], "sensor.grow_temperature");
+    assert_eq!(
+        get().await["references"]["temperature"],
+        "sensor.room_temperature"
+    );
+
+    // The tent's own entity cannot be its reference; the stored
+    // reference survives the refusal.
+    let refused = client
+        .put(&url)
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature" },
+            "references": { "temperature": "sensor.grow_temperature" },
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: Value = refused.json().await.unwrap();
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("a reference reading must be a different entity"),
+        "{body}"
+    );
+    assert_eq!(
+        get().await["references"]["temperature"],
+        "sensor.room_temperature"
+    );
+
+    // Light has no chart to compare against, so it takes no reference;
+    // the stored reference survives the refusal.
+    let refused = client
+        .put(&url)
+        .json(&json!({
+            "bindings": { "temperature": "sensor.grow_temperature" },
+            "references": { "temperature": "sensor.room_temperature", "light": "sensor.sun" },
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: Value = refused.json().await.unwrap();
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("takes no reference reading"),
+        "{body}"
+    );
+    assert_eq!(
+        get().await["references"]["temperature"],
+        "sensor.room_temperature"
+    );
+
+    // Clearing goes through the same save: an absent role is unbound.
+    client
+        .put(&url)
+        .json(&json!({ "bindings": { "temperature": "sensor.grow_temperature" } }))
+        .send()
+        .await
+        .unwrap();
+    let cleared = get().await;
+    assert_eq!(cleared["references"], json!({}));
+    assert_eq!(
+        cleared["bindings"]["temperature"],
+        "sensor.grow_temperature"
+    );
 }
 
 /// A photoperiod or autoflower grow started 2026-10-01, for the

@@ -411,6 +411,7 @@ mod tests {
                         bindings: [(Role::Light.label().to_owned(), "light.grow_led".to_owned())]
                             .into(),
                         light_unavailable_as_off: None,
+                        references: std::collections::BTreeMap::new(),
                     },
                 )?;
                 Ok(grow)

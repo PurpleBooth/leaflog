@@ -10,6 +10,38 @@ use crate::db::{StoreError, new_id, now_rfc3339};
 /// A grow's bindings: role → entity id.
 pub type Bindings = BTreeMap<String, String>;
 
+/// Which of a role's two bindings a row belongs to: the in-tent
+/// sensor or its Reference reading (D196).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// The in-tent sensor a role charts as its main series.
+    Tent,
+    /// The same quantity outside the tent, charted beside it.
+    Reference,
+}
+
+impl Scope {
+    /// The stored column value.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Tent => "tent",
+            Self::Reference => "reference",
+        }
+    }
+
+    /// The scope a stored column value names; anything else reads as
+    /// the tent scope every pre-V24 row carries.
+    #[must_use]
+    pub fn from_label(label: &str) -> Self {
+        match label {
+            "reference" => Self::Reference,
+            _ => Self::Tent,
+        }
+    }
+}
+
 /// Payload to replace a grow's bindings.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BindingsInput {
@@ -21,9 +53,14 @@ pub struct BindingsInput {
     /// a toggle's write.
     #[serde(default)]
     pub light_unavailable_as_off: Option<bool>,
+    /// Role → reference entity id; roles not present have no Reference
+    /// reading. Absent on older clients, which clears nothing.
+    #[serde(default)]
+    pub references: Bindings,
 }
 
-/// Replaces a grow's bindings wholesale in the caller's transaction.
+/// Replaces a grow's bindings and reference bindings wholesale in the
+/// caller's transaction.
 ///
 /// # Errors
 ///
@@ -44,24 +81,43 @@ pub fn replace(
         "DELETE FROM sensor_binding WHERE grow_id = ?1",
         params![grow_id],
     )?;
-    for (role, entity_id) in &input.bindings {
-        tx.execute(
-            "INSERT INTO sensor_binding (grow_id, role, entity_id, updated_at)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![grow_id, role, entity_id, now_rfc3339()],
-        )?;
+    for (scope, bindings) in [
+        (Scope::Tent, &input.bindings),
+        (Scope::Reference, &input.references),
+    ] {
+        for (role, entity_id) in bindings {
+            tx.execute(
+                "INSERT INTO sensor_binding (grow_id, scope, role, entity_id, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![grow_id, scope.label(), role, entity_id, now_rfc3339()],
+            )?;
+        }
     }
     Ok(())
 }
 
-/// Reads a grow's bindings.
+/// Reads a grow's in-tent bindings.
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 pub fn list(conn: &Connection, grow_id: &str) -> Result<Bindings, StoreError> {
-    let mut stmt = conn.prepare("SELECT role, entity_id FROM sensor_binding WHERE grow_id = ?1")?;
-    let rows = stmt.query_map(params![grow_id], |row| {
+    list_scope(conn, grow_id, Scope::Tent)
+}
+
+/// Reads a grow's reference bindings.
+///
+/// # Errors
+///
+/// Returns a [`StoreError`] on SQLite failures.
+pub fn list_references(conn: &Connection, grow_id: &str) -> Result<Bindings, StoreError> {
+    list_scope(conn, grow_id, Scope::Reference)
+}
+
+fn list_scope(conn: &Connection, grow_id: &str, scope: Scope) -> Result<Bindings, StoreError> {
+    let mut stmt = conn
+        .prepare("SELECT role, entity_id FROM sensor_binding WHERE grow_id = ?1 AND scope = ?2")?;
+    let rows = stmt.query_map(params![grow_id, scope.label()], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut map = Bindings::new();
@@ -85,13 +141,15 @@ pub fn all_bound_entities(conn: &Connection) -> Result<Vec<String>, StoreError> 
         .map_err(StoreError::from)
 }
 
-/// Every grow binding `entity_id` (for auto-log fan-out).
+/// Every grow whose in-tent binding is `entity_id` (for auto-log
+/// fan-out; a reference reading never logs).
 ///
 /// # Errors
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 pub fn grow_ids_bound_to(conn: &Connection, entity_id: &str) -> Result<Vec<String>, StoreError> {
-    let mut stmt = conn.prepare("SELECT grow_id FROM sensor_binding WHERE entity_id = ?1")?;
+    let mut stmt =
+        conn.prepare("SELECT grow_id FROM sensor_binding WHERE entity_id = ?1 AND scope = 'tent'")?;
     let rows = stmt.query_map(params![entity_id], |row| row.get::<_, String>(0))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(StoreError::from)
@@ -106,6 +164,9 @@ pub struct SensorSnapshot {
     pub role: String,
     /// The entity it came from.
     pub entity_id: String,
+    /// The binding the reading came from: the tent sensor or its
+    /// reference.
+    pub scope: Scope,
     /// The state at capture time, normalized to Celsius for temperature.
     pub state: String,
     /// Unit of the stored value, absent for older snapshots.
@@ -168,12 +229,62 @@ pub fn snapshot_with_unit_at(
     captured_at: &str,
     unit: Option<&str>,
 ) -> Result<(), StoreError> {
+    insert_snapshot(
+        conn,
+        action_log_id,
+        Scope::Tent,
+        role,
+        entity_id,
+        state,
+        captured_at,
+        unit,
+    )
+}
+
+/// Writes a reference reading's snapshot row (D196).
+///
+/// # Errors
+///
+/// Returns a [`StoreError`] on SQLite failures.
+pub fn snapshot_reference_with_unit(
+    conn: &Connection,
+    action_log_id: &str,
+    role: &str,
+    entity_id: &str,
+    state: &str,
+    unit: Option<&str>,
+) -> Result<(), StoreError> {
+    insert_snapshot(
+        conn,
+        action_log_id,
+        Scope::Reference,
+        role,
+        entity_id,
+        state,
+        &now_rfc3339(),
+        unit,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_snapshot(
+    conn: &Connection,
+    action_log_id: &str,
+    scope: Scope,
+    role: &str,
+    entity_id: &str,
+    state: &str,
+    captured_at: &str,
+    unit: Option<&str>,
+) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO sensor_snapshot (id, action_log_id, role, entity_id, state, captured_at, unit)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO sensor_snapshot
+             (id, action_log_id, scope, role, entity_id, state, captured_at, unit)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             new_id(),
             action_log_id,
+            scope.label(),
             role,
             entity_id,
             state,
@@ -194,19 +305,10 @@ pub fn snapshots_for(
     action_log_id: &str,
 ) -> Result<Vec<SensorSnapshot>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id, role, entity_id, state, captured_at, unit
+        "SELECT id, role, entity_id, scope, state, captured_at, unit
          FROM sensor_snapshot WHERE action_log_id = ?1 ORDER BY role",
     )?;
-    let rows = stmt.query_map(params![action_log_id], |row| {
-        Ok(SensorSnapshot {
-            id: row.get("id")?,
-            role: row.get("role")?,
-            entity_id: row.get("entity_id")?,
-            state: row.get("state")?,
-            unit: row.get("unit")?,
-            captured_at: row.get("captured_at")?,
-        })
-    })?;
+    let rows = stmt.query_map(params![action_log_id], map_snapshot_row)?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(StoreError::from)
 }
@@ -226,7 +328,21 @@ pub fn snapshots_for_role(
     grow_id: &str,
     role: &str,
 ) -> Result<Vec<SensorSnapshot>, StoreError> {
-    snapshots(conn, grow_id, role, None)
+    snapshots(conn, grow_id, role, Scope::Tent, None)
+}
+
+/// The role's reference snapshots across the grow's log entries — the
+/// history chart's Reference reading (D196).
+///
+/// # Errors
+///
+/// Returns a [`StoreError`] on SQLite failures.
+pub fn reference_snapshots_for_role(
+    conn: &Connection,
+    grow_id: &str,
+    role: &str,
+) -> Result<Vec<SensorSnapshot>, StoreError> {
+    snapshots(conn, grow_id, role, Scope::Reference, None)
 }
 
 /// Lists a role's snapshots captured within a half-open `[from, to)`
@@ -242,7 +358,7 @@ pub fn snapshots_for_role_between(
     from: &str,
     to: &str,
 ) -> Result<Vec<SensorSnapshot>, StoreError> {
-    snapshots(conn, grow_id, role, Some((from, to)))
+    snapshots(conn, grow_id, role, Scope::Tent, Some((from, to)))
 }
 
 /// The most recent snapshot of a role, if the grow logged any.
@@ -256,14 +372,17 @@ pub fn latest_snapshot_for_role(
     role: &str,
 ) -> Result<Option<SensorSnapshot>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT ss.id, ss.role, ss.entity_id, ss.state, ss.captured_at, ss.unit
+        "SELECT ss.id, ss.role, ss.entity_id, ss.scope, ss.state, ss.captured_at, ss.unit
          FROM sensor_snapshot AS ss
          JOIN action_log AS al ON al.id = ss.action_log_id
-         WHERE al.grow_id = ?1 AND ss.role = ?2
+         WHERE al.grow_id = ?1 AND ss.role = ?2 AND ss.scope = ?3
          ORDER BY ss.captured_at DESC
          LIMIT 1",
     )?;
-    let mut rows = stmt.query_map(params![grow_id, role], map_snapshot_row)?;
+    let mut rows = stmt.query_map(
+        params![grow_id, role, Scope::Tent.label()],
+        map_snapshot_row,
+    )?;
     rows.next().transpose().map_err(StoreError::from)
 }
 
@@ -272,18 +391,25 @@ fn snapshots(
     conn: &Connection,
     grow_id: &str,
     role: &str,
+    scope: Scope,
     window: Option<(&str, &str)>,
 ) -> Result<Vec<SensorSnapshot>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT ss.id, ss.role, ss.entity_id, ss.state, ss.captured_at, ss.unit
+        "SELECT ss.id, ss.role, ss.entity_id, ss.scope, ss.state, ss.captured_at, ss.unit
          FROM sensor_snapshot AS ss
          JOIN action_log AS al ON al.id = ss.action_log_id
-         WHERE al.grow_id = ?1 AND ss.role = ?2
+         WHERE al.grow_id = ?1 AND ss.role = ?2 AND ss.scope = ?5
            AND (?3 IS NULL OR (ss.captured_at >= ?3 AND ss.captured_at < ?4))
          ORDER BY ss.captured_at",
     )?;
     let rows = stmt.query_map(
-        params![grow_id, role, window.map(|w| w.0), window.map(|w| w.1)],
+        params![
+            grow_id,
+            role,
+            window.map(|w| w.0),
+            window.map(|w| w.1),
+            scope.label()
+        ],
         map_snapshot_row,
     )?;
     rows.collect::<Result<Vec<_>, rusqlite::Error>>()
@@ -296,6 +422,7 @@ fn map_snapshot_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SensorSnapshot>
         id: row.get("id")?,
         role: row.get("role")?,
         entity_id: row.get("entity_id")?,
+        scope: Scope::from_label(&row.get::<_, String>("scope")?),
         state: row.get("state")?,
         unit: row.get("unit")?,
         captured_at: row.get("captured_at")?,

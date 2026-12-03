@@ -50,6 +50,14 @@ pub struct FakeRoom {
 }
 
 impl FakeRoom {
+    /// The room outside the tent, four degrees behind the tent's own
+    /// sensor — the Reference reading fixture (D196): same quantity,
+    /// different entity, and it moves with every tick like the tent.
+    #[must_use]
+    pub const fn room_temperature(&self) -> f64 {
+        self.temperature - 4.0
+    }
+
     /// The canned starting values.
     #[must_use]
     pub const fn new() -> Self {
@@ -71,6 +79,14 @@ impl FakeRoom {
                 &format!("{:.1}", self.temperature),
                 "°C",
                 "Grow tent temperature"
+            ),
+            // The tent's Reference reading (D196): the room's
+            // temperature, a separate entity of the same device class.
+            entity_state(
+                "sensor.room_temperature",
+                &format!("{:.1}", self.room_temperature()),
+                "°C",
+                "Room temperature"
             ),
             entity_state(
                 "sensor.grow_humidity",
@@ -114,6 +130,7 @@ impl FakeRoom {
     fn initial_states(&self) -> Value {
         json!({
             "sensor.grow_temperature": { "s": format!("{:.1}", self.temperature), "a": { "unit_of_measurement": "°C" } },
+            "sensor.room_temperature": { "s": format!("{:.1}", self.room_temperature()), "a": { "unit_of_measurement": "°C" } },
             "sensor.grow_humidity": { "s": format!("{:.0}", self.humidity), "a": { "unit_of_measurement": "%" } },
             "sensor.grow_soil_moisture": { "s": format!("{:.0}", self.soil_moisture), "a": { "unit_of_measurement": "%" } },
             "sensor.grow_co2": { "s": format!("{:.0}", self.co2), "a": { "unit_of_measurement": "ppm" } },
@@ -160,6 +177,7 @@ impl FakeRoom {
     fn tick_changes(&self, light_changed: bool) -> Value {
         let mut changes = json!({
             "sensor.grow_temperature": { "+": { "s": format!("{:.1}", self.temperature) } },
+            "sensor.room_temperature": { "+": { "s": format!("{:.1}", self.room_temperature()) } },
             "sensor.grow_humidity": { "+": { "s": format!("{:.0}", self.humidity) } },
             "sensor.grow_soil_moisture": { "+": { "s": format!("{:.0}", self.soil_moisture) } },
             "sensor.grow_co2": { "+": { "s": format!("{:.0}", self.co2) } },
@@ -186,6 +204,7 @@ fn entity_state(entity_id: &str, state: &str, unit: &str, name: &str) -> Value {
     if let Some(class) = entity_id
         .strip_prefix("sensor.grow_")
         .filter(|class| *class != "soil_moisture" && *class != "co2")
+        .or_else(|| (entity_id == "sensor.room_temperature").then_some("temperature"))
     {
         attributes["device_class"] = json!(class);
     }
@@ -342,6 +361,7 @@ async fn history(State(state): State<MockState>, Query(query): Query<HistoryQuer
             "sensor.grow_humidity" => (-0.3_f64).mul_add(f64::from(step), humidity),
             "sensor.grow_soil_moisture" => (-0.8_f64).mul_add(f64::from(step), soil_moisture),
             "sensor.grow_co2" => (-2.0_f64).mul_add(f64::from(step), co2),
+            "sensor.room_temperature" => (-0.1_f64).mul_add(f64::from(step), temperature - 4.0),
             _ => (-0.1_f64).mul_add(f64::from(step), temperature),
         };
         let last_update = now - jiff::Span::new().hours(25 - 2 * i64::from(step));
@@ -587,6 +607,34 @@ pub fn initial_states(room: &FakeRoom) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Reference reading fixture (D196): `sensor.room_temperature`
+    /// is a temperature-class entity of its own, four degrees behind
+    /// the tent, served through the states, the initial batch, the tick
+    /// pushes and the history alike.
+    #[test]
+    fn room_temperature_fixture_serves_a_reference_reading() {
+        let room = FakeRoom::new();
+        let states = room.states();
+        let reference = states
+            .as_array()
+            .expect("states is an array")
+            .iter()
+            .find(|entity| entity["entity_id"] == "sensor.room_temperature")
+            .expect("states carry sensor.room_temperature")
+            .clone();
+        assert_eq!(reference["attributes"]["device_class"], "temperature");
+        assert_eq!(reference["state"], "20.3");
+        assert_eq!(
+            initial_states(&room)["sensor.room_temperature"]["s"],
+            "20.3"
+        );
+
+        let mut after_tick = room;
+        after_tick.tick();
+        let changes = after_tick.tick_changes(false);
+        assert_eq!(changes["sensor.room_temperature"]["+"]["s"], "20.2");
+    }
 
     /// The CO₂ fixture feeds the env strip's live CO₂ tile (grow-page
     /// rework ticket 02): a bound grow must see a ppm reading that
