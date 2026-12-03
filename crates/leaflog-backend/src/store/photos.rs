@@ -5,79 +5,9 @@ use leaflog_core::Phase;
 use leaflog_core::grows::Photo;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use super::dated_rows::PHOTOS;
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
-
-/// Re-dates every photo of `grow_id` under `day_of`.
-///
-/// `day_of` maps a stored `captured_at` to its grow day under a new
-/// anchor — the Germination pick's recompute (ticket 04), run in the
-/// pick's transaction; an unmappable timestamp aborts it before any
-/// row moves.
-///
-/// # Errors
-///
-/// Returns [`StoreError::Unparsable`] when a stored `captured_at`
-/// does not parse, and SQLite failures as-is.
-pub fn redate(
-    tx: &Transaction<'_>,
-    grow_id: &str,
-    day_of: &dyn Fn(&str) -> Option<u16>,
-) -> Result<usize, StoreError> {
-    let rows: Vec<(String, String)> = tx
-        .prepare("SELECT id, captured_at FROM photo WHERE grow_id = ?1")?
-        .query_map(params![grow_id], |row| {
-            Ok((
-                row.get::<_, String>("id")?,
-                row.get::<_, String>("captured_at")?,
-            ))
-        })?
-        .collect::<Result<_, _>>()?;
-    let stamp = now_rfc3339();
-    let mut moved = 0;
-    for (row_id, captured_at) in rows {
-        let day =
-            day_of(&captured_at).ok_or_else(|| StoreError::Unparsable(captured_at.clone()))?;
-        tx.execute(
-            "UPDATE photo SET grow_day = ?2, updated_at = ?3 WHERE id = ?1",
-            params![row_id, i64::from(day), stamp],
-        )?;
-        moved += 1;
-    }
-    Ok(moved)
-}
-
-/// Rewrites the cached `phase` of every photo of `grow_id` from the
-/// grow day the row carries, under `phase_of` (the timeline's rule,
-/// D171).
-///
-/// Runs in the moving write's transaction. Returns the number of rows
-/// rewritten.
-///
-/// # Errors
-///
-/// Returns a [`StoreError`] on SQLite failures.
-pub fn rephase(
-    tx: &Transaction<'_>,
-    grow_id: &str,
-    phase_of: &dyn Fn(u16) -> Phase,
-) -> Result<usize, StoreError> {
-    let rows: Vec<(String, u16)> = tx
-        .prepare("SELECT id, grow_day FROM photo WHERE grow_id = ?1")?
-        .query_map(params![grow_id], |row| {
-            Ok((row.get::<_, String>("id")?, row.get::<_, u16>("grow_day")?))
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut rewritten = 0;
-    for (row_id, day) in rows {
-        tx.execute(
-            "UPDATE photo SET phase = ?2 WHERE id = ?1",
-            params![row_id, phase_of(day).label()],
-        )?;
-        rewritten += 1;
-    }
-    Ok(rewritten)
-}
 
 /// The facts the API layer derives before inserting a photo row.
 #[derive(Debug, Clone)]
@@ -197,11 +127,7 @@ pub fn list(conn: &Connection, grow_id: &str) -> Result<Vec<Photo>, StoreError> 
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 pub fn earliest_timestamp(conn: &Connection, grow_id: &str) -> Result<Option<String>, StoreError> {
-    Ok(conn.query_row(
-        "SELECT MIN(captured_at) FROM photo WHERE grow_id = ?1",
-        params![grow_id],
-        |row| row.get(0),
-    )?)
+    PHOTOS.earliest_timestamp(conn, grow_id)
 }
 
 /// Lists photos captured within a half-open UTC interval.
@@ -215,29 +141,7 @@ pub fn list_in_window(
     from: jiff::Timestamp,
     to: jiff::Timestamp,
 ) -> Result<Vec<Photo>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT photo.*, (SELECT json_group_array(plant_id) FROM photo_plant
-         WHERE photo_id = photo.id) AS plant_ids FROM photo
-         WHERE grow_id = ?1
-           AND julianday(captured_at) >= julianday(?2)
-           AND julianday(captured_at) < julianday(?3) + 1.0 / 86400.0
-         ORDER BY captured_at DESC, created_at DESC",
-    )?;
-    let rows = stmt.query_map(params![grow_id, from.to_string(), to.to_string()], |row| {
-        let photo = map_row(row)?;
-        // Photo capture timestamps can carry subsecond precision too,
-        // so the exact half-open check follows the SQL pre-filter.
-        let in_window = photo
-            .captured_at
-            .parse::<jiff::Timestamp>()
-            .is_ok_and(|at| (from..to).contains(&at));
-        Ok(in_window.then_some(photo))
-    })?;
-    Ok(rows
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect())
+    PHOTOS.list_in_interval(conn, grow_id, from, to, map_row)
 }
 
 /// Fetches one photo by id.

@@ -168,6 +168,27 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_keeps_nested_paths_and_rejects_backslashes() {
+        assert_eq!(
+            sanitize("assets/fonts/inter-v1.2.woff2").as_deref(),
+            Some("assets/fonts/inter-v1.2.woff2")
+        );
+        assert_eq!(sanitize("a/b/c/d/e.png").as_deref(), Some("a/b/c/d/e.png"));
+        assert!(
+            sanitize("assets/../../etc/passwd").is_none(),
+            "nested traversal"
+        );
+        assert!(sanitize("pkg\\app.js").is_none(), "backslash separator");
+        assert!(sanitize("..\\secret").is_none(), "backslash traversal");
+        assert!(
+            sanitize("C:\\Windows\\win.ini").is_none(),
+            "windows absolute"
+        );
+        assert!(sanitize("a b/app.js").is_none(), "space");
+        assert!(sanitize("app.js?v=1").is_none(), "query string");
+    }
+
+    #[test]
     fn content_types_by_extension() {
         assert_eq!(content_type("a/b/app.wasm"), "application/wasm");
         assert_eq!(content_type("styles.css"), "text/css; charset=utf-8");

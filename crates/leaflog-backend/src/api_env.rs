@@ -261,7 +261,7 @@ pub struct CoachResponse {
 fn light_state_is_on(state: &str, dead_light_as_off: bool) -> Option<bool> {
     crate::ha::Reading::parse(state)
         .light_value(dead_light_as_off)
-        .map(leaflog_core::chart::light_value_is_on)
+        .map(leaflog_core::light_timeline::light_value_is_on)
 }
 
 /// Resolves the coach's light state at call time (spec §4.9, D096):
@@ -307,15 +307,15 @@ fn resolve_coach_light_on(
         }
     }
     let windows = crate::timeline::windows(conn, grow)?;
-    let spans = leaflog_core::chart::phase_spans(&grow.started_on, tz, &windows);
     // The grow's own photoperiod behaviour (D075) replaces the
     // removed strain lookup.
     let photoperiod = grow.photoperiod;
     let now = crate::db::now_rfc3339();
-    Ok(leaflog_core::chart::schedule_light_on_at(
+    Ok(leaflog_core::light_timeline::schedule_light_on_at(
         &now,
         tz,
-        &spans,
+        &grow.started_on,
+        &windows,
         &grow.light_cycle.unwrap_or_default(),
         photoperiod,
     )
@@ -343,7 +343,7 @@ async fn grow_coach(
             // not the hardcoded lights-on assumption.
             let light_on = resolve_coach_light_on(conn, &ha, &grow, &tz)?;
 
-            let tips = coach_tips(phase, &grow.substrate, light_on);
+            let tips = coach_tips(phase, &grow.substrate);
 
             // Equipment suggestions matched to the phase.
             let equipment = match phase {

@@ -466,6 +466,11 @@ fn grow_with_schedule_payload(name: &str, schedule_id: &str) -> Value {
 async fn spawn_seeded() -> (String, PathBuf) {
     let db = Db::open_in_memory().unwrap();
     leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
+    spawn_seeded_with(db).await
+}
+
+/// Spawns the API on a database the test keeps a handle to.
+async fn spawn_seeded_with(db: Db) -> (String, PathBuf) {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dist");
     let photo_root =
         std::env::temp_dir().join(format!("leaflog-m3-{}", leaflog_backend::db::new_id()));
@@ -485,6 +490,82 @@ async fn spawn_seeded() -> (String, PathBuf) {
         axum::serve(listener, make).await.unwrap();
     });
     (format!("http://{addr}"), photo_root)
+}
+
+/// Logs one entry of `kind` at `occurred_at` and returns its id.
+async fn log_entry(base: &str, id: &str, kind: &str, occurred_at: &str) -> String {
+    let entry: Value = reqwest::Client::new()
+        .post(format!("{base}/api/grows/{id}/actions"))
+        .json(&action_payload(kind, occurred_at))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    entry["id"].as_str().unwrap().to_owned()
+}
+
+/// The stored entry logged at `occurred_at`.
+async fn entry_at(base: &str, id: &str, occurred_at: &str) -> Value {
+    let entries: Vec<Value> = reqwest::Client::new()
+        .get(format!("{base}/api/grows/{id}/actions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    entries
+        .iter()
+        .find(|entry| entry["occurred_at"] == occurred_at)
+        .unwrap_or_else(|| panic!("no entry at {occurred_at}"))
+        .clone()
+}
+
+/// The grow's stored plan; `Value::Null` when none is fitted.
+async fn stored_plan(base: &str, id: &str) -> Value {
+    reqwest::Client::new()
+        .get(format!("{base}/api/grows/{id}/feed/plan"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// `(grow_day, week)` of the plan's first flower day; plan days count
+/// from the seedling window, six days after the grow's start.
+fn first_flower_day(plan: &Value) -> (u64, u64) {
+    let day = plan["days"]
+        .as_array()
+        .expect("a fitted plan")
+        .iter()
+        .find(|day| day["phase"] == "Flower")
+        .expect("a flower day");
+    (
+        day["grow_day"].as_u64().unwrap(),
+        day["week"].as_u64().unwrap(),
+    )
+}
+
+/// A photoperiod grow with no planned veg weeks, so its first flip
+/// bounds the vegetative phase, started on 2026-10-01: day 32 is
+/// 2026-11-02, day 35 is 2026-11-05 and day 40 is 2026-11-10.
+async fn grow_on_a_fixed_start(base: &str, name: &str, schedule_id: &str) -> String {
+    let mut payload = grow_with_schedule_payload(name, schedule_id);
+    payload["started_on"] = json!("2026-10-01");
+    let grow: Value = reqwest::Client::new()
+        .post(format!("{base}/api/grows"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    grow["id"].as_str().unwrap().to_owned()
 }
 
 /// A small JPEG with a well-formed EXIF APP1 segment
@@ -1192,6 +1273,120 @@ async fn update_grow_dropping_planned_veg_weeks_clears_the_feed_plan() {
     );
 }
 
+/// One transaction owns a timeline move end to end (D184): a flip
+/// edited onto an earlier day re-dates the later watering's chip and
+/// re-fits the plan against the new flower boundary together. The
+/// plan counts its days from the seedling window, six days after the
+/// start, so flower days 40 and 32 read as 34 and 26.
+#[tokio::test]
+async fn a_flip_moved_to_an_earlier_day_redates_later_entries_and_refits_the_plan() {
+    let (base, _root) = spawn_seeded().await;
+    let client = reqwest::Client::new();
+    let schedule: Value = client
+        .post(format!("{base}/api/schedules"))
+        .json(&schedule_payload("Early-flip run"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id =
+        grow_on_a_fixed_start(&base, "Early-flip grow", schedule["id"].as_str().unwrap()).await;
+    let watered = "2026-11-05T10:00:00Z";
+    log_entry(&base, &id, "water", watered).await;
+    let flip = log_entry(&base, &id, "flip", "2026-11-10T12:00:00Z").await;
+    assert_eq!(entry_at(&base, &id, watered).await["phase"], "vegetative");
+    assert_eq!(first_flower_day(&stored_plan(&base, &id).await), (34, 1));
+
+    let response = client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&action_payload("flip", "2026-11-02T12:00:00Z"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let moved = entry_at(&base, &id, "2026-11-02T12:00:00Z").await;
+    assert_eq!(moved["grow_day"], 32);
+    assert_eq!(moved["phase"], "flower");
+    assert_eq!(entry_at(&base, &id, watered).await["phase"], "flower");
+    assert_eq!(
+        first_flower_day(&stored_plan(&base, &id).await),
+        (26, 1),
+        "the plan follows the flip: its first flower week starts on the moved day"
+    );
+}
+
+/// A timeline move is one transaction (D184): when a step after the
+/// row write fails — here the plan write — the row, the chips and the
+/// stored plan all keep their previous state (plan days count from
+/// the seedling window: timeline day 40 reads as 34).
+#[tokio::test]
+async fn a_failed_step_inside_a_timeline_move_rolls_the_whole_write_back() {
+    let db = Db::open_in_memory().unwrap();
+    leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
+    let (base, _root) = spawn_seeded_with(db.clone()).await;
+    let client = reqwest::Client::new();
+    let schedule: Value = client
+        .post(format!("{base}/api/schedules"))
+        .json(&schedule_payload("Failing refit run"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = grow_on_a_fixed_start(
+        &base,
+        "Failing refit grow",
+        schedule["id"].as_str().unwrap(),
+    )
+    .await;
+    let watered = "2026-11-05T10:00:00Z";
+    log_entry(&base, &id, "water", watered).await;
+    let flip = log_entry(&base, &id, "flip", "2026-11-10T12:00:00Z").await;
+
+    db.with(|conn| -> Result<(), leaflog_backend::db::StoreError> {
+        conn.execute_batch(
+            "CREATE TRIGGER abort_plan_day BEFORE INSERT ON feed_plan_day
+                 BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let failed = client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&action_payload("flip", "2026-11-02T12:00:00Z"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(failed.status(), reqwest::StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        entry_at(&base, &id, "2026-11-10T12:00:00Z").await["grow_day"],
+        40,
+        "the flip stays on its original day"
+    );
+    assert_eq!(entry_at(&base, &id, watered).await["phase"], "vegetative");
+    assert_eq!(first_flower_day(&stored_plan(&base, &id).await), (34, 1));
+
+    db.with(|conn| -> Result<(), leaflog_backend::db::StoreError> {
+        conn.execute_batch("DROP TRIGGER abort_plan_day")?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let retried = client
+        .put(format!("{base}/api/actions/{flip}"))
+        .json(&action_payload("flip", "2026-11-02T12:00:00Z"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retried.status(), reqwest::StatusCode::OK);
+    assert_eq!(entry_at(&base, &id, watered).await["phase"], "flower");
+    assert_eq!(first_flower_day(&stored_plan(&base, &id).await), (26, 1));
+}
+
 /// Editing the start date moves every stored grow day; the phase
 /// cache follows in the same write (D171).
 #[tokio::test]
@@ -1744,6 +1939,5 @@ fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test-token"),
-        leaflog_backend::Db::open_in_memory().unwrap(),
     ))
 }

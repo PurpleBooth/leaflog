@@ -47,7 +47,6 @@ async fn spawn_api(mock_url: &str) -> (String, Db, Arc<HaBridge>) {
     let bridge = Arc::new(HaBridge::spawn(
         mock_url.to_owned(),
         SupervisorToken::new(SECRET),
-        db.clone(),
     ));
     let bridge_handle = bridge.clone();
     let state = AppState::new(
@@ -119,11 +118,7 @@ async fn wait_state_contains(bridge: &HaBridge, needle: &str) {
 #[tokio::test]
 async fn live_data_flows_from_mock_to_sse() {
     let (mock_url, _mock) = spawn_mock().await;
-    let bridge = HaBridge::spawn(
-        mock_url.clone(),
-        SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
-    );
+    let bridge = HaBridge::spawn(mock_url.clone(), SupervisorToken::new(SECRET));
     bridge.track_entities(vec![
         "sensor.grow_temperature".to_owned(),
         "sensor.grow_humidity".to_owned(),
@@ -482,11 +477,7 @@ async fn history_percent_encodes_entity_id_in_supervisor_url() {
         axum::serve(listener, router).await.unwrap();
     });
 
-    let bridge = HaBridge::spawn(
-        format!("http://{addr}"),
-        SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
-    );
+    let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
     // An entity id whose `&`/`=` would, unencoded, flip minimal_response
     // off and append an extra query param to the admin-token request.
     bridge
@@ -527,11 +518,7 @@ async fn bridge_reconnects_after_the_socket_drops() {
     });
     let _ = mock_state_tx.send(state);
 
-    let bridge = HaBridge::spawn(
-        format!("http://{addr}"),
-        SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
-    );
+    let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
     bridge.track_entities(vec!["sensor.grow_temperature".to_owned()]);
     wait_connected(&bridge).await;
 
@@ -640,11 +627,7 @@ async fn failed_subscribe_entities_result_leaves_bridge_disconnected() {
         axum::serve(listener, router).await.unwrap();
     });
 
-    let bridge = HaBridge::spawn(
-        format!("http://{addr}"),
-        SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
-    );
+    let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
     bridge.track_entities(vec!["sensor.grow_temperature".to_owned()]);
 
     // Wait until the scripted Supervisor really answered the failed
@@ -853,7 +836,6 @@ async fn a_socket_silent_before_auth_ok_is_retried() {
     let _bridge = HaBridge::spawn_with_heartbeat(
         format!("http://{addr}"),
         SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
         Duration::from_millis(100),
     );
     _bridge.track_entities(vec!["light.grow_led".to_owned()]);
@@ -882,7 +864,6 @@ async fn a_socket_silent_past_the_idle_limit_is_dropped_and_replaced() {
     let bridge = HaBridge::spawn_with_heartbeat(
         format!("http://{addr}"),
         SupervisorToken::new(SECRET),
-        Db::open_in_memory().unwrap(),
         Duration::from_millis(100),
     );
     bridge.track_entities(vec!["light.grow_led".to_owned()]);
@@ -1903,20 +1884,20 @@ async fn grow_history_temperature_band_follows_the_grow_tolerances() {
 
 // --- Coach light state (ticket 08) ---
 
-/// The VPD tip's title out of a coach response.
-fn vpd_tip(coach: &Value) -> String {
+/// The tip with the given code out of a coach response.
+fn tip_by_code<'a>(coach: &'a Value, code: &str) -> &'a Value {
     coach["tips"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|tip| tip["title"].as_str().unwrap().to_owned())
-        .find(|title| title.contains("Keep VPD"))
-        .expect("the coach must carry the VPD tip")
+        .find(|tip| tip["code"] == code)
+        .unwrap_or_else(|| panic!("the coach must carry the {code} tip, got {coach}"))
 }
 
-/// The coach reads the bound light entity's live state: the fake room
-/// starts dark, so the VPD tip carries the researched night wording;
-/// flipping the fixture flips the tip (spec §4.9, D096).
+/// The coach reads the bound light entity's live state and reports it as
+/// `light_on` for the frontend to pick the wording (D195); the tips carry
+/// the phase's parameters, never prose. Flipping the fixture flips the
+/// light state (spec §4.9, D096).
 #[tokio::test]
 async fn coach_tips_follow_the_bound_light_state() {
     let (mock_url, mock) = spawn_mock().await;
@@ -1954,17 +1935,18 @@ async fn coach_tips_follow_the_bound_light_state() {
         .json()
         .await
         .unwrap();
-    let tip = vpd_tip(&coach);
-    assert!(
-        tip.contains("(lights off: keep close to daytime; watch the RH spike)"),
-        "dark room must give the night wording, got {tip:?}"
+    assert_eq!(
+        coach["light_on"],
+        json!(false),
+        "a dark room reports lights off"
     );
-    assert!(
-        !tip.contains("run higher"),
-        "never 'run higher', got {tip:?}"
-    );
+    let vpd = tip_by_code(&coach, "vpd_band");
+    assert_eq!(vpd["params"]["vpd_min_kpa"], json!(0.4));
+    assert_eq!(vpd["params"]["vpd_max_kpa"], json!(0.8));
+    assert_eq!(vpd["title"], Value::Null, "the tip carries no prose (D195)");
+    assert_eq!(vpd["why"], Value::Null, "the tip carries no prose (D195)");
 
-    // Flip the fixture: the tip follows the live state.
+    // Flip the fixture: the light state follows the live entity.
     mock.room.lock().await.toggle_light();
     for _ in 0..40 {
         if bridge
@@ -1985,11 +1967,84 @@ async fn coach_tips_follow_the_bound_light_state() {
         .json()
         .await
         .unwrap();
-    assert!(
-        vpd_tip(&coach).contains("(lights on)"),
-        "lit room must give the day wording, got {:?}",
-        vpd_tip(&coach)
+    assert_eq!(
+        coach["light_on"],
+        json!(true),
+        "a lit room reports lights on"
     );
+    assert_eq!(
+        tip_by_code(&coach, "vpd_band")["params"],
+        vpd["params"],
+        "the light state never changes the band"
+    );
+}
+
+/// The observed reality (`GET /api/grows/{id}/light-cycle`) merges the
+/// grower's own light snapshots into the HA staircase (D102): the mock's
+/// history ends dark (on at −20 h, off at −18 h, a 23 h span) and a
+/// snapshot lit ten hours ago turns the last stretch on — 12 lit hours
+/// across the span round to 13 of 24.
+#[tokio::test]
+async fn observed_reality_merges_snapshots_into_the_ha_history() {
+    let (mock_url, _mock) = spawn_mock().await;
+    let (base, db, bridge) = spawn_api(&mock_url).await;
+    wait_connected(&bridge).await;
+    let client = reqwest::Client::new();
+    let grow_id = create_germinating_grow(&base, "Observed merge run").await;
+    client
+        .put(format!("{base}/api/grows/{grow_id}/bindings"))
+        .json(&json!({ "bindings": { "light": "light.grow_led" } }))
+        .send()
+        .await
+        .unwrap();
+
+    let action: Value = client
+        .post(format!("{base}/api/grows/{grow_id}/actions"))
+        .json(&json!({
+            "plant_ids": [],
+            "occurred_at": leaflog_backend::db::now_rfc3339(),
+            "action_type": "water",
+            "details": {},
+            "notes": null,
+            "appearance_tags": [],
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let action_id = action["id"].as_str().unwrap().to_owned();
+    let captured_at = (jiff::Timestamp::now() - jiff::Span::new().hours(10)).to_string();
+    db.with(move |conn| {
+        leaflog_backend::store::sensors::snapshot_with_unit_at(
+            conn,
+            &action_id,
+            "light",
+            "light.grow_led",
+            "on",
+            &captured_at,
+            None,
+        )
+    })
+    .await
+    .unwrap();
+
+    let cycle: Value = client
+        .get(format!("{base}/api/grows/{grow_id}/light-cycle"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let observed = &cycle["observed"];
+    assert_eq!(observed["entity_id"], "light.grow_led", "cycle: {cycle}");
+    assert_eq!(
+        observed["hours_on"], 13,
+        "the snapshot's lit stretch joins the HA hours: {cycle}"
+    );
+    drop(db);
 }
 
 #[tokio::test]

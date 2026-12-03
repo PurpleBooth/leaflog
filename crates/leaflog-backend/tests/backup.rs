@@ -44,7 +44,6 @@ async fn spawn(tree: &DataTree) -> String {
     let bridge = std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
         leaflog_backend::ha::SupervisorToken::new("test"),
-        Db::open_in_memory().unwrap(),
     ));
     let state = AppState::new(Assets::Disk(fixture), Mode::Dev, None, db, photos, bridge);
     let make = app::service(state).into_make_service_with_connect_info::<SocketAddr>();

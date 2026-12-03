@@ -7,8 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use leaflog_core::actions::ActionType;
-use leaflog_core::grows::ActionInput;
-use leaflog_core::grows::{GrowInput, Plant, PlantInput};
+use leaflog_core::grows::{ActionInput, GrowInput, InputError, Plant, PlantInput};
 use serde::Deserialize;
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
@@ -22,7 +21,7 @@ use crate::db::now_rfc3339;
 use crate::photos::{PhotoError, PhotoStore};
 use crate::store::{self, StoreOrNotFound};
 use crate::timeline::{
-    grow_day, local_date, moves_timeline, phase_at, phase_on_day, rederive_phases,
+    self, Outcome, TimelineError, TimelineMove, grow_day, phase_at, phase_on_day,
 };
 
 /// Maximum accepted upload size per photo (the body limit is 32 MiB).
@@ -31,6 +30,22 @@ const MAX_PHOTO_BYTES: usize = 25 * 1024 * 1024;
 /// Default storage warning threshold (2 GiB), overridable via the
 /// `photo_warn_bytes` setting.
 const DEFAULT_PHOTO_WARN_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+impl From<TimelineError> for ApiError {
+    fn from(error: TimelineError) -> Self {
+        match error {
+            TimelineError::InvalidTimestamp => Self::BadRequest(error.to_string()),
+            TimelineError::Input(inner) => inner.into(),
+            TimelineError::Store(inner) => inner.into(),
+        }
+    }
+}
+
+impl From<InputError> for ApiError {
+    fn from(error: InputError) -> Self {
+        Self::BadRequest(error.to_string())
+    }
+}
 
 /// The grow-related routes; merged into the API router.
 pub fn router() -> Router<AppState> {
@@ -85,7 +100,7 @@ async fn create_grow(
     State(state): State<AppState>,
     Json(input): Json<GrowInput>,
 ) -> Result<(StatusCode, Json<leaflog_core::grows::Grow>), ApiError> {
-    validate_grow(&input)?;
+    input.validate()?;
     if let Some(feed_schedule_id) = &input.feed_schedule_id {
         let lookup = state
             .db
@@ -98,22 +113,25 @@ async fn create_grow(
             return Err(ApiError::NotFound);
         }
     }
-    let grow = state
-        .db
-        .with(move |conn| {
-            // A new grow binds no sensors yet; the grower picks its
-            // entities in the binding pickers (onboarding step 1 or the
-            // grow page).
-            store::grows::create(conn, &input)
-        })
-        .await?;
     // An assigned schedule fits immediately: the plan exists from the
     // grow's first day (ADR 0004).
-    let fit_grow_id = grow.id.clone();
-    state
+    let tz = canonical_timezone(&state).await;
+    let Outcome::Grow(grow) = state
         .db
-        .with_tx(move |tx| store::feeds::fit_or_clear(tx, &fit_grow_id).map(|_| ()))
-        .await?;
+        .with_tx(move |tx| {
+            timeline::apply(
+                tx,
+                &TimelineMove::Grow {
+                    id: None,
+                    input: &input,
+                },
+                &tz,
+            )
+        })
+        .await?
+    else {
+        return Err(ApiError::Internal("a grow move yielded no grow".to_owned()));
+    };
     Ok((StatusCode::CREATED, Json(grow)))
 }
 
@@ -136,7 +154,7 @@ async fn update_grow(
     Path(id): Path<String>,
     Json(input): Json<GrowInput>,
 ) -> Result<Json<leaflog_core::grows::Grow>, ApiError> {
-    validate_grow(&input)?;
+    input.validate()?;
     if let Some(feed_schedule_id) = &input.feed_schedule_id {
         let lookup = state
             .db
@@ -150,24 +168,22 @@ async fn update_grow(
         }
     }
     let tz = canonical_timezone(&state).await;
-    let grow = state
+    let Outcome::Grow(grow) = state
         .db
-        .with_tx(move |tx| -> Result<_, ApiError> {
-            let before = store::grows::get(tx, &id)?;
-            let grow = store::grows::update(tx, &id, &input)?;
-            if before.started_on != grow.started_on {
-                store::actions::redate(tx, &id, &|occurred| {
-                    grow_day(&grow.started_on, occurred, &tz)
-                })?;
-                store::photos::redate(tx, &id, &|captured| {
-                    grow_day(&grow.started_on, captured, &tz)
-                })?;
-            }
-            rederive_phases(tx, &grow)?;
-            store::feeds::fit_or_clear(tx, &id)?;
-            Ok(grow)
+        .with_tx(move |tx| {
+            timeline::apply(
+                tx,
+                &TimelineMove::Grow {
+                    id: Some(&id),
+                    input: &input,
+                },
+                &tz,
+            )
         })
-        .await?;
+        .await?
+    else {
+        return Err(ApiError::Internal("a grow move yielded no grow".to_owned()));
+    };
     Ok(Json(grow))
 }
 
@@ -209,9 +225,7 @@ async fn create_plant(
     Path(id): Path<String>,
     Json(input): Json<PlantInput>,
 ) -> Result<(StatusCode, Json<leaflog_core::grows::Plant>), ApiError> {
-    if input.name.trim().is_empty() {
-        return Err(ApiError::BadRequest("name must not be empty".to_owned()));
-    }
+    input.validate()?;
     let plant = state
         .db
         .with(move |conn| -> Result<_, StoreOrNotFound> {
@@ -229,16 +243,7 @@ async fn update_plant(
     Path(id): Path<String>,
     Json(input): Json<PlantInput>,
 ) -> Result<Json<Plant>, ApiError> {
-    if input.name.trim().is_empty() {
-        return Err(ApiError::BadRequest("name must not be empty".to_owned()));
-    }
-    for weight in [input.wet_g, input.dry_g, input.trimmed_g] {
-        if weight.is_some_and(|grams| grams < 0.0) {
-            return Err(ApiError::BadRequest(
-                "harvest weights must not be negative".to_owned(),
-            ));
-        }
-    }
+    input.validate()?;
     let plant = state
         .db
         .with(move |conn| store::grows::update_plant(conn, &id, &input))
@@ -299,58 +304,30 @@ async fn create_action(
     Json(mut input): Json<ActionInput>,
 ) -> Result<(StatusCode, Json<leaflog_core::grows::ActionEntry>), ApiError> {
     let tz = canonical_timezone(&state).await;
-    validate_action(&mut input, query.local_time, &tz)?;
+    read_occurred_at(&mut input, query.local_time, &tz)?;
+    input.validate()?;
     let grow_id_for_capture = id.clone();
-    // Flips, phase pins and harvests move the timeline the plan is
-    // fit against (ADR 0004), so those writes re-fit the schedule.
-    let timeline_moved = moves_timeline(input.action_type);
-    let grow_id_for_refit = id.clone();
-    let entry = state
+    let Outcome::Action(entry) = state
         .db
         .with_tx(move |tx| -> Result<_, ApiError> {
-            validate_action_plants(tx, &id, &input)?;
-            // One transaction: a Germination pick's re-anchor, the row
-            // and the re-derived phase cache land together or not at
-            // all (D098).
-            // A Germination pick re-anchors the grow (ticket 04): the
-            // pick's local date becomes the start date and every
-            // stored grow day is recomputed from its own timestamp.
-            if input.action_type == ActionType::PhaseChange
-                && input.details.target_phase == Some(leaflog_core::Phase::Germination)
-            {
-                let started_on = local_date(&input.occurred_at, &tz).ok_or_else(|| {
-                    ApiError::BadRequest("invalid occurred_at for the anchor".to_owned())
-                })?;
-                store::grows::set_started_on(tx, &id, &started_on)?;
-                store::actions::redate(tx, &id, &|occurred| grow_day(&started_on, occurred, &tz))?;
-                store::photos::redate(tx, &id, &|captured| grow_day(&started_on, captured, &tz))?;
-            }
-            let grow = store::grows::get(tx, &id)?;
-            let day = grow_day(&grow.started_on, &input.occurred_at, &tz).ok_or_else(|| {
-                ApiError::BadRequest("invalid occurred_at or started_on date".to_owned())
-            })?;
-            let provisional = phase_on_day(tx, &grow, day)?;
-            let entry = store::actions::from_input(&id, &input, provisional, day);
-            store::actions::create(tx, &entry)?;
-            let entry = if timeline_moved {
-                // The new row re-anchors the windows, so every cached
-                // phase of the grow follows — this row's own included.
-                rederive_phases(tx, &grow)?;
-                store::actions::get(tx, &entry.id)?
-            } else {
-                entry
-            };
-            Ok(entry)
+            check_plants(tx, &id, &input)?;
+            Ok(timeline::apply(
+                tx,
+                &TimelineMove::Action {
+                    grow_id: &id,
+                    input: &input,
+                },
+                &tz,
+            )?)
         })
-        .await?;
+        .await?
+    else {
+        return Err(ApiError::Internal(
+            "an entry move yielded no entry".to_owned(),
+        ));
+    };
     // Auto-capture bound sensors (spec 4.2); never blocks the entry.
     crate::api_ha::capture_into(&state, &grow_id_for_capture, &entry.id).await;
-    if timeline_moved {
-        state
-            .db
-            .with_tx(move |tx| store::feeds::fit_or_clear(tx, &grow_id_for_refit).map(|_| ()))
-            .await?;
-    }
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -375,52 +352,28 @@ async fn update_action(
     Json(mut input): Json<ActionInput>,
 ) -> Result<Json<leaflog_core::grows::ActionEntry>, ApiError> {
     let tz = canonical_timezone(&state).await;
-    validate_action(&mut input, query.local_time, &tz)?;
-    // Like create_action: a flip/phase-pin/harvest written through an
-    // edit moves the timeline the plan is fit against (ADR 0004), so
-    // the edit re-fits too (D145 audit fix).
-    let grow_id_for_refit = {
-        let id = id.clone();
-        state
-            .db
-            .with(move |conn| store::actions::get(conn, &id).map(|entry| entry.grow_id))
-            .await
-            .map_err(ApiError::from)?
-    };
-    let (entry, timeline_moved) = state
+    read_occurred_at(&mut input, query.local_time, &tz)?;
+    input.validate()?;
+    let Outcome::Action(entry) = state
         .db
         .with_tx(move |tx| -> Result<_, ApiError> {
-            let existing = store::actions::get(tx, &id)?;
-            validate_action_plants(tx, &existing.grow_id, &input)?;
-            let grow = store::grows::get(tx, &existing.grow_id)?;
-            let day = grow_day(&grow.started_on, &input.occurred_at, &tz).ok_or_else(|| {
-                ApiError::BadRequest("invalid occurred_at or started_on date".to_owned())
-            })?;
-            let provisional = phase_on_day(tx, &grow, day)?;
-            let entry = store::actions::update(tx, &id, &input, provisional, day)
-                .map_err(ApiError::from)?;
-            // The row's old type counts as much as its new one: moving
-            // a flip to another day, or retyping it away, re-anchors
-            // the windows like typing one in.
-            let timeline_moved =
-                moves_timeline(input.action_type) || moves_timeline(existing.action_type);
-            let entry = if timeline_moved {
-                rederive_phases(tx, &grow)?;
-                store::actions::get(tx, &id)?
-            } else {
-                entry
-            };
-            Ok((entry, timeline_moved))
+            let grow_id = store::actions::get(tx, &id)?.grow_id;
+            check_plants(tx, &grow_id, &input)?;
+            Ok(timeline::apply(
+                tx,
+                &TimelineMove::EditAction {
+                    id: &id,
+                    input: &input,
+                },
+                &tz,
+            )?)
         })
-        .await?;
-    if timeline_moved {
-        // A stale flower-shaped plan must not survive the edit that
-        // removed its basis: an open-ended forecast clears it (D145).
-        state
-            .db
-            .with_tx(move |tx| store::feeds::fit_or_clear(tx, &grow_id_for_refit).map(|_| ()))
-            .await?;
-    }
+        .await?
+    else {
+        return Err(ApiError::Internal(
+            "an entry move yielded no entry".to_owned(),
+        ));
+    };
     Ok(Json(entry))
 }
 
@@ -429,29 +382,16 @@ async fn delete_action(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    // Removing a flip/phase-pin/harvest moves the timeline just like
-    // creating one: the cached phases follow inside the same
-    // transaction, and the plan re-fits (D145 audit fix).
-    let grow_id = state
+    let tz = canonical_timezone(&state).await;
+    let Outcome::Deleted = state
         .db
-        .with_tx(move |tx| -> Result<_, StoreOrNotFound> {
-            let entry = store::actions::get(tx, &id)?;
-            let timeline_moved = moves_timeline(entry.action_type);
-            store::actions::delete(tx, &id)?;
-            if timeline_moved {
-                let grow = store::grows::get(tx, &entry.grow_id)?;
-                rederive_phases(tx, &grow)?;
-            }
-            Ok((entry.grow_id, timeline_moved))
-        })
-        .await
-        .map_err(ApiError::from)?;
-    if grow_id.1 {
-        state
-            .db
-            .with_tx(move |tx| store::feeds::fit_or_clear(tx, &grow_id.0).map(|_| ()))
-            .await?;
-    }
+        .with_tx(move |tx| timeline::apply(tx, &TimelineMove::DeleteAction { id: &id }, &tz))
+        .await?
+    else {
+        return Err(ApiError::Internal(
+            "a delete move did not delete".to_owned(),
+        ));
+    };
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -480,12 +420,7 @@ async fn get_forecast(
         .with(move |conn| -> Result<ForecastResponse, ApiError> {
             let grow = store::grows::get(conn, &id)?;
             let actuals = crate::timeline::forecast_actuals(conn, &id)?;
-            let input = leaflog_core::forecast::input_for(
-                grow.photoperiod,
-                grow.planned_veg_weeks,
-                actuals,
-            );
-            let windows = leaflog_core::forecast::forecast(&input);
+            let windows = crate::timeline::windows_from(&grow, &actuals);
             let today_day = grow_day(&grow.started_on, &crate::db::now_rfc3339(), &tz)
                 .ok_or_else(|| ApiError::BadRequest("invalid started_on date".to_owned()))?;
             let phase = phase_at(&windows, i64::from(today_day));
@@ -925,31 +860,6 @@ fn normalize_photo_time(value: &str, tz: &str) -> Result<String, ApiError> {
     Ok(zoned.timestamp().to_string())
 }
 
-/// Shared grow validation.
-fn validate_grow(input: &GrowInput) -> Result<(), ApiError> {
-    if input.name.trim().is_empty() {
-        return Err(ApiError::BadRequest("name must not be empty".to_owned()));
-    }
-    let date_format = format_description!("[year]-[month]-[day]");
-    if time::Date::parse(&input.started_on, &date_format).is_err() {
-        return Err(ApiError::BadRequest(
-            "started_on must be YYYY-MM-DD".to_owned(),
-        ));
-    }
-    if input.substrate.trim().is_empty() {
-        return Err(ApiError::BadRequest(
-            "substrate must not be empty".to_owned(),
-        ));
-    }
-    // A negative wall draw is nonsense; everything else is accepted.
-    if input.real_watts.is_some_and(|watts| watts < 0.0) {
-        return Err(ApiError::BadRequest(
-            "real_watts must not be negative".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
 /// Existing clients send naive UTC times; the diary explicitly opts in to
 /// interpreting its wall-clock values in Home Assistant's canonical zone.
 #[derive(Debug, Default, Deserialize)]
@@ -976,28 +886,10 @@ fn normalize_occurred_at(occurred_at: &str) -> Result<String, ApiError> {
         .expect("RFC 3339 formatting of a UTC instant cannot fail"))
 }
 
-/// Plant ids are an association, not free-form labels: every id must
-/// belong to the grow receiving this entry.
-fn validate_action_plants(
-    conn: &rusqlite::Connection,
-    grow_id: &str,
-    input: &ActionInput,
-) -> Result<(), ApiError> {
-    for id in &input.plant_ids {
-        let plant = store::grows::get_plant(conn, id)?;
-        if plant.grow_id != grow_id {
-            return Err(ApiError::BadRequest(
-                "plant does not belong to grow".to_owned(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Shared action validation; first rewrites an offset-less
-/// `datetime-local` timestamp in place to RFC 3339 UTC (see
-/// [`normalize_occurred_at`]) so the stored value round-trips.
-fn validate_action(
+/// Reads `occurred_at` for the wire: a wall-clock `datetime-local`
+/// stamp in the grow's canonical zone when `local_time` is set, else
+/// as [`normalize_occurred_at`] reads it.
+fn read_occurred_at(
     input: &mut ActionInput,
     local_time: Option<bool>,
     tz: &str,
@@ -1007,24 +899,19 @@ fn validate_action(
     } else {
         normalize_occurred_at(&input.occurred_at)?
     };
-    if input.action_type == ActionType::PhaseChange && input.details.target_phase.is_none() {
-        return Err(ApiError::BadRequest(
-            "phase_change requires a target phase".to_owned(),
-        ));
+    Ok(())
+}
+
+/// Every plant id on the entry must exist (a 404) and be a plant of
+/// the grow; the association rule is [`ActionInput::validate_plants`].
+fn check_plants(
+    conn: &rusqlite::Connection,
+    grow_id: &str,
+    input: &ActionInput,
+) -> Result<(), ApiError> {
+    for plant_id in &input.plant_ids {
+        store::grows::get_plant(conn, plant_id)?;
     }
-    if input
-        .details
-        .input_ph
-        .is_some_and(|ph| !(0.0..=14.0).contains(&ph))
-    {
-        return Err(ApiError::BadRequest("input_ph out of range".to_owned()));
-    }
-    if input
-        .details
-        .runoff_ph
-        .is_some_and(|ph| !(0.0..=14.0).contains(&ph))
-    {
-        return Err(ApiError::BadRequest("runoff_ph out of range".to_owned()));
-    }
+    input.validate_plants(&store::grows::list_plants(conn, grow_id)?)?;
     Ok(())
 }

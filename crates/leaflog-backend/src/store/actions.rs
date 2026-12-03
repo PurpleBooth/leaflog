@@ -6,47 +6,9 @@ use leaflog_core::grows::ActionEntry;
 use leaflog_core::grows::ActionInput;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use super::dated_rows::ACTIONS;
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
-
-/// Re-dates every entry of `grow_id` under `day_of`.
-///
-/// `day_of` maps a stored `occurred_at` to its grow day under a new
-/// anchor — the Germination pick's recompute (ticket 04), run in the
-/// pick's transaction; an unmappable timestamp aborts it before any
-/// row moves.
-///
-/// # Errors
-///
-/// Returns [`StoreError::Unparsable`] when a stored `occurred_at`
-/// does not parse, and SQLite failures as-is.
-pub fn redate(
-    tx: &Transaction<'_>,
-    grow_id: &str,
-    day_of: &dyn Fn(&str) -> Option<u16>,
-) -> Result<usize, StoreError> {
-    let rows: Vec<(String, String)> = tx
-        .prepare("SELECT id, occurred_at FROM action_log WHERE grow_id = ?1")?
-        .query_map(params![grow_id], |row| {
-            Ok((
-                row.get::<_, String>("id")?,
-                row.get::<_, String>("occurred_at")?,
-            ))
-        })?
-        .collect::<Result<_, _>>()?;
-    let stamp = now_rfc3339();
-    let mut moved = 0;
-    for (row_id, occurred_at) in rows {
-        let day =
-            day_of(&occurred_at).ok_or_else(|| StoreError::Unparsable(occurred_at.clone()))?;
-        tx.execute(
-            "UPDATE action_log SET grow_day = ?2, updated_at = ?3 WHERE id = ?1",
-            params![row_id, i64::from(day), stamp],
-        )?;
-        moved += 1;
-    }
-    Ok(moved)
-}
 
 /// Builds a stored entry from a payload; the caller supplies the
 /// derived phase and grow day.
@@ -122,11 +84,7 @@ pub fn list_for_plant(conn: &Connection, plant_id: &str) -> Result<Vec<ActionEnt
 ///
 /// Returns a [`StoreError`] on SQLite failures.
 pub fn earliest_timestamp(conn: &Connection, grow_id: &str) -> Result<Option<String>, StoreError> {
-    Ok(conn.query_row(
-        "SELECT MIN(occurred_at) FROM action_log WHERE grow_id = ?1",
-        params![grow_id],
-        |row| row.get(0),
-    )?)
+    ACTIONS.earliest_timestamp(conn, grow_id)
 }
 
 /// Lists a grow's entries, newest first, optionally filtered by type.
@@ -201,32 +159,7 @@ pub fn list_for_story(
     from: jiff::Timestamp,
     to: jiff::Timestamp,
 ) -> Result<Vec<ActionEntry>, StoreError> {
-    // The SQL window narrows the indexed grow's rows to the page's
-    // days before any row is mapped. `julianday` keeps microseconds at
-    // best, so the upper bound gets a second of slack and the exact
-    // half-open check stays in Rust.
-    let mut stmt = conn.prepare(
-        "SELECT * FROM action_log
-         WHERE grow_id = ?1
-           AND julianday(occurred_at) >= julianday(?2)
-           AND julianday(occurred_at) < julianday(?3) + 1.0 / 86400.0
-         ORDER BY occurred_at DESC, created_at DESC",
-    )?;
-    let rows = stmt.query_map(params![grow_id, from.to_string(), to.to_string()], |row| {
-        let entry = map_row(row)?;
-        // Keep fractional seconds: an entry in today's last partial
-        // second belongs in the half-open day, not after `now`.
-        let in_window = entry
-            .occurred_at
-            .parse::<jiff::Timestamp>()
-            .is_ok_and(|at| (from..to).contains(&at));
-        Ok(in_window.then_some(entry))
-    })?;
-    Ok(rows
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect())
+    ACTIONS.list_in_interval(conn, grow_id, from, to, map_row)
 }
 
 /// Fetches one entry by id.
@@ -349,38 +282,6 @@ pub fn latest_phase_change_day(
         |row| row.get(0),
     )?;
     Ok(day.and_then(|value| u16::try_from(value).ok()))
-}
-
-/// Rewrites the cached `phase` of every entry of `grow_id` from the
-/// grow day the row carries, under `phase_of` (the timeline's rule,
-/// D171).
-///
-/// Runs in the moving write's transaction. Returns the number of rows
-/// rewritten.
-///
-/// # Errors
-///
-/// Returns a [`StoreError`] on SQLite failures.
-pub fn rephase(
-    tx: &Transaction<'_>,
-    grow_id: &str,
-    phase_of: &dyn Fn(u16) -> Phase,
-) -> Result<usize, StoreError> {
-    let rows: Vec<(String, u16)> = tx
-        .prepare("SELECT id, grow_day FROM action_log WHERE grow_id = ?1")?
-        .query_map(params![grow_id], |row| {
-            Ok((row.get::<_, String>("id")?, row.get::<_, u16>("grow_day")?))
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut rewritten = 0;
-    for (row_id, day) in rows {
-        tx.execute(
-            "UPDATE action_log SET phase = ?2 WHERE id = ?1",
-            params![row_id, phase_of(day).label()],
-        )?;
-        rewritten += 1;
-    }
-    Ok(rewritten)
 }
 
 /// Maps one `action_log` row. Labels are written only by this module;

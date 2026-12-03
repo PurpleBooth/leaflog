@@ -2,6 +2,7 @@
 //! on top of [`crate::db`].
 
 pub mod actions;
+pub(crate) mod dated_rows;
 pub mod feeds;
 pub mod grows;
 pub mod photos;
