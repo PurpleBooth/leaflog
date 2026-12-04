@@ -4,6 +4,110 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-04 — one retry with a one-second pause for transient GET failures, on both sides of the API (D203)
+
+### D203: a page GET retries once, after a second, when the first attempt stalls or fails transiently (status 0, or the proxy's 502/503/504) and the backend's Supervisor GETs get the same single retry; `HaError::Unreachable` answers 503 instead of 400; writes, `notify`, the socket and the background loops keep their policies
+- What already held, and stays: the socket reconnects forever with a
+  backoff of 1 s doubling to a 60 s cap, reset after a connection that
+  authenticated, and resubscribes without backoff on a binding change
+  (D186); a 30 s heartbeat drops a socket silent for 2.5 intervals; the
+  config fetch runs on every reconnect and every 60 s and keeps the last
+  values on failure; the minute evaluator, the weekly retention pass and
+  the light auto-log log a failure and carry on (a lagged reader skips
+  the overflow); the database is one connection on WAL behind a mutex, so
+  no write ever contends; the live stream keeps the browser's native
+  `EventSource` reconnect beside a 15 s keep-alive; the story's history
+  fetch has a 4 s budget and draws an empty gap on failure; mutations
+  never retry (D180).
+- The page GET (`loader::get`, so `side_get` too): two attempts, each
+  raced against the 10 s deadline, a 1 s pause between them; the retry
+  goes to an attempt that stalled — the D180 rule — or failed
+  transiently: the request never completed (status 0: the backend
+  restarting behind the ingress proxy, a dropped connection) or the proxy
+  answered gateway-class (502/503/504; the backend's "Home Assistant
+  unreachable" is a 503). Any other status is the backend's own answer
+  and is final on the spot; the second attempt's outcome stands.
+- The Supervisor GETs (`HaBridge::get_with_retry`, used by
+  `list_entities` and `history_between`): the same shape — two
+  attempts, 1 s apart — for a transport failure or a 502/503/504 from the
+  proxy while Core restarts behind it (`HaError::is_transient`).
+  `notify` is a POST and never retries: a second delivery would
+  duplicate the notification. The config refresh keeps its own cadence.
+- Status class: `ApiError::ServiceUnavailable` (503, wrappers "Home
+  Assistant is unreachable: …" / "Home Assistant ist nicht erreichbar:
+  …") replaces the 400 that `supervisor unreachable` used to answer
+  with — a 400 says the request was wrong — and covers a gateway-class
+  Supervisor status too. The frontend's retry keys on that class.
+- Why one retry and one second: it absorbs a blip (a reset connection, a
+  502 during a proxy worker swap, the add-on's own restart seen through
+  ingress); it does not wait out a Home Assistant restart — the socket's
+  backoff, the 60 s config cadence and the page's Retry own that. No
+  jitter: one client, one add-on.
+- The cost, accepted: with the Supervisor down outright every REST GET
+  answers a second later (the chart endpoint's up-to-three history calls
+  run side by side, so it is one pause too) on paths that are degraded
+  already — charts from snapshots, the picker's banner — and the tests
+  pointed at a dead port wait those seconds too. A Supervisor that hangs
+  instead of refusing doubles a backend GET's worst case to about 61 s
+  (the 30 s client timeout twice plus the pause); the story keeps its
+  4 s budget around each call, and the page's own deadline (10 s per
+  attempt) ends the wait in the browser long before.
+- Allow: none new.
+- Pinned by: `loader.rs` `timeout_retry_tests` (six native tests,
+  including the pause count and the final-answer rule),
+  `tests/ha.rs` `rest_gets_retry_once_after_a_transient_failure`, the
+  `catalog.rs` wrapper tests.
+
+## 2026-12-03 — the Grows page absorbs the History page, becomes the landing, and carries the running grows' sparklines (D202)
+
+### D202: `/` is the Grows page — every grow's card with the history report on it (the D133 band and aggregates, the D200 run charts), named Verlauf in German — and the running grows' cards carry the D199 sparklines while the grow overview's tiles lose them
+- The `History` route, nav link and page component are gone, and so is
+  `/grows`. `GrowsPage`'s load is the grow list (`GET api/grows`, D180) and the
+  history report rides beside it through `Loader::side_get` (D193): one banner,
+  one loading line and the in-place Retry cover both — the effect that issues
+  the report is keyed on the loader's revision, and `refresh` bumps the revision
+  before it loads, so every cycle re-issues the pair and a superseded answer
+  is dropped either way. A failed report raises the banner while the cards still
+  render (the band and the aggregates wait for the report rather than show
+  zeros); a failed list keeps its cards. Creating a grow or starting the next
+  run refreshes both. The page reads: the header with "Start grow", the
+  summary band, one card per grow (status, strain, photoperiod, substrate,
+  started line, the sparklines, the accuracy facts, the run chart, "Start next
+  run"), the three yield aggregates. The band and the aggregates hide while there are no grows —
+  the zero-grows page stays the wizard and the empty line (D139) — so
+  `history.predicted_heading` and `history.empty` are deleted.
+- A card takes its name from the grow list and its accuracy from the report by
+  id; `GrowAccuracy` no longer carries `name` or `strain` — on the wire too
+  (`GET api/history` rows are `{grow_id, boundaries}`; the list has both).
+- The sparklines (D199) move off the grow overview's environment tiles onto the
+  cards of **running** grows (`GrowStatus::Active`), one per charted Role
+  (`history::RUN_CHART_ROLES`), captioned with the tile's own label; mounted
+  per card through `LazyCharts` (D200's lazy mount, a 2.5rem reserve) so the
+  landing's first paint skips the five day-history requests of every card
+  below the fold; the sixty-second per-(grow, role) cache stays. A card whose
+  day history is empty or fails shows nothing. The grow page's tiles are values again; its
+  charts stay the lazy role charts.
+- German: the combined page is **Verlauf** (`nav.grows`, `page.grows_heading`)
+  — the user's own name for it; English keeps **Grows**.
+- Supersedes D147's landing clause ("`/` remains the landing: the newest active
+  grow's dashboard" — `Landing` and `pick_landing_grow` are deleted) and moves
+  D133's page; D200's cards and D199's sparklines keep their shape.
+- Allow: none new.
+- Pinned by `leaflog-frontend` `component_tests::grows_tests` (the three page
+  states answer `/api/history` too),
+  `component_tests::history_tests::grows_page_without_grows_hides_the_history`,
+  `grows_page_report_with_data`, `grows_page_next_run_posts`,
+  `grows_page_history_error_keeps_the_cards_and_retry_heals`,
+  `history_grow_card_carries_the_run_chart_with_role_chips`; backend
+  `tests/api.rs::history_accuracy_on_a_golden_grow_and_next_run_by_reference` (rows
+  carry the id alone);
+  `component_tests::sparkline_tests::a_sparkline_with_day_history_mounts_one_captioned_chart`,
+  `a_sparkline_without_day_history_renders_nothing`,
+  `a_failed_day_history_leaves_nothing_behind`; `e2e/src/10-landing.spec.ts`,
+  `03-ingress.spec.ts`, `25-locale.spec.ts`, `30-page-layout.spec.ts`,
+  `34-sparklines.spec.ts`, `35-history-charts.spec.ts`,
+  `23-root-zone-lazy.spec.ts`.
+
 ## 2026-12-03 — the Light Cycle editor previews each phase's day (D201)
 
 ### D201: every phase's hours field on the Light Cycle editor carries a 2.5rem preview of that planned day — the lights-on staircase as a step line over the Day/Night strip — rebuilt from the validated draft as the grower types
@@ -57,7 +161,10 @@ here. Date format: YYYY-MM-DD.
 - Smallest options taken: no `ChartStyle` parameter (no axis to name, and a tile role is never a
   pH/EC pair or the Light staircase). `sparkline_is_empty` decides the mount: an empty mean renders
   no container, and a failed `GET api/grows/{id}/history?role=…&window=day` is silent — no retry
-  banner, no placeholder. The five requests fire once when `EnvDashboard` mounts; the live
+  banner, no placeholder. Since D202 the sparklines live on the running grows'
+  cards on the Grows page, captioned (`component_tests::sparkline_tests::a_sparkline_with_day_history_mounts_one_captioned_chart`,
+  `a_sparkline_without_day_history_renders_nothing`, `a_failed_day_history_leaves_nothing_behind`),
+  and the grow overview's tiles carry none. The five requests fire once when `EnvDashboard` mounts; the live
   stream rebuilds the tile props, which remounts the sparklines, so a fetched history is kept for
   sixty seconds per grow and role and a remount inside that time draws the kept picture without
   another request.
@@ -85,7 +192,7 @@ here. Date format: YYYY-MM-DD.
   Rule holds. The Gantt keeps its light row; the light staircase, feed bars and Target Bands are
   drawn as they were.
 - "Every chart" means the grow overview's Air and Root zone cards, the environment tiles'
-  sparklines (D199), the History page's run charts (D200) and the Light Cycle editor's previews
+  sparklines (D199), the Grows page's run charts (D200, D202) and the Light Cycle editor's previews
   (D201).
 - Before an option replaces one on a mounted chart, `chart::mount_chart` empties the strip
   series — under `setOption(notMerge)` ECharts keeps the stale blocks of a custom series that
@@ -1293,6 +1400,9 @@ sites unchanged.
 
 ### D147: the menu, page order, navigation and footer rework
 
+> Superseded in part by D202: `/` is now the Grows page (Grows · History
+> merged), and the History link is gone.
+
 The four-item nav (Home · History · Grows · Schedules) is replaced by a
 **two-row bench bar**: the brand wordmark — leaf mark plus "Leaflog" —
 becomes the home link inside the document's `h1`, and a full-width link
@@ -1786,6 +1896,9 @@ the series-name absence on the plain (non-ingress) path.
   a failed bindings fetch degrades to "reserved" (banner path).
 
 ### D133: the Verlauf history page becomes a dashboard — summary band first, three carded aggregates, no trailing back-link
+
+> Since D202 the band, the aggregates and the cards live on the Grows page,
+> which is the landing.
 
 - A `statband` card leads the page: grow count, average **absolute**
   flip/harvest deviation in days (always plural, one decimal, `—`

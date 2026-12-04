@@ -134,7 +134,8 @@ and:
   `state_changes()`, a broadcast of every state change the socket
   applies. `ha::socket` is the only place that speaks the Supervisor
   WebSocket dialect (auth handshake, `subscribe_entities`, ping,
-  reconnect backoff). The bridge reads HA and writes nothing;
+  reconnect backoff); its REST getters retry a transient Supervisor
+  failure once after a second (D203). The bridge reads HA and writes nothing;
   `mock-ha` is the second adapter on the other side of this seam
   (D175, D186).
 - `alerts` — every HA-sourced write and notification: environment

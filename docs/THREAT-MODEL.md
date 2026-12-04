@@ -250,7 +250,7 @@ the categories above.
 | Repudiation | No audit trail of who deleted what (single-user, minimal logs) | Accepted | revisit with multi-user, §14 |
 | Disclosure | Token never in logs or responses | Mitigated | D021, `tests/ha.rs` |
 | Disclosure | Error bodies: API errors are JSON (structure-safe); Supervisor error text is truncated to 300 chars and echoed only to the already-authenticated caller | Accepted | `ha.rs:205` |
-| DoS | Body limit 32 MiB; photo cap 25 MiB; history clamp; cheap SSE; capped reconnect backoff | Mitigated | §6.6, `app.rs:24` |
+| DoS | Body limit 32 MiB; photo cap 25 MiB; history clamp; cheap SSE; capped reconnect backoff; at most one retry per GET on either side of the API (D203) | Mitigated | §6.6, `app.rs:24` |
 | DoS | Image decompression bomb (unbounded decode) | Mitigated | dimension cap before decode, D145 (was R1) |
 | DoS | Disk exhaustion | Open | R6, see 4.4 |
 | Elevation of privilege | No app accounts, no cookies, no secrets in the browser; the WASM bundle holds nothing but UI | Mitigated (nothing to elevate) | frontend verified |

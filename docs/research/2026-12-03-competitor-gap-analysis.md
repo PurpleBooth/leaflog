@@ -98,7 +98,7 @@ Ranked by how widely the field offers the feature and how loudly users ask for i
 3. **Seed inventory and clone lineage.** HushGro manages a seed and pollen stash with family trees [S16]; Plant Manager tracks mothers, clones and a genetic tree [S17]; GrowDiaries runs breeder and seedbank databases [S11]. We have a free-text Strain label (D075). Smallest version: a "Seed packet" record (strain label, breeder, count, acquired) that plants can be started from, plus a "clone of" link between plants.
 4. **Strain reference data.** GrowDiaries ships a catalogue [S12], Kultivar ~150 strains [S19], FloraTrack builds its plan from a strain answer [S14]. Smallest version: a user-triggered CSV import (strain label, breeder, typical flower days) used only as a prior for the forecast's likely window — no bundled catalogue, no potency claims.
 5. **Harvest quality ratings.** Kultivar's smell/effect/bag appeal [S19], HushGro's aroma/effect radar [S16], GrowDiaries' quality field [S11]. Smallest version: optional 1–5 ratings on the Harvest entry, shown beside yield in History.
-6. **A report you can keep or hand over.** Kultivar's PDF Grow Report [S19], FloraTrack's PDF [S14], Verdant's "Post-Grow Learning Report" [S41]. Smallest version: a print stylesheet for the History page — the browser prints to PDF, nothing leaves the box.
+6. **A report you can keep or hand over.** Kultivar's PDF Grow Report [S19], FloraTrack's PDF [S14], Verdant's "Post-Grow Learning Report" [S41]. Smallest version: a print stylesheet for the Grows page (the history surface since D202) — the browser prints to PDF, nothing leaves the box.
 7. **Time-lapse export.** FloraTrack exports 720p free and 1080p Premium [S14]; we only play it. Smallest version: render the same-plant strip to WebM in the browser and download it.
 8. **Outdoor grows.** HushGro computes daylight from latitude [S16]; GrowBuddy sends weather alerts by ZIP [S1]. Smallest version: mark a grow Outdoor, bind HA's sun and weather entities like any other sensor (HA core entities; their integration docs were not opened), and derive the Light Cycle from the sun instead of a switch. Any cloud weather call would be HA's configuration, not ours.
 9. **Space and equipment facts.** HushGro records the growbox setup (lights, exhaust, substrate) [S16]; Grow with Jane v3.3 lets users "add your lights and equipment to your environments" [S5]. We have lamp facts only. Smallest version: three optional Facts on the grow (tent size, exhaust, substrate brand) with no coaching attached.
@@ -147,7 +147,7 @@ Fit: Local only, no principle conflict; every field optional and the summary sho
 Smallest version: Grow-level expense entries (date, category, amount, note), an auto-estimate of lamp electricity with an editable kWh price, and a "€/g" line beside dry yield.
 Size: S–M.
 Risks: Wrong wattage gives wrong money; drift into inventory pricing; currency and locale formatting between DE and EN.
-Grill questions: Is money a fact the grower wants beside the harvest, or does it turn a diary into accounting? Should electricity be computed or entered? Does cost appear on the History page across grows?
+Grill questions: Is money a fact the grower wants beside the harvest, or does it turn a diary into accounting? Should electricity be computed or entered? Does cost appear on the Grows page, across grows (the history band since D202)?
 
 **P2. Jars: cure log and inventory.**
 Proposal: After harvest, record dry and cure as jars (weight in, burp checks, RH) so a grow ends with an inventory instead of a single number.
@@ -180,14 +180,14 @@ Risks: Two timelines inside one grow complicate the forecast and Gantt; day/nigh
 Grill questions: Is a grow a space or a cohort? If it is a cohort of one photoperiod, should we refuse autoflowers in it instead? What does "Phase day" mean for an autoflower?
 
 **P5. Printable grow report.**
-Proposal: A print stylesheet turns the History page into a one-to-three-page PDF through the browser.
+Proposal: A print stylesheet turns the Grows page (D202: the history band and aggregates) into a one-to-three-page PDF through the browser.
 For: Medical users, club members in Germany, anyone who wants a paper record.
 Evidence: Kultivar PDF Grow Report [S19]; FloraTrack PDF (Premium) [S14]; Verdant "Post-Grow Learning Report" [S41].
 Fit: Local — nothing rendered server-side; self-explanatory because it is the browser's own print.
 Smallest version: `@media print` rules for History: timeline summary, charts as SVG, yield, alert counts.
 Size: S.
 Risks: Dark-theme chart colours print badly; photos could end up on paper the user did not intend.
-Grill questions: What must never appear on the printout — photos, notes? Is the report the History page or a new view? Should it also be downloadable as a file from HA?
+Grill questions: What must never appear on the printout — photos, notes? Is the report the Grows page or a new view? Should it also be downloadable as a file from HA?
 
 **P6. Harvest quality ratings.**
 Proposal: Optional 1–5 ratings on the Harvest entry (aroma, effect, bag appeal) next to wet, dry and trimmed weights.
