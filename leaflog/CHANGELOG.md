@@ -2,6 +2,24 @@
 All notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.
 
 - - -
+## 0.25.0
+
+_Released 2026-12-04._
+
+#### Features
+- (**backend**) history rows carry the grow's id alone, Supervisor GETs retry once, unreachable answers 503 (D202, D203) - (aa1b02e) - Billie Thompson
+- (**frontend**) a page GET retries once after a second on a transient failure (D203) - (565f541) - Billie Thompson
+- (**frontend**) the Grows page absorbs the History page at / and carries the running grows' sparklines (D202) - (8eb1846) - Billie Thompson
+#### Documentation
+- decisions D202 and D203 - the Grows page as the landing and the retry policy in the spec, architecture and threat model - (ca0b820) - Billie Thompson
+#### Tests
+- (**e2e**) the landing is the Grows page; sparklines live on running grows' cards (D202) - (f859dd2) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.24.0 - (c0912a2) - github-actions[bot]
+- (**version**) 0.25.0 - (79bc58a) - Billie Thompson
+
+- - -
+
 ## 0.24.0
 
 _Released 2026-12-03._
