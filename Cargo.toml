@@ -34,7 +34,7 @@ base64 = "0.22"
 # database in the binary, so zone lookups never need /usr/share/zoneinfo
 # (the scratch image ships none; without it every zone lookup fails
 # closed: no chart bands, UTC nights and grow days — D163).
-jiff = { version = "0.2", features = ["js", "tzdb-bundle-always"] }
+jiff = { version = "1.0", features = ["js", "tzdb-bundle-always"] }
 # Structured logging (D158): tracing macros on both sides of the wasm
 # boundary — stdout subscriber in the backend, devtools console layer
 # in the frontend.
