@@ -1,10 +1,11 @@
 //! The page-level request loop above the HTTP adapter (`api`): a
 //! [`Loader<T>`] owns one page load's data, loading flag, localized
 //! error and refresh revision, and [`get`] is the GET every page fetch
-//! goes through — a deadline per request, one silent retry after a
-//! stall. Mutations run through [`Loader::run`] with neither: a retried
-//! write could land twice (D180). A page's second and third GET run
-//! through [`Loader::side_get`] under the same cycle rule (D193).
+//! goes through — a deadline per request, and one retry after a pause
+//! when the first attempt stalls or fails transiently (D203). Mutations
+//! run through [`Loader::run`] with neither: a retried write could land
+//! twice (D180). A page's second and third GET run through
+//! [`Loader::side_get`] under the same cycle rule (D193).
 
 use std::fmt;
 use std::future::Future;
@@ -23,8 +24,28 @@ use crate::i18n::Locale;
 /// again (a stalled request must never pin a page).
 const REQUEST_TIMEOUT_MS: u32 = 10_000;
 
+/// The pause before the retry. A dropped connection or a gateway error
+/// from the ingress proxy is a blip — the backend restarting behind it
+/// — and a second attempt a second later usually lands; a longer wait
+/// would only delay the banner when it does not (D203).
+const RETRY_BACKOFF_MS: u32 = 1_000;
+
+/// The attempts one page GET gets, at most.
+const ATTEMPTS: u32 = 2;
+
+/// A failure a second attempt can mend (D203): the request never
+/// completed — status 0, the backend restarting behind the ingress
+/// proxy or a dropped connection — or the proxy answered gateway-class
+/// (502/503/504; the backend's own "Home Assistant unreachable" is a
+/// 503). Any other status is the backend's answer, and repeats.
+#[must_use]
+const fn transient(failure: &ApiFailure) -> bool {
+    failure.status == 0 || matches!(failure.status, 502..=504)
+}
+
 /// A page's GET: `api::get` raced against [`REQUEST_TIMEOUT_MS`] and
-/// retried once by itself when the first attempt stalls, so the page
+/// retried once by itself, after a [`RETRY_BACKOFF_MS`] pause, when the
+/// first attempt stalls or fails transiently ([`transient`]), so the page
 /// heals without a hard refresh.
 ///
 /// # Errors
@@ -42,6 +63,8 @@ pub async fn get<T: DeserializeOwned>(
     retry_once_after_timeout(
         || api::get::<T>(path),
         || TimeoutFuture::new(REQUEST_TIMEOUT_MS),
+        || TimeoutFuture::new(RETRY_BACKOFF_MS),
+        transient,
         || ApiFailure {
             status: 0,
             message: Some(
@@ -292,35 +315,48 @@ impl fmt::Debug for BusyGuard {
     }
 }
 
-/// The list recovery (ticket 02) as pure control flow: at most two
-/// attempts, each raced against a fresh deadline. A stalled attempt —
-/// [`race_timeout`] yielding `None` — is retried once by itself; any
-/// other outcome is final, and a second stall gives up with
-/// `give_up()`. Generic over the attempt and deadline factories so the
-/// timeout/retry semantics are unit-testable natively (gloo-net and
-/// gloo-timers themselves are not).
+/// The list recovery (ticket 02, D203) as pure control flow: at most
+/// [`ATTEMPTS`] attempts, each raced against a fresh deadline, a
+/// `pause()` between them. A stalled attempt — [`race_timeout`] yielding
+/// `None` — or one that fails `transient`ly is retried; any other
+/// outcome is final, and a last attempt that stalls gives up with
+/// `give_up()`. Generic over the attempt, deadline and pause factories
+/// so the timeout/retry semantics are unit-testable natively
+/// (gloo-net and gloo-timers themselves are not).
 // WASM is single-threaded; the gloo timer/request types are not `Send`
 // and `spawn_local` does not require it (same allowance as api.rs).
 #[allow(clippy::future_not_send)] // see docs/DECISIONS.md
-async fn retry_once_after_timeout<T, E, Attempt, Deadline>(
+async fn retry_once_after_timeout<T, E, Attempt, Deadline, Pause>(
     mut attempt: impl FnMut() -> Attempt,
     mut deadline: impl FnMut() -> Deadline,
+    mut pause: impl FnMut() -> Pause,
+    transient: impl Fn(&E) -> bool,
     give_up: impl FnOnce() -> E,
 ) -> Result<T, E>
 where
     Attempt: Future<Output = Result<T, E>>,
     Deadline: Future<Output = ()>,
+    Pause: Future<Output = ()>,
 {
-    for _ in 0..2 {
+    for attempt_number in 1..=ATTEMPTS {
+        if attempt_number > 1 {
+            pause().await;
+        }
         match race_timeout(attempt(), deadline()).await {
             Some(Ok(value)) => return Ok(value),
-            Some(Err(failure)) => return Err(failure),
-            // The deadline lapsed with the request still in flight:
-            // fall through to the retry — or, on the second attempt,
-            // to the give-up error.
-            None => {}
+            // The backend answered, or this was the last attempt: the
+            // failure stands.
+            Some(Err(failure)) if attempt_number == ATTEMPTS || !transient(&failure) => {
+                return Err(failure);
+            }
+            // A transient failure on the first attempt, or a stall (the
+            // deadline lapsed with the request still in flight): the
+            // retry gets one more chance.
+            Some(Err(_)) | None => {}
         }
     }
+    // Only a stall on the last attempt reaches this far; a failed
+    // attempt returned its own failure above.
     Err(give_up())
 }
 
@@ -345,11 +381,13 @@ where
 
 #[cfg(test)]
 mod timeout_retry_tests {
-    use super::retry_once_after_timeout;
+    use super::{ApiFailure, retry_once_after_timeout, transient};
     use std::cell::Cell;
     use std::future::{Future, pending, ready};
     use std::pin::Pin;
     use std::time::Duration;
+
+    type Outcome = Pin<Box<dyn Future<Output = Result<&'static str, &'static str>>>>;
 
     /// A native deadline that lapses after `ms` milliseconds (std
     /// thread + oneshot). gloo's timer is wasm-only, so the tests
@@ -372,7 +410,7 @@ mod timeout_retry_tests {
     fn stalled_first_attempt_is_retried_and_the_retry_lands() {
         let attempts = Cell::new(0_u32);
         let outcome = futures::executor::block_on(retry_once_after_timeout(
-            || -> Pin<Box<dyn Future<Output = Result<&'static str, &'static str>>>> {
+            || -> Outcome {
                 let stalled = attempts.get() == 0;
                 attempts.set(attempts.get() + 1);
                 if stalled {
@@ -382,6 +420,8 @@ mod timeout_retry_tests {
                 }
             },
             || native_deadline(1),
+            || native_deadline(1),
+            |_: &&str| false,
             || "gave up",
         ));
         assert_eq!(outcome, Ok("landed"));
@@ -394,14 +434,116 @@ mod timeout_retry_tests {
     fn kept_stalling_gives_up_after_one_retry() {
         let attempts = Cell::new(0_u32);
         let outcome = futures::executor::block_on(retry_once_after_timeout(
-            || -> Pin<Box<dyn Future<Output = Result<&'static str, &'static str>>>> {
+            || -> Outcome {
                 attempts.set(attempts.get() + 1);
                 Box::pin(pending()) // every attempt stalls
             },
             || native_deadline(1),
+            || native_deadline(1),
+            |_: &&str| false,
             || "gave up",
         ));
         assert_eq!(outcome, Err("gave up"));
         assert_eq!(attempts.get(), 2);
+    }
+
+    // A transient failure — a dropped connection, the proxy's 502 —
+    // gets the retry too, after exactly one pause (D203).
+    #[test]
+    fn transient_failure_is_retried_after_one_pause() {
+        let attempts = Cell::new(0_u32);
+        let pauses = Cell::new(0_u32);
+        let outcome = futures::executor::block_on(retry_once_after_timeout(
+            || -> Outcome {
+                let first = attempts.get() == 0;
+                attempts.set(attempts.get() + 1);
+                Box::pin(if first {
+                    ready(Err("transient"))
+                } else {
+                    ready(Ok("landed"))
+                })
+            },
+            || native_deadline(1_000),
+            || {
+                pauses.set(pauses.get() + 1);
+                native_deadline(1)
+            },
+            |failure: &&str| *failure == "transient",
+            || "gave up",
+        ));
+        assert_eq!(outcome, Ok("landed"));
+        assert_eq!(attempts.get(), 2);
+        assert_eq!(pauses.get(), 1);
+    }
+
+    // The backend's own answer — a 404, a 500 — is final: a retry
+    // would only repeat it, so there is no pause and no second attempt.
+    #[test]
+    fn a_final_failure_is_not_retried() {
+        let attempts = Cell::new(0_u32);
+        let pauses = Cell::new(0_u32);
+        let outcome = futures::executor::block_on(retry_once_after_timeout(
+            || -> Outcome {
+                attempts.set(attempts.get() + 1);
+                Box::pin(ready(Err("final")))
+            },
+            || native_deadline(1_000),
+            || {
+                pauses.set(pauses.get() + 1);
+                native_deadline(1)
+            },
+            |failure: &&str| *failure != "final",
+            || "gave up",
+        ));
+        assert_eq!(outcome, Err("final"));
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(pauses.get(), 0);
+    }
+
+    // A transient failure followed by a stall gives up with the
+    // timeout text: the retry's stall is the page's answer.
+    #[test]
+    fn transient_failure_then_a_stall_gives_up() {
+        let attempts = Cell::new(0_u32);
+        let pauses = Cell::new(0_u32);
+        let outcome = futures::executor::block_on(retry_once_after_timeout(
+            || -> Outcome {
+                let first = attempts.get() == 0;
+                attempts.set(attempts.get() + 1);
+                let attempt: Outcome = if first {
+                    Box::pin(ready(Err("transient")))
+                } else {
+                    Box::pin(pending())
+                };
+                Box::pin(attempt)
+            },
+            || native_deadline(1),
+            || {
+                pauses.set(pauses.get() + 1);
+                native_deadline(1)
+            },
+            |failure: &&str| *failure == "transient",
+            || "gave up",
+        ));
+        assert_eq!(outcome, Err("gave up"));
+        assert_eq!(attempts.get(), 2);
+        assert_eq!(pauses.get(), 1);
+    }
+
+    // The transient classes (D203): status 0 — the request never
+    // completed — and the proxy's gateway statuses; anything else is
+    // the backend's answer.
+    #[test]
+    fn transient_failures_are_transport_noise_and_gateway_statuses() {
+        let failure = |status| ApiFailure {
+            status,
+            message: None,
+        };
+        for status in [0, 502, 503, 504] {
+            assert!(transient(&failure(status)), "{status} is transient");
+        }
+        for status in [400, 401, 404, 409, 422, 500, 501, 505] {
+            assert!(!transient(&failure(status)), "{status} is final");
+        }
     }
 }
