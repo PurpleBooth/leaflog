@@ -2,6 +2,25 @@
 All notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.
 
 - - -
+## 0.26.0
+
+_Released 2026-12-04._
+
+#### Features
+- (**frontend**) the grow cards carry only their sparklines — the run chart leaves the Verlauf page (D204) - (90cf845) - Billie Thompson
+#### Build
+- (**ci**) setup-node v7, github-script v9, build-push-action v7, setup-buildx-action v4, install-action 2.90.10 - (c7de5ea) - Billie Thompson
+- (**deps**) playwright 1.65.2 - (38e6b17) - Billie Thompson
+- (**deps**) jiff 1, sha2 0.11, base64 0.23, tower-http 0.7, tokio-tungstenite 0.30, gloo-timers 0.4 - (0f0b6f5) - Billie Thompson
+- (**deps**) 48 compatible bumps in Cargo.lock - (aebb390) - Billie Thompson
+#### Miscellaneous
+- (**release**) bump version to 0.25.0 - (b954bf4) - github-actions[bot]
+- (**version**) 0.26.0 - (39bf093) - Billie Thompson
+#### Style
+- (**frontend**) rustfmt - (d023b68) - Billie Thompson
+
+- - -
+
 ## 0.25.0
 
 _Released 2026-12-04._
