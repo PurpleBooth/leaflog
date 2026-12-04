@@ -5,7 +5,7 @@
 //! numbers count **local calendar days** — DST-safe, never UTC day
 //! flips.
 
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 
 /// The fallback zone when nothing better is known.
@@ -45,7 +45,7 @@ pub fn day_number_on_date(started_on: &str, local_date: &str) -> Option<u16> {
 pub fn local_date(occurred_at_utc: &str, tz_name: &str) -> Option<String> {
     let zone = jiff::tz::TimeZone::get(tz_name).ok()?;
     let timestamp: jiff::Timestamp = occurred_at_utc.parse().ok()?;
-    let occurred: Zoned = timestamp.to_zoned(zone);
+    let occurred: ZonedDateTime = timestamp.to_zoned_datetime(zone);
     Some(occurred.date().to_string())
 }
 
@@ -55,7 +55,7 @@ pub fn local_date(occurred_at_utc: &str, tz_name: &str) -> Option<String> {
 #[must_use]
 pub fn local_datetime_minutes_now(tz_name: &str) -> Option<String> {
     let zone = jiff::tz::TimeZone::get(tz_name).ok()?;
-    let now = jiff::Timestamp::now().to_zoned(zone);
+    let now = jiff::Timestamp::now().to_zoned_datetime(zone);
     Some(format!(
         "{}T{:02}:{:02}",
         now.date(),
@@ -92,7 +92,7 @@ impl QuietHours {
 #[must_use]
 pub fn local_wall_minutes_now(tz_name: &str) -> Option<u32> {
     let zone = jiff::tz::TimeZone::get(tz_name).ok()?;
-    let now: Zoned = jiff::Timestamp::now().to_zoned(zone);
+    let now: ZonedDateTime = jiff::Timestamp::now().to_zoned_datetime(zone);
     Some(u32::from(now.hour().cast_unsigned()) * 60 + u32::from(u8::try_from(now.minute()).ok()?))
 }
 

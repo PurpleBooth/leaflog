@@ -63,8 +63,8 @@ pub fn schedule_light_periods(
         return Vec::new();
     };
     let (Ok(from_zoned), Ok(to_zoned)) = (
-        jiff::Timestamp::from_second(from_epoch).map(|ts| ts.to_zoned(zone.clone())),
-        jiff::Timestamp::from_second(to_epoch).map(|ts| ts.to_zoned(zone.clone())),
+        jiff::Timestamp::from_second(from_epoch).map(|ts| ts.to_zoned_datetime(zone.clone())),
+        jiff::Timestamp::from_second(to_epoch).map(|ts| ts.to_zoned_datetime(zone.clone())),
     ) else {
         return Vec::new();
     };
@@ -95,7 +95,9 @@ pub fn schedule_light_periods(
                 forecast::phase_at(windows, i64::from(day_number)),
                 photoperiod,
             )
-            && let Ok(on_zoned) = day.at(on_hour, on_minute, 0, 0).to_zoned(zone.clone())
+            && let Ok(on_zoned) = day
+                .at(on_hour, on_minute, 0, 0)
+                .to_zoned_datetime(zone.clone())
             && let Ok(off_zoned) = on_zoned.checked_add(jiff::Span::new().hours(i64::from(hours)))
         {
             let start = on_zoned.timestamp().as_second().max(from_epoch);

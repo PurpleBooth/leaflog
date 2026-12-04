@@ -286,7 +286,7 @@ pub fn phase_spans(started_on: &str, tz_name: &str, windows: &[PhaseWindow]) -> 
         let Ok(day) = start.checked_add(jiff::Span::new().days(window.likely_start)) else {
             continue;
         };
-        let Ok(midnight) = day.at(0, 0, 0, 0).to_zoned(zone.clone()) else {
+        let Ok(midnight) = day.at(0, 0, 0, 0).to_zoned_datetime(zone.clone()) else {
             continue;
         };
         spans.push(PhaseSpan {

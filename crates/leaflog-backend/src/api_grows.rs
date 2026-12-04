@@ -855,7 +855,7 @@ fn normalize_photo_time(value: &str, tz: &str) -> Result<String, ApiError> {
     let zone = jiff::tz::TimeZone::get(tz)
         .map_err(|_| ApiError::BadRequest("invalid timezone".to_owned()))?;
     let zoned = civil
-        .to_zoned(zone)
+        .to_zoned_datetime(zone)
         .map_err(|_| ApiError::BadRequest("invalid capture date".to_owned()))?;
     Ok(zoned.timestamp().to_string())
 }

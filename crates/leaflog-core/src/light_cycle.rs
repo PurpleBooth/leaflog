@@ -488,7 +488,7 @@ pub fn observed_cycle(
         }
         lit_secs += length;
         if let Ok(stamp) = jiff::Timestamp::from_second(start) {
-            let local = stamp.to_zoned(zone.clone());
+            let local = stamp.to_zoned_datetime(zone.clone());
             let minute = i64::from(local.hour()) * 60 + i64::from(local.minute());
             first_lit_per_day
                 .entry(local.date().to_string())

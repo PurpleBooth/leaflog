@@ -169,7 +169,7 @@ fn photo_dates(all_photos: &[Photo], timezone: &str) -> Vec<String> {
 fn page_window(query: &StoryQuery, zone: &TimeZone) -> Result<(Date, Date, Timestamp), ApiError> {
     let now = Timestamp::now();
     let tomorrow = now
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .date()
         .tomorrow()
         .map_err(invalid_date)?;
@@ -212,7 +212,7 @@ fn invalid_date(_: jiff::Error) -> ApiError {
 
 fn midnight(date: Date, zone: &TimeZone) -> Result<Timestamp, ApiError> {
     date.at(0, 0, 0, 0)
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .map(|zoned| zoned.timestamp())
         .map_err(invalid_date)
 }
