@@ -1,6 +1,5 @@
 {
   "nav": {
-    "history": "History",
     "grows": "Grows",
     "main": "Main",
     "schedules": "Schedules",
@@ -8,7 +7,6 @@
   },
   "page": {
     "footer_privacy": "Runs locally on your Home Assistant — no cloud, no telemetry.",
-    "history_heading": "History",
     "grows_heading": "Grows",
     "edit_heading": "Edit grow",
     "loading": "Loading…",
@@ -231,7 +229,6 @@
     "duration": "{{ count }}d"
   },
   "history": {
-    "predicted_heading": "Predicted vs actual",
     "plan_accuracy": "Plan accuracy",
     "stat_runs": "Grows",
     "stat_deviation": "Avg. deviation",
@@ -241,7 +238,6 @@
     "no_boundaries": "no flip or harvest logged yet",
     "day_line": "day {{ actual }} (planned {{ planned }}, {{ delta }})",
     "start_next_run": "Start next run",
-    "empty": "No grows yet — history builds itself as grows finish.",
     "yield_by_label": "Yield by label",
     "yield_by_substrate": "Yield by substrate",
     "nothing_weighed": "Nothing weighed yet.",

@@ -1,6 +1,7 @@
 // Component tests for the grows surfaces (D139): the overview page's
-// empty/list/error states, a timeline card with and without facts,
-// and GrowForm's schedule select with and without schedules.
+// empty/list/error states (its load cycle also covers the history
+// report since D202), a timeline card with and without facts, and
+// GrowForm's schedule select with and without schedules.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -10,6 +11,9 @@ use leaflog_core::actions::ActionDetails;
 use leaflog_core::actions::ActionType;
 use leaflog_core::grows::PhotoperiodType;
 use leaflog_core::grows::{ActionEntry, GrowStatus};
+
+const EMPTY_REPORT: &str =
+    r#"{"accuracy":[],"yield_by_label":[],"yield_by_substrate":[],"yield_by_feed_schedule":[]}"#;
 
 fn grow_json(id: &str, name: &str) -> String {
     format!(
@@ -46,6 +50,9 @@ async fn grows_page_empty_state_without_data() {
         if method == "GET" && url.ends_with("/api/grows") {
             return (200, "[]".to_string());
         }
+        if method == "GET" && url.ends_with("/api/history") {
+            return (200, EMPTY_REPORT.to_owned());
+        }
         (404, String::new())
     });
     let mount = Mounted::new(move || {
@@ -78,6 +85,9 @@ async fn grows_page_lists_grows_with_data() {
                 ),
             );
         }
+        if method == "GET" && url.ends_with("/api/history") {
+            return (200, EMPTY_REPORT.to_owned());
+        }
         (404, String::new())
     });
     let mount = Mounted::new(move || {
@@ -102,9 +112,15 @@ async fn grows_page_lists_grows_with_data() {
 #[wasm_bindgen_test]
 async fn grows_page_error_banner_and_retry() {
     fresh_environment();
+    // Both requests of the cycle are issued together (D202), so the
+    // report answers and the list's failure is the page's alone
+    // (history_tests covers the report's own failure).
     let _stub = FetchStub::new(|method, url, _body| {
         if method == "GET" && url.ends_with("/api/grows") {
             return (500, "boom".to_string());
+        }
+        if method == "GET" && url.ends_with("/api/history") {
+            return (200, EMPTY_REPORT.to_owned());
         }
         (404, String::new())
     });

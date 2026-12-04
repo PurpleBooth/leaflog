@@ -1,6 +1,8 @@
-//! History page (spec §4.15): predicted-vs-actual accuracy across
-//! grows, yield aggregates by strain label / substrate / feed
-//! template, and one-tap "start next run".
+//! The history views (spec §4.15), which live on the Grows page (D202):
+//! the summary band, each grow's predicted-vs-actual accuracy and run
+//! chart, the yield aggregates by strain label / substrate / feed
+//! template, one-tap "start next run" on every card, and the per-plant
+//! view.
 
 use leptos::prelude::*;
 use leptos_i18n::td_string;
@@ -17,7 +19,7 @@ use crate::labels::action_label_for_kind;
 use crate::loader::{Loader, get};
 use crate::route_href;
 use crate::ui;
-use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid};
+use crate::ui::{CardTitle, EmptyState, Fact, FactGrid};
 use leaflog_core::grows::{Plant, PlantInput};
 use leaflog_core::history::YieldAggregate;
 use leaflog_core::role::Role;
@@ -36,15 +38,12 @@ pub struct BoundaryAccuracy {
     pub delta_days: i64,
 }
 
-/// Accuracy of one grow.
+/// Accuracy of one grow; the Grows page matches it to the grow list
+/// row by id, so it carries no name of its own.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GrowAccuracy {
     /// Grow id.
     pub grow_id: String,
-    /// Grow name.
-    pub name: String,
-    /// The grow's strain label, when it has one (display only, D075).
-    pub strain: Option<String>,
     /// Comparisons.
     pub boundaries: Vec<BoundaryAccuracy>,
 }
@@ -132,38 +131,16 @@ fn summary(report: &HistoryReport) -> SummaryStats {
     }
 }
 
-/// The history page.
+/// The dashboard band above the grow cards (D133): runs, mean plan
+/// deviation, summed harvest — the facts register scaled to page
+/// figures. Fed by the page's report signal so a refresh or a locale
+/// swap re-renders it in place.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
-pub fn HistoryPage() -> impl IntoView {
+pub fn HistoryBand(report: Signal<HistoryReport>) -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();
-    let history = Loader::new(i18n, move || get::<HistoryReport>(i18n, "api/history"));
-    let report = Signal::derive(move || history.data().get().unwrap_or_default());
-    let error = history.error();
-
-    Effect::new(move |_| history.load());
-
-    let next_run = move |grow_id: &str| {
-        let grow_id = grow_id.to_owned();
-        history.run(
-            async move {
-                api::post_empty::<serde_json::Value>(&format!("api/grows/{grow_id}/next-run")).await
-            },
-            move |_| history.refresh(),
-        );
-    };
-
     view! {
-        <section>
-            <ui::PageHeader>
-                <h2>{t!(i18n, page.history_heading)}</h2>
-            </ui::PageHeader>
-            <ErrorIf error />
-
-            // The dashboard band: runs, mean plan deviation, summed
-            // harvest — the facts register scaled to page figures.
-            {move || {
+        {move || {
                 let stats = summary(&report.get());
                 let locale = i18n.get_locale();
                 let style = crate::decimal_style(locale);
@@ -217,106 +194,81 @@ pub fn HistoryPage() -> impl IntoView {
                     </div>
                 }
             }}
-
-            <h3>{t!(i18n, history.predicted_heading)}</h3>
-            // One column: the accuracy cards are wide rows of labelled
-            // figures, and a half-width card under the full-width stat
-            // band left the band edges ragged.
-            <ul class="grid grid-cols-1 gap-4">
-                {move || {
-                    report
-                        .get()
-                        .accuracy
-                        .into_iter()
-                        .map(|row| {
-                            let grow_id = row.grow_id.clone();
-                            view! {
-                                <li class=ui::card()>
-                                    <div class="flex flex-wrap items-baseline gap-2">
-                                        <strong>
-                                            <A href=route_href(&format!("/grows/{}", row.grow_id))>
-                                                {row.name.clone()}
-                                            </A>
-                                        </strong>
-                                        {row.strain.clone().map(|strain| view! { <Chip>{strain}</Chip> })}
-                                    </div>
-                                    // One fact per card until a flip or
-                                    // harvest lands: the auto-fill grid
-                                    // would cram it into a 10rem column.
-                                    <FactGrid single=row.boundaries.is_empty()>
-                                        {row.boundaries.is_empty().then(|| {
-                                            view! {
-                                                <Fact label=Signal::derive(move || {
-                                                    t_string!(i18n, history.plan_accuracy).into_owned()
-                                                })>{t!(i18n, history.no_boundaries)}</Fact>
-                                            }
-                                        })}
-                                        {row
-                                            .boundaries
-                                            .into_iter()
-                                            .map(|boundary| {
-                                                view! {
-                                                    <Fact label=Signal::derive(move || {
-                                                        action_label_for_kind(
-                                                            i18n.get_locale(),
-                                                            &boundary.boundary,
-                                                        )
-                                                    })>
-                                                        {t_string!(
-                                                            i18n,
-                                                            history.day_line,
-                                                            actual = boundary.actual_day.to_string(),
-                                                            planned = boundary.predicted_day.to_string(),
-                                                            delta = format!("{:+}", boundary.delta_days),
-                                                        )}
-                                                    </Fact>
-                                                }
-                                            })
-                                            .collect::<Vec<_>>()}
-                                    </FactGrid>
-                                    <RunChart grow_id=grow_id.clone() />
-                                    <div class="flex flex-wrap gap-2 mt-4">
-                                        <button class="btn btn-sm" on:click=move |_| next_run(&grow_id)>
-                                            {t!(i18n, history.start_next_run)}
-                                        </button>
-                                    </div>
-                                </li>
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                }}
-            </ul>
-            <Show when=move || report.get().accuracy.is_empty()>
-                <EmptyState>{t!(i18n, history.empty)}</EmptyState>
-            </Show>
-
-            // mt-4 keeps the 1rem band rhythm; flush cards put two
-            // rounded corners against each other, which reads as a
-            // dark notch between the bands.
-            <div class="grid gap-4 lg:grid-cols-3 mt-4">
-                <Aggregate
-                    title=Signal::derive(move || t_string!(i18n, history.yield_by_label).into_owned())
-                    rows=Signal::derive(move || report.get().yield_by_label)
-                />
-                <Aggregate
-                    title=Signal::derive(move || t_string!(i18n, history.yield_by_substrate).into_owned())
-                    rows=Signal::derive(move || report.get().yield_by_substrate)
-                />
-                <Aggregate
-                    title=Signal::derive(move || {
-                        t_string!(i18n, history.yield_by_feed_schedule).into_owned()
-                    })
-                    rows=Signal::derive(move || report.get().yield_by_feed_schedule)
-                />
-            </div>
-        </section>
     }
 }
 
-/// One yield-aggregate table, carded so the three groupings sit as
-/// one band. The title arrives as a signal so a locale swap
-/// re-translates it alongside the rows.
-const RUN_CHART_ROLES: [Role; 5] = [
+/// One grow's plan accuracy (D133): a fact per logged boundary, or
+/// the single "nothing logged yet" fact until the first flip or
+/// harvest lands.
+#[component]
+pub fn BoundaryFacts(boundaries: Vec<BoundaryAccuracy>) -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        // One fact per card until a flip or harvest lands: the
+        // auto-fill grid would cram it into a 10rem column.
+        <FactGrid single=boundaries.is_empty()>
+            {boundaries.is_empty().then(|| {
+                view! {
+                    <Fact label=Signal::derive(move || {
+                        t_string!(i18n, history.plan_accuracy).into_owned()
+                    })>{t!(i18n, history.no_boundaries)}</Fact>
+                }
+            })}
+            {boundaries
+                .into_iter()
+                .map(|boundary| {
+                    let label = Signal::derive(move || {
+                        action_label_for_kind(i18n.get_locale(), &boundary.boundary)
+                    });
+                    view! {
+                        <Fact label>
+                            {t_string!(
+                                i18n,
+                                history.day_line,
+                                actual = boundary.actual_day.to_string(),
+                                planned = boundary.predicted_day.to_string(),
+                                delta = format!("{:+}", boundary.delta_days),
+                            )}
+                        </Fact>
+                    }
+                })
+                .collect::<Vec<_>>()}
+        </FactGrid>
+    }
+}
+
+/// The three yield aggregates (D133), carded so they sit as one band
+/// beneath the grow cards.
+#[component]
+pub fn YieldAggregates(report: Signal<HistoryReport>) -> impl IntoView {
+    let i18n = use_i18n();
+    // mt-4 keeps the 1rem band rhythm; flush cards put two rounded
+    // corners against each other, which reads as a dark notch between
+    // the bands.
+    view! {
+        <div class="grid gap-4 lg:grid-cols-3 mt-4">
+            <Aggregate
+                title=Signal::derive(move || t_string!(i18n, history.yield_by_label).into_owned())
+                rows=Signal::derive(move || report.get().yield_by_label)
+            />
+            <Aggregate
+                title=Signal::derive(move || t_string!(i18n, history.yield_by_substrate).into_owned())
+                rows=Signal::derive(move || report.get().yield_by_substrate)
+            />
+            <Aggregate
+                title=Signal::derive(move || {
+                    t_string!(i18n, history.yield_by_feed_schedule).into_owned()
+                })
+                rows=Signal::derive(move || report.get().yield_by_feed_schedule)
+            />
+        </div>
+    }
+}
+
+/// The roles a grow card's charts cover: the environment strip's
+/// five tiles, in strip order — the run chart's chips (D200) and the
+/// running card's sparklines (D199, D202).
+pub const RUN_CHART_ROLES: [Role; 5] = [
     Role::Temperature,
     Role::Humidity,
     Role::Vpd,
@@ -327,7 +279,7 @@ const RUN_CHART_ROLES: [Role; 5] = [
 /// One grow's whole run (D200): the role switches under the chart,
 /// the window stays "run".
 #[component]
-fn RunChart(grow_id: String) -> impl IntoView {
+pub fn RunChart(grow_id: String) -> impl IntoView {
     let grow_id = StoredValue::new(grow_id);
     view! {
         <LazyCharts reserve="min-h-[20rem]">
@@ -385,6 +337,9 @@ fn RunRoleChips(role: RwSignal<Role>) -> impl IntoView {
     }
 }
 
+/// One yield-aggregate table, carded so the three groupings sit as
+/// one band. The title arrives as a signal so a locale swap
+/// re-translates it alongside the rows.
 #[component]
 fn Aggregate(title: Signal<String>, rows: Signal<Vec<YieldAggregate>>) -> impl IntoView {
     let units = crate::presentation_units();
@@ -694,8 +649,6 @@ mod tests {
         let report = HistoryReport {
             accuracy: vec![GrowAccuracy {
                 grow_id: "g1".to_owned(),
-                name: "One".to_owned(),
-                strain: None,
                 boundaries: vec![boundary(-4), boundary(6)],
             }],
             ..HistoryReport::default()
