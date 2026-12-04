@@ -17,27 +17,29 @@ test.describe('german-forced browser', () => {
     const name = uniqueName('E2E Deutsche Anbau');
     await createGrow(request, name);
 
-    await page.goto(url('/grows'));
+    await page.goto(url('/'));
 
     // Navigation labels (catalog nav.*): the bench bar carries the
     // three sections — no Home link since the nav rework (the brand
-    // wordmark is the home link).
+    // wordmark is the home link), and since D202 the grows page and
+    // the history page are one page under its German name.
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
     await expect(
-      nav.getByRole('link', { name: 'Anbauten', exact: true }),
+      nav.getByRole('link', { name: 'Verlauf', exact: true }),
     ).toBeVisible();
     await expect(
       nav.getByRole('link', { name: 'Düngepläne', exact: true }),
     ).toBeVisible();
     await expect(
-      nav.getByRole('link', { name: 'Verlauf', exact: true }),
-    ).toBeVisible();
+      nav.getByRole('link', { name: 'Anbauten', exact: true }),
+    ).toHaveCount(0);
     await expect(
       nav.getByRole('link', { name: 'Startseite', exact: true }),
     ).toHaveCount(0);
 
     // Page heading (catalog page.grows_heading).
-    await expect(page.getByRole('heading', { name: 'Anbauten' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verlauf', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Anbauten', exact: true })).toHaveCount(0);
 
     // The page action (catalog grows.start_grow)…
     await expect(
@@ -125,8 +127,9 @@ test.describe('german-forced browser', () => {
 
     // The Grows page is the landing fallback for a grow-less instance
     // (nav rework 2026-11-22); sibling specs create grows in the
-    // shared throwaway DB, so pin the empty list for this page alone
-    // to reach it.
+    // shared throwaway DB, so pin the empty list to reach the empty
+    // banner, then unpin it for the history surfaces, which only
+    // render once a grow exists (D202).
     await page.route('**/api/grows', (route) =>
       route.fulfill({
         status: 200,
@@ -144,7 +147,6 @@ test.describe('german-forced browser', () => {
     // The Grows page's empty banner (catalog grows.empty) and the
     // footer (catalog page.*): privacy line, version stamp and the
     // live backend status line.
-    await page.goto(url('/grows'));
     await expect(
       page.getByText('Noch keine Anbauten — starte deinen ersten.'),
     ).toBeVisible();
@@ -154,17 +156,15 @@ test.describe('german-forced browser', () => {
     ).toBeVisible();
     await expect(footer.getByText(/\bv[0-9]/)).toBeVisible();
     await expect(footer.getByText('Funktioniert')).toBeVisible();
+    await expect(page.locator('[data-testid="history-summary"]')).toHaveCount(0);
 
-    // The history report: predicted-vs-actual heading plus, since
-    // earlier specs leave grows behind, the per-row accuracy terms
-    // and the keyed aggregate headings/table headers (catalog
-    // history.*). The grow-less empty line and the "nothing weighed"
-    // fallbacks only render on a fresh instance and are pinned via
-    // their absence in the English sweep below.
-    await page.goto(url('/history'));
-    await expect(
-      page.getByRole('heading', { name: 'Prognose und Ist' }),
-    ).toBeVisible();
+    // The history report on the same page: since earlier specs leave
+    // grows behind, the per-row accuracy terms and the keyed
+    // aggregate headings/table headers (catalog history.*). The
+    // "nothing weighed" fallbacks only render on a fresh instance
+    // and are pinned via their absence in the English sweep below.
+    await page.unroute('**/api/grows');
+    await page.goto(url('/'));
     await expect(page.getByText('Plan-Genauigkeit').first()).toBeVisible();
     await expect(
       page.getByText('noch kein Flip und keine Ernte eingetragen').first(),
@@ -186,8 +186,8 @@ test.describe('german-forced browser', () => {
     ).toBeVisible();
 
     // The dashboard band above the aggregates (history.stat_*):
-    // scoped to the band, since the nav link and a table header
-    // reuse the word "Anbauten".
+    // scoped to the band, since a table header reuses the word
+    // "Anbauten".
     const band = page.locator('[data-testid="history-summary"]');
     await expect(band.getByText('Anbauten', { exact: true })).toBeVisible();
     await expect(band.getByText('Ø Abweichung', { exact: true })).toBeVisible();
@@ -203,9 +203,6 @@ test.describe('german-forced browser', () => {
     ).toHaveCount(0);
     await expect(
       page.getByText(/no cloud, no telemetry/),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('heading', { name: 'Predicted vs actual' }),
     ).toHaveCount(0);
     await expect(page.getByText('Nothing weighed yet.')).toHaveCount(0);
   });
@@ -255,17 +252,18 @@ test.describe('default locale', () => {
     const name = uniqueName('E2E English Grow');
     await createGrow(request, name);
 
-    await page.goto(url('/grows'));
+    await page.goto(url('/'));
 
     // The bench-bar nav (nav rework 2026-11-22) has no Home link;
-    // assert the three section links, one localised to de by the
-    // forced-german spec above.
-    await expect(
-      page.getByRole('link', { name: 'History', exact: true }),
-    ).toBeVisible();
+    // assert the section links, one localised to de by the
+    // forced-german spec above. The History link is gone since D202:
+    // the Grows page carries the history.
     await expect(
       page.getByRole('link', { name: 'Grows', exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'History', exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Grows', exact: true })).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Start a grow' }),
@@ -282,8 +280,8 @@ test.describe('default locale', () => {
     // grows empty copy and history report keep their English strings.
     // The ingress spike is a debug-only page since D124.
     // The Grows page is the landing fallback for a grow-less instance
-    // (nav rework 2026-11-22); pin the empty list for this page alone
-    // to reach it.
+    // (nav rework 2026-11-22); pin the empty list to reach the empty
+    // banner, then unpin it for the history surfaces (D202).
     await page.route('**/api/grows', (route) =>
       route.fulfill({
         status: 200,
@@ -296,7 +294,6 @@ test.describe('default locale', () => {
 
     // The Grows page's empty banner and the footer (catalog page.*):
     // privacy line, version stamp and the live backend status line.
-    await page.goto(url('/grows'));
     await expect(
       page.getByText('No grows yet — start your first one.'),
     ).toBeVisible();
@@ -306,11 +303,11 @@ test.describe('default locale', () => {
     ).toBeVisible();
     await expect(footer.getByText(/\bv[0-9]/)).toBeVisible();
     await expect(footer.getByText('Healthy')).toBeVisible();
+    await expect(page.locator('[data-testid="history-summary"]')).toHaveCount(0);
 
-    await page.goto(url('/history'));
-    await expect(
-      page.getByRole('heading', { name: 'Predicted vs actual' }),
-    ).toBeVisible();
+    // The history report renders on the same page once a grow exists.
+    await page.unroute('**/api/grows');
+    await page.goto(url('/'));
     await expect(page.getByText('Plan accuracy').first()).toBeVisible();
     await expect(
       page.getByText('no flip or harvest logged yet').first(),
@@ -327,9 +324,7 @@ test.describe('default locale', () => {
 
     // And no German leaks through — including the grow-less fallback
     // lines this shared-DB run can never render.
-    await expect(
-      page.getByRole('heading', { name: 'Prognose und Ist' }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Verlauf', exact: true })).toHaveCount(0);
     await expect(page.getByText('Noch nichts gewogen.')).toHaveCount(0);
     await expect(page.getByText(/Noch keine Anbauten/)).toHaveCount(0);
   });

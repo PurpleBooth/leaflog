@@ -16,8 +16,10 @@ test('served shell carries the runtime ingress base', async ({ page }) => {
 test('nav links stay inside the ingress prefix', async ({ page }) => {
   await page.goto(url('/'));
   const nav = page.locator('nav[aria-label="Main"]');
+  // The Grows page is the home route (D202), so its link and the
+  // brand both target the prefixed root.
   const grows = nav.getByRole('link', { name: 'Grows' });
-  await expect(grows).toHaveAttribute('href', url('/grows'));
+  await expect(grows).toHaveAttribute('href', url('/'));
 
   // The brand wordmark itself is the home link (nav rework
   // 2026-11-22); it must also carry the ingress prefix.

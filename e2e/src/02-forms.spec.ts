@@ -41,9 +41,9 @@ test('seedbank: the page and its nav entry are gone', async ({ page }) => {
   await expect(page.getByLabel('Seeds *', { exact: true })).toHaveCount(0);
 });
 
-test('grow: create from the grows page', async ({ page }) => {
+test('grow: create from the Grows page', async ({ page }) => {
   const name = uniqueName('E2E Grow');
-  await page.goto(url('/grows'));
+  await page.goto(url('/'));
   await page.getByRole('button', { name: 'Start a grow' }).click();
   await page.getByLabel('Name *', { exact: true }).fill(name);
   await page.getByLabel('Started (seed/clone) *').fill('2026-02-01');
