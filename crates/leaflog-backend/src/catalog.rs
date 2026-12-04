@@ -66,6 +66,12 @@ pub enum Message<'a> {
         /// English detail text.
         detail: &'a str,
     },
+    /// The standard 503 wrapper (Home Assistant unreachable); the
+    /// detail stays English.
+    ServiceUnavailable {
+        /// English detail text.
+        detail: &'a str,
+    },
     /// The environment-alert notification title.
     EnvAlertTitle,
     /// The environment-alert body; the alert kind and the grow name
@@ -115,6 +121,9 @@ pub fn render(message: Message<'_>, locale: Locale) -> String {
         (Locale::En, Message::BadRequest { detail }) => format!("bad request: {detail}"),
         (Locale::En, Message::Conflict { detail }) => format!("conflict: {detail}"),
         (Locale::En, Message::Internal { detail }) => format!("internal error: {detail}"),
+        (Locale::En, Message::ServiceUnavailable { detail }) => {
+            format!("Home Assistant is unreachable: {detail}")
+        }
         (Locale::En, Message::EnvAlertTitle) => "Leaflog environment".to_owned(),
         (Locale::En, Message::EnvAlertBody { kind, grow_name }) => {
             format!("Leaflog: {kind} out of band in \"{grow_name}\" — check the panel.")
@@ -123,6 +132,9 @@ pub fn render(message: Message<'_>, locale: Locale) -> String {
         (Locale::De, Message::BadRequest { detail }) => format!("Ungültige Anfrage: {detail}"),
         (Locale::De, Message::Conflict { detail }) => format!("Konflikt: {detail}"),
         (Locale::De, Message::Internal { detail }) => format!("Interner Fehler: {detail}"),
+        (Locale::De, Message::ServiceUnavailable { detail }) => {
+            format!("Home Assistant ist nicht erreichbar: {detail}")
+        }
         (Locale::De, Message::EnvAlertTitle) => "Leaflog-Umgebung".to_owned(),
         (Locale::De, Message::EnvAlertBody { kind, grow_name }) => {
             format!(
@@ -177,6 +189,24 @@ mod tests {
                 Locale::De
             ),
             "Interner Fehler: sqlite busy"
+        );
+        assert_eq!(
+            render(
+                Message::ServiceUnavailable {
+                    detail: "supervisor unreachable: connection refused"
+                },
+                Locale::En
+            ),
+            "Home Assistant is unreachable: supervisor unreachable: connection refused"
+        );
+        assert_eq!(
+            render(
+                Message::ServiceUnavailable {
+                    detail: "supervisor error 503: starting"
+                },
+                Locale::De
+            ),
+            "Home Assistant ist nicht erreichbar: supervisor error 503: starting"
         );
     }
 

@@ -29,15 +29,13 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/grows/{id}/next-run", post(next_run))
 }
 
-/// Predicted-vs-actual accuracy for one grow.
+/// Predicted-vs-actual accuracy for one grow. The row carries the
+/// grow's id alone: the client joins it to the grow list, which has
+/// the name and the strain label (D202).
 #[derive(Debug, Serialize)]
 pub struct GrowAccuracy {
     /// Grow id.
     pub grow_id: String,
-    /// Grow name.
-    pub name: String,
-    /// The grow's strain label (display only, D075), when it has one.
-    pub strain: Option<String>,
     /// The logged-boundary comparisons (empty until a flip or harvest
     /// is logged).
     pub boundaries: Vec<BoundaryAccuracy>,
@@ -99,8 +97,6 @@ async fn history(State(state): State<AppState>) -> Result<Json<HistoryReport>, A
                 let windows = leaflog_core::forecast::forecast(&input);
                 accuracy.push(GrowAccuracy {
                     grow_id: grow.id.clone(),
-                    name: grow.name.clone(),
-                    strain: label.clone(),
                     boundaries: boundary_accuracy(&windows, &actuals),
                 });
 

@@ -49,6 +49,11 @@ pub enum ApiError {
     /// Something unexpected broke; the message is safe to show.
     #[error("internal error: {0}")]
     Internal(String),
+    /// Home Assistant is unreachable or restarting behind the
+    /// Supervisor: the request was fine, the answer has to wait. The
+    /// page's GET policy gives this class one more attempt (D203).
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
 }
 
 impl ApiError {
@@ -60,6 +65,7 @@ impl ApiError {
             Self::BadRequest(detail) => Message::BadRequest { detail },
             Self::Conflict(detail) => Message::Conflict { detail },
             Self::Internal(detail) => Message::Internal { detail },
+            Self::ServiceUnavailable(detail) => Message::ServiceUnavailable { detail },
         }
     }
 }
@@ -71,6 +77,7 @@ impl IntoResponse for ApiError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         };
         // The wrapper phrase follows the HA language (D112); the
         // detail payload stays English.

@@ -10,7 +10,8 @@
 //! and the auto-capture path read from. The bridge is
 //! offline-tolerant: with the Supervisor unreachable everything else
 //! keeps working and the socket reconnects with exponential backoff
-//! and a ping heartbeat. The bridge never writes to the database; it
+//! and a ping heartbeat; the REST getters get one retry after a
+//! pause when the Supervisor fails them transiently (D203). The bridge never writes to the database; it
 //! reports state changes through [`HaBridge::state_changes`] and the
 //! alerts module writes the auto-log entries (D187).
 //!
@@ -130,6 +131,20 @@ pub enum HaError {
     },
 }
 
+impl HaError {
+    /// Whether a second attempt can mend this failure (D203): the
+    /// Supervisor was unreachable, or its proxy answered gateway-class
+    /// (502/503/504) while Home Assistant restarts behind it. Any other
+    /// status is Home Assistant's own answer, and repeats.
+    #[must_use]
+    pub const fn is_transient(&self) -> bool {
+        match self {
+            Self::Unreachable(_) => true,
+            Self::Status { status, .. } => matches!(status, 502..=504),
+        }
+    }
+}
+
 /// Handle to the running bridge: cheap to clone, safe to share.
 #[derive(Clone, Debug)]
 pub struct HaBridge {
@@ -167,6 +182,16 @@ const HEARTBEAT: Duration = Duration::from_secs(30);
 /// never blocks on one: a subscriber that falls further behind skips
 /// the overflow and carries on.
 const STATE_CHANGE_BUFFER: usize = 256;
+
+/// The attempts one idempotent REST GET gets when the first fails
+/// transiently, and the pause before the next (D203). One more try
+/// after a second absorbs a Supervisor proxy blip — a dropped
+/// connection, or a 502/503/504 while Core restarts behind the proxy —
+/// without making every caller wait out a restart: the socket's own
+/// backoff and the page's Retry own that. POSTs (`notify`) never
+/// retry: a second delivery would duplicate the notification.
+const REST_ATTEMPTS: u32 = 2;
+const REST_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 impl HaBridge {
     /// Spawns the bridge (socket adapter) for `base_url` (for example
@@ -309,18 +334,7 @@ impl HaBridge {
             .send()
             .await
             .map_err(|error| HaError::Unreachable(error.to_string()))?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let message = response
-                .text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect();
-            return Err(HaError::Status { status, message });
-        }
-        Ok(())
+        Self::ensure_success(response).await.map(|_| ())
     }
 
     /// Tells the socket to track exactly this set of entities (the
@@ -338,14 +352,7 @@ impl HaBridge {
     /// refuses the call.
     pub async fn list_entities(&self, device_class: Option<&str>) -> Result<Vec<Value>, HaError> {
         let url = format!("{}/core/api/states", self.rest_base());
-        let response = self
-            .inner
-            .http
-            .get(&url)
-            .bearer_auth(self.inner.token.0.as_ref())
-            .send()
-            .await
-            .map_err(|error| HaError::Unreachable(error.to_string()))?;
+        let response = self.get_with_retry(&url, &[]).await?;
         let entities: Vec<Value> = Self::json_response(response).await?;
         Ok(match device_class {
             Some(class) => entities
@@ -392,17 +399,43 @@ impl HaBridge {
         if let Some(to) = to {
             query.push(("end_time", to));
         }
-        let response = self
-            .inner
-            .http
-            .get(&url)
-            .query(&query)
-            .bearer_auth(self.inner.token.0.as_ref())
-            .send()
-            .await
-            .map_err(|error| HaError::Unreachable(error.to_string()))?;
+        let response = self.get_with_retry(&url, &query).await?;
         let history: Value = Self::json_response(response).await?;
         Ok(history_points(&history))
+    }
+
+    /// Sends an idempotent GET: up to [`REST_ATTEMPTS`] attempts, a
+    /// [`REST_RETRY_DELAY`] pause after one that fails transiently
+    /// ([`HaError::is_transient`], D203). Any other answer is final on
+    /// the spot, and so is the last attempt's.
+    async fn get_with_retry(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+    ) -> Result<reqwest::Response, HaError> {
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let sent = self
+                .inner
+                .http
+                .get(url)
+                .query(query)
+                .bearer_auth(self.inner.token.0.as_ref())
+                .send()
+                .await
+                .map_err(|error| HaError::Unreachable(error.to_string()));
+            let outcome = match sent {
+                Ok(response) => Self::ensure_success(response).await,
+                Err(error) => Err(error),
+            };
+            match outcome {
+                Ok(response) => return Ok(response),
+                Err(error) if attempt < REST_ATTEMPTS && error.is_transient() => {}
+                Err(error) => return Err(error),
+            }
+            tokio::time::sleep(REST_RETRY_DELAY).await;
+        }
     }
 
     /// The REST base URL.
@@ -410,21 +443,28 @@ impl HaBridge {
         &self.inner.base_url
     }
 
-    /// Turns a response into JSON, mapping error statuses.
+    /// Maps a non-success status to [`HaError::Status`] with the first
+    /// 300 characters of the body, and hands a success through.
+    async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response, HaError> {
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status().as_u16();
+        let message = response
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        Err(HaError::Status { status, message })
+    }
+
+    /// Turns a success response into JSON.
     async fn json_response<T: serde::de::DeserializeOwned>(
         response: reqwest::Response,
     ) -> Result<T, HaError> {
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let message = response
-                .text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect();
-            return Err(HaError::Status { status, message });
-        }
+        let response = Self::ensure_success(response).await?;
         response
             .json::<T>()
             .await

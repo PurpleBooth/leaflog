@@ -1661,7 +1661,10 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .iter()
         .find(|row| row["grow_id"] == grow_id.as_str())
         .expect("the golden grow is in the history");
-    assert_eq!(row["strain"], "Northern Lights");
+    assert!(
+        row.get("name").is_none() && row.get("strain").is_none(),
+        "the row carries the id alone; the list has the display fields (D202): {row}"
+    );
     let boundaries = row["boundaries"].as_array().unwrap();
     assert_eq!(boundaries.len(), 2, "flip and harvest are both logged");
 
