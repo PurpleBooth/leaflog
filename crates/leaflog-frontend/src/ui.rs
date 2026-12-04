@@ -153,11 +153,7 @@ pub fn Fact(
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub fn FactGrid(children: Children, #[prop(optional)] wrap: bool) -> impl IntoView {
-    let class = if wrap {
-        "facts facts--wrap"
-    } else {
-        "facts"
-    };
+    let class = if wrap { "facts facts--wrap" } else { "facts" };
     view! { <dl class=class>{children()}</dl> }
 }
 
