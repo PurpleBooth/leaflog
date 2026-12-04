@@ -296,11 +296,15 @@ pre {
   min-width: 0;
 }
 
-/* A card that reports one fact, not a set: the auto-fill columns
- * would hold the value in a 10rem gutter and wrap it while the rest
- * of the card sits empty. One full-width cell instead. */
-.facts--single {
-  grid-template-columns: minmax(0, 1fr);
+/* A card that reports a short set of sentence-long facts (a grow
+ * card's flip and harvest accuracy, or the one "nothing logged yet"
+ * line): each fact takes its own width and the set wraps as a row,
+ * instead of one 10rem gutter per fact — a sentence wrapping inside
+ * its gutter while the rest of the card sits empty. */
+.facts--wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
 }
 
 .facts dt {

@@ -93,11 +93,14 @@ test('a running grow carries one sparkline per role; the grow page none', async 
   const growCard = card(page, name);
   await growCard.scrollIntoViewIfNeeded();
   await expect(sparklines(growCard)).toHaveCount(TILES.length);
+  // The sparklines are the card's whole charts (D204): no whole-run
+  // chart rides under them.
+  await expect(
+    growCard.locator('svg[role="img"]:not([aria-label$=" sparkline"])'),
+  ).toHaveCount(0);
   for (const { label, role } of TILES) {
     const sparkline = growCard.locator(`svg[aria-label="${role} sparkline"]`);
-    // The caption is a span beside the chart; the run chart's role
-    // chips reuse some of the words as buttons.
-    const caption = growCard.getByText(label, { exact: true }).and(growCard.locator('span'));
+    const caption = growCard.getByText(label, { exact: true });
     await expect(caption).toBeVisible();
     await expect(sparkline).toBeVisible();
     expect(

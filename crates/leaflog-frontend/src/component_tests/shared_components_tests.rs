@@ -400,14 +400,14 @@ async fn fact_renders_caption_over_value_inside_the_grid() {
 }
 
 #[wasm_bindgen_test(async)]
-async fn fact_grid_single_spans_the_row_for_one_fact_cards() {
+async fn fact_grid_wrap_flows_sentence_facts_at_their_own_width() {
     fresh_environment();
     let mount = Mounted::new(move || {
         with_i18n(move || {
             view! {
-                <FactGrid single=true>
-                    <Fact label=Signal::derive(|| "Plan accuracy".to_owned())>
-                        "no flip logged yet"
+                <FactGrid wrap=true>
+                    <Fact label=Signal::derive(|| "Flip 12/12".to_owned())>
+                        "Day 35 (planned 51, -16)"
                     </Fact>
                 </FactGrid>
             }
@@ -416,8 +416,8 @@ async fn fact_grid_single_spans_the_row_for_one_fact_cards() {
     let grid = mount.q("dl").expect("definition grid");
     assert_eq!(
         grid.class_name(),
-        "facts facts--single",
-        "a one-fact card opts out of the auto-fill columns"
+        "facts facts--wrap",
+        "a card of sentence-long facts opts out of the auto-fill columns"
     );
 }
 

@@ -1,6 +1,6 @@
 //! Grows UI (spec §4.2, §4.3, §4.15): the Grows page — the app's home
 //! (D202): grow list/creation, the history band and each grow's accuracy
-//! and run chart — and the grow detail page with the quick-add bar (D167),
+//! and sparklines — and the grow detail page with the quick-add bar (D167),
 //! the entry draft it opens (D178), the timeline, plant management and the
 //! photo gallery (uploads ride the Foto form, D144).
 
@@ -25,9 +25,7 @@ use crate::entry_draft::EntryDraft;
 use crate::env_section::{EnvironmentSection, LazyCharts};
 use crate::feed::FeedSection;
 use crate::gantt::GanttTimeline;
-use crate::history::{
-    BoundaryFacts, HistoryBand, HistoryReport, RUN_CHART_ROLES, RunChart, YieldAggregates,
-};
+use crate::history::{BoundaryFacts, HistoryBand, HistoryReport, YieldAggregates};
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
 use crate::last_used;
@@ -45,8 +43,8 @@ pub const PHASE_PICKER_ID: &str = "phase-picker";
 
 /// The Grows page — the app's home since D202 (it absorbed the former
 /// History page): the history summary band, one card per grow (running
-/// grows carry their day sparklines, every grow its plan accuracy, run
-/// chart and "start next run") and the yield aggregates below. Creating
+/// grows carry their day sparklines, every grow its plan accuracy and
+/// "start next run") and the yield aggregates below. Creating
 /// a grow stays a header action; with no grows at all the page is the
 /// onboarding wizard.
 #[component]
@@ -191,7 +189,6 @@ pub fn GrowsPage() -> impl IntoView {
                                     )}</p>
                                     {running.then(|| view! { <RunningSparklines grow_id=grow_id.clone() /> })}
                                     {boundaries.map(|boundaries| view! { <BoundaryFacts boundaries /> })}
-                                    <RunChart grow_id=grow_id.clone() />
                                     <div class="flex flex-wrap gap-2 mt-4">
                                         <button
                                             class="btn btn-sm"
@@ -232,20 +229,38 @@ pub fn GrowsPage() -> impl IntoView {
     }
 }
 
+/// The roles a running grow's card charts: the environment strip's
+/// five tiles, in strip order (D199, on the card since D202).
+const SPARKLINE_ROLES: [Role; 5] = [
+    Role::Temperature,
+    Role::Humidity,
+    Role::Vpd,
+    Role::Co2,
+    Role::SoilMoisture,
+];
+
 /// A running grow's day sparklines (D199, on the card since D202): the
 /// five charted roles side by side, each under its environment-tile
-/// label, mounted once the card scrolls into view like the run chart
-/// (the landing opens with one card per grow, and five day-history
-/// requests per card below the fold are not worth a first paint). A
-/// role without a bound sensor or without a day of readings leaves an
-/// empty cell instead of a picture.
+/// label, mounted once the card scrolls into view (the landing opens
+/// with one card per grow, and five day-history requests per card
+/// below the fold are not worth a first paint). A role without a bound
+/// sensor or without a day of readings leaves an empty cell instead of
+/// a picture.
 #[component]
 fn RunningSparklines(grow_id: String) -> impl IntoView {
     let i18n = use_i18n();
     view! {
-        <LazyCharts reserve="min-h-[2.5rem]">
+        // The reserve is the mounted row exactly — the top margin
+        // plus a tile (its 1rem caption line over the 2.5rem picture,
+        // which each sparkline holds while its fetch is in flight) —
+        // so the mount swaps a blank for the picture and nothing
+        // below the row moves. The sparklines carry their own height
+        // from the mount on, so the reserve can go with it: a grow
+        // with nothing bound drops the row once its five fetches
+        // answer empty.
+        <LazyCharts reserve="mt-3 min-h-[3.5rem]" release_reserve=true>
             <div class="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {RUN_CHART_ROLES
+                {SPARKLINE_ROLES
                     .iter()
                     .map(|role| {
                         let caption = match role {

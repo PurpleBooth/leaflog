@@ -245,8 +245,7 @@
     "dry_g": "Dry {{ unit }}",
     "trimmed_g": "Trimmed {{ unit }}",
     "grows_col": "Grows",
-    "yield_by_feed_schedule": "Yield by feeding schedule",
-    "run_chart_roles": "Role"
+    "yield_by_feed_schedule": "Yield by feeding schedule"
   },
   "quick_add": {
     "trigger": "Quick add",

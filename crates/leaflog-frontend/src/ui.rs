@@ -145,15 +145,16 @@ pub fn Fact(
     }
 }
 
-/// The definition grid that holds [`Fact`]s. `single` is for cards
-/// that report one fact: the auto-fill columns would otherwise hold
-/// the value in a 10rem gutter and wrap it while the rest of the card
-/// sits empty.
+/// The definition grid that holds [`Fact`]s. `wrap` is for a card
+/// that reports a short set of sentence-long facts: each takes its
+/// own width and the set wraps as a row, where the auto-fill columns
+/// would hold each value in a 10rem gutter and wrap it while the rest
+/// of the card sits empty.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
-pub fn FactGrid(children: Children, #[prop(optional)] single: bool) -> impl IntoView {
-    let class = if single {
-        "facts facts--single"
+pub fn FactGrid(children: Children, #[prop(optional)] wrap: bool) -> impl IntoView {
+    let class = if wrap {
+        "facts facts--wrap"
     } else {
         "facts"
     };
