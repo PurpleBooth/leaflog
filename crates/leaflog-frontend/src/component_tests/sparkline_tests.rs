@@ -1,7 +1,8 @@
-// Component tests for the environment tile's sparkline (D199): a tile
-// whose day history carries a mean mounts one chart through the shared
-// path, labelled by the role; a tile whose history is empty or fails
-// renders no chart and no message.
+// Component tests for the day sparkline (D199, on the Grows page's
+// running-grow cards since D202): a sparkline whose day history carries
+// a mean mounts one chart through the shared path, labelled by the
+// role and captioned; a sparkline whose history is empty or fails
+// renders nothing at all — caption included — and no message.
 use super::support::*;
 use js_sys::{Array, Reflect};
 use leaflog_core::role::Role;
@@ -13,18 +14,14 @@ const DAY_HISTORY: &str = r#"{"role":"temperature","window":"day","series":{"fro
 
 const EMPTY_HISTORY: &str = r#"{"role":"temperature","window":"day","series":{"from":"2026-04-01T00:00:00Z","to":"2026-04-02T00:00:00Z","points":[]},"mean":{"from":"2026-04-01T00:00:00Z","to":"2026-04-02T00:00:00Z","points":[]},"compare":null,"bands":[],"markers":[],"light":[],"degraded":false,"bound":true}"#;
 
-fn tile(role: Role) -> Mounted<impl IntoView + 'static> {
+fn sparkline(role: Role) -> Mounted<impl IntoView + 'static> {
     Mounted::new(move || {
         with_i18n(move || {
             view! {
-                <crate::dashboard::EnvTile
-                    class=String::from("tile")
-                    label=String::from("Temp")
-                    value=String::from("21.5 °C")
-                    dead_entity=None
-                    edit_href=String::from("/grows/g1/edit")
+                <crate::chart::Sparkline
                     grow_id=String::from("g1")
                     role
+                    caption=String::from("Temp")
                 />
             }
         })
@@ -52,7 +49,7 @@ fn series_ids(option: &JsValue) -> Vec<String> {
 }
 
 #[wasm_bindgen_test]
-async fn a_tile_with_day_history_mounts_one_sparkline() {
+async fn a_sparkline_with_day_history_mounts_one_captioned_chart() {
     fresh_environment();
     mock_echarts();
     let _stub = FetchStub::new(move |method, url, _body| {
@@ -61,17 +58,17 @@ async fn a_tile_with_day_history_mounts_one_sparkline() {
         }
         (404, String::new())
     });
-    let mount = tile(Role::Temperature);
+    let mount = sparkline(Role::Temperature);
     wait_for(|| mount.has("svg[aria-label=\"temperature sparkline\"]")).await;
-    assert_eq!(mount.q_all("svg").len(), 1, "one chart per tile");
-    assert_eq!(mount.text(), "Temp21.5 °C", "the tile keeps its value");
+    assert_eq!(mount.q_all("svg").len(), 1, "one chart per sparkline");
+    assert_eq!(mount.text(), "Temp", "the caption names the role");
     let options = echarts_options(&mount);
     assert_eq!(options.len(), 1, "one option per mount");
     assert_eq!(series_ids(&options[0]), ["Readings", "Strip"]);
 }
 
 #[wasm_bindgen_test]
-async fn a_tile_without_day_history_renders_no_chart() {
+async fn a_sparkline_without_day_history_renders_nothing() {
     fresh_environment();
     mock_echarts();
     let _stub = FetchStub::new(move |method, url, _body| {
@@ -80,7 +77,7 @@ async fn a_tile_without_day_history_renders_no_chart() {
         }
         (404, String::new())
     });
-    let mount = tile(Role::Temperature);
+    let mount = sparkline(Role::Temperature);
     wait_for(|| {
         fetch_calls()
             .iter()
@@ -93,11 +90,11 @@ async fn a_tile_without_day_history_renders_no_chart() {
         echarts_options(&mount).is_empty(),
         "nothing reached setOption"
     );
-    assert_eq!(mount.text(), "Temp21.5 °C", "no placeholder");
+    assert_eq!(mount.text(), "", "no caption and no placeholder");
 }
 
 #[wasm_bindgen_test]
-async fn a_failed_day_history_leaves_the_tile_quiet() {
+async fn a_failed_day_history_leaves_nothing_behind() {
     fresh_environment();
     mock_echarts();
     let _stub = FetchStub::new(|method, url, _body| {
@@ -106,7 +103,7 @@ async fn a_failed_day_history_leaves_the_tile_quiet() {
         }
         (404, String::new())
     });
-    let mount = tile(Role::Temperature);
+    let mount = sparkline(Role::Temperature);
     wait_for(|| {
         fetch_calls()
             .iter()
@@ -115,5 +112,5 @@ async fn a_failed_day_history_leaves_the_tile_quiet() {
     .await;
     gloo_timers::future::TimeoutFuture::new(300).await;
     assert!(mount.q_all("svg").is_empty(), "no chart after a failure");
-    assert_eq!(mount.text(), "Temp21.5 °C", "no error banner");
+    assert_eq!(mount.text(), "", "no caption and no error banner");
 }

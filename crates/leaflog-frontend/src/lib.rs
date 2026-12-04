@@ -80,8 +80,8 @@ mod generated_i18n {
 pub use generated_i18n::i18n;
 
 use edit::GrowEditRoute;
-use grows::{GrowsPage, GrowsRoute, Landing};
-use history::{HistoryPage, PlantViewPage};
+use grows::{GrowsPage, GrowsRoute};
+use history::PlantViewPage;
 use js_sys::{Reflect, global};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -287,9 +287,9 @@ pub fn App() -> impl IntoView {
 /// landmark supplies the same top and bottom spacing for every route.
 ///
 /// Two-row bench bar (nav rework, 2026-11-22): the brand is itself the
-/// home link — `/` opens the current grow's dashboard — and the three
-/// section links (Grows · Schedules · History · Settings) run full-width beneath
-/// it, so the bar never wraps awkwardly on phones. The active page is
+/// home link — `/` is the Grows page (D202) — and the three section
+/// links (Grows · Schedules · Settings) run full-width beneath it, so
+/// the bar never wraps awkwardly on phones. The active page is
 /// marked by the aria-current underline (DESIGN.md Navigation), never
 /// by colour alone.
 #[component]
@@ -316,9 +316,8 @@ fn AppShell() -> impl IntoView {
                     class="mainnav flex w-full flex-wrap items-center gap-x-6 gap-y-1 border-b border-base-300 pb-2 text-sm"
                     aria-label={t_string!(i18n, nav.main).into_owned()}
                 >
-                    <A href=route_href("/grows")>{t!(i18n, nav.grows)}</A>
+                    <A href=route_href("/") exact=true>{t!(i18n, nav.grows)}</A>
                     <A href=route_href("/schedules")>{t!(i18n, nav.schedules)}</A>
-                    <A href=route_href("/history")>{t!(i18n, nav.history)}</A>
                     <A href=route_href("/settings")>{t!(i18n, nav.settings)}</A>
                 </nav>
             </header>
@@ -394,12 +393,10 @@ fn routes() -> impl IntoView {
     let i18n = use_i18n();
     view! {
         <Routes fallback=move || view! { <p>{t!(i18n, page.loading)}</p> }>
-            <Route path=path!("/") view=Landing />
+            <Route path=path!("/") view=GrowsPage />
             <Route path=path!("/spike") view=Spike />
-            <Route path=path!("/history") view=HistoryPage />
             <Route path=path!("/settings") view=SettingsPage />
             <Route path=path!("/plants/:id") view=PlantViewPage />
-            <Route path=path!("/grows") view=GrowsPage />
             <Route path=path!("/grows/:id") view=GrowsRoute />
             <Route path=path!("/grows/:id/edit") view=GrowEditRoute />
             <Route path=path!("/schedules") view=SchedulesPage />
@@ -415,11 +412,9 @@ fn routes() -> impl IntoView {
     let i18n = use_i18n();
     view! {
         <Routes fallback=move || view! { <p>{t!(i18n, page.loading)}</p> }>
-            <Route path=path!("/") view=Landing />
-            <Route path=path!("/history") view=HistoryPage />
+            <Route path=path!("/") view=GrowsPage />
             <Route path=path!("/settings") view=SettingsPage />
             <Route path=path!("/plants/:id") view=PlantViewPage />
-            <Route path=path!("/grows") view=GrowsPage />
             <Route path=path!("/grows/:id") view=GrowsRoute />
             <Route path=path!("/grows/:id/edit") view=GrowEditRoute />
             <Route path=path!("/schedules") view=SchedulesPage />

@@ -388,7 +388,7 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
                 // against the router base itself — a base-prefixed
                 // path would double the ingress prefix. The grow's own
                 // page would 404 now, so deletion lands on the list.
-                <leptos_router::components::Redirect path="/grows" />
+                <leptos_router::components::Redirect path="/" />
             </Show>
             <ErrorIf error />
             {move || {

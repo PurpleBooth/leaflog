@@ -1,7 +1,8 @@
-//! Grows UI (spec §4.2, §4.3): grow list/creation and the grow detail
-//! page with the quick-add bar (D167), the entry draft it opens (D178), the
-//! timeline, plant management and the photo gallery (uploads ride the Foto
-//! form, D144).
+//! Grows UI (spec §4.2, §4.3, §4.15): the Grows page — the app's home
+//! (D202): grow list/creation, the history band and each grow's accuracy
+//! and run chart — and the grow detail page with the quick-add bar (D167),
+//! the entry draft it opens (D178), the timeline, plant management and the
+//! photo gallery (uploads ride the Foto form, D144).
 
 use crate::phase_pick::{self, picker_phases};
 use crate::quick_add::{QuickAddBar, QuickAddDialog, pickers};
@@ -11,6 +12,7 @@ use leaflog_core::grows::{
     ActionEntry, ActionInput, Grow, GrowInput, GrowStatus, PhotoperiodType, Plant, PlantInput,
     Tolerance,
 };
+use leaflog_core::role::Role;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
@@ -18,10 +20,14 @@ use wasm_bindgen::JsCast;
 
 use crate::ErrorIf;
 use crate::api::{self, ApiFailure};
+use crate::chart::Sparkline;
 use crate::entry_draft::EntryDraft;
-use crate::env_section::EnvironmentSection;
+use crate::env_section::{EnvironmentSection, LazyCharts};
 use crate::feed::FeedSection;
 use crate::gantt::GanttTimeline;
+use crate::history::{
+    BoundaryFacts, HistoryBand, HistoryReport, RUN_CHART_ROLES, RunChart, YieldAggregates,
+};
 use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::labels;
 use crate::last_used;
@@ -37,29 +43,57 @@ use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid, UndoBanner};
 /// entry moves focus here.
 pub const PHASE_PICKER_ID: &str = "phase-picker";
 
-/// The grows overview page.
+/// The Grows page — the app's home since D202 (it absorbed the former
+/// History page): the history summary band, one card per grow (running
+/// grows carry their day sparklines, every grow its plan accuracy, run
+/// chart and "start next run") and the yield aggregates below. Creating
+/// a grow stays a header action; with no grows at all the page is the
+/// onboarding wizard.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowsPage() -> impl IntoView {
     let i18n = use_i18n();
-    let list = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
-    let grows = Signal::derive(move || list.data().get().unwrap_or_default());
-    let error = list.error();
-    let loading = Signal::derive(move || !list.settled().get() || list.loading().get());
+    // The grow list is the page's load; the history report rides beside
+    // it through `side_get` (D193), so a failed report raises the banner
+    // while the cards still render, and a failed list keeps its cards.
+    let overview = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
+    let report = RwSignal::<Option<HistoryReport>>::new(None);
+    let grows = Signal::derive(move || overview.data().get().unwrap_or_default());
+    let history = Signal::derive(move || report.get().unwrap_or_default());
+    let error = overview.error();
+    let loading = Signal::derive(move || !overview.settled().get() || overview.busy().get());
     let form_open = RwSignal::<bool>::new(false);
     let draft = RwSignal::<GrowInput>::new(empty_grow());
 
-    Effect::new(move |_| list.load());
+    Effect::new(move |_| overview.load());
+    // Keyed on the revision: the first run, a refresh and the in-place
+    // Retry each ask once — `refresh` bumps the revision before it
+    // loads, so the pair shares one cycle and a superseded answer is
+    // dropped either way.
+    Effect::new(move |_| {
+        overview.revision().get();
+        overview.side_get("api/history", move |loaded: HistoryReport| {
+            report.set(Some(loaded));
+        });
+    });
 
     // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        list.run(
+        overview.run(
             async move { api::post::<GrowInput, Grow>("api/grows", &draft.get_untracked()).await },
             move |_| {
                 form_open.set(false);
-                list.refresh();
+                overview.refresh();
             },
+        );
+    };
+    let next_run = move |grow_id: String| {
+        overview.run(
+            async move {
+                api::post_empty::<serde_json::Value>(&format!("api/grows/{grow_id}/next-run")).await
+            },
+            move |_| overview.refresh(),
         );
     };
 
@@ -79,7 +113,7 @@ pub fn GrowsPage() -> impl IntoView {
                 // A retry keeps the old banner up while its requests
                 // run, so the button stays visible through the stall
                 // (the loader gates the click on both states).
-                <button class="btn btn-sm mt-2" on:click=move |_| list.retry()>
+                <button class="btn btn-sm mt-2" on:click=move |_| overview.retry()>
                     {t!(i18n, grows.retry)}
                 </button>
             </Show>
@@ -95,8 +129,17 @@ pub fn GrowsPage() -> impl IntoView {
                 </form>
             </Show>
 
-            <ul class="mt-4 grid gap-4 lg:grid-cols-2">
+            // The band and the aggregates speak about grows that exist —
+            // with none they would only repeat zeros over the wizard —
+            // and only once the report arrived: a failed report leaves
+            // them out beside its banner rather than showing zeros.
+            <Show when=move || !grows.get().is_empty() && report.get().is_some()>
+                <HistoryBand report=history />
+            </Show>
+
+            <ul class="mt-4 grid gap-4">
                 {move || {
+                    let report = history.get();
                     grows
                         .get()
                         .into_iter()
@@ -114,6 +157,15 @@ pub fn GrowsPage() -> impl IntoView {
                                     td_string!(locale, form.photoperiodic).into_owned()
                                 }
                             };
+                            let grow_id = grow.id.clone();
+                            let running = grow.status == GrowStatus::Active;
+                            // Every grow has a row; the lookup only
+                            // guards a report that lags behind the list.
+                            let boundaries = report
+                                .accuracy
+                                .iter()
+                                .find(|row| row.grow_id == grow.id)
+                                .map(|row| row.boundaries.clone());
                             view! {
                                 <li class=ui::card()>
                                     <div class="flex flex-wrap items-baseline gap-2">
@@ -137,12 +189,27 @@ pub fn GrowsPage() -> impl IntoView {
                                         grows.started,
                                         date = grow.started_on,
                                     )}</p>
+                                    {running.then(|| view! { <RunningSparklines grow_id=grow_id.clone() /> })}
+                                    {boundaries.map(|boundaries| view! { <BoundaryFacts boundaries /> })}
+                                    <RunChart grow_id=grow_id.clone() />
+                                    <div class="flex flex-wrap gap-2 mt-4">
+                                        <button
+                                            class="btn btn-sm"
+                                            type="button"
+                                            on:click=move |_| next_run(grow_id.clone())
+                                        >
+                                            {t!(i18n, history.start_next_run)}
+                                        </button>
+                                    </div>
                                 </li>
                             }
                         })
                         .collect::<Vec<_>>()
                 }}
             </ul>
+            <Show when=move || !grows.get().is_empty() && report.get().is_some()>
+                <YieldAggregates report=history />
+            </Show>
             <Show when=move || loading.get()>
                 <p class="py-6 text-center text-base-content/70">{t!(i18n, grows.loading)}</p>
             </Show>
@@ -157,12 +224,44 @@ pub fn GrowsPage() -> impl IntoView {
                 // rework 2026-11-22): first-run users land here, the
                 // wizard and the empty line tell the same story —
                 // nothing grown yet — and the wizard's restart card
-                // covers the dismissed case. The trailing home link
-                // is gone: the bench bar owns navigation now.
+                // covers the dismissed case.
                 <OnboardingWizard />
                 <EmptyState>{t!(i18n, grows.empty)}</EmptyState>
             </Show>
         </section>
+    }
+}
+
+/// A running grow's day sparklines (D199, on the card since D202): the
+/// five charted roles side by side, each under its environment-tile
+/// label, mounted once the card scrolls into view like the run chart
+/// (the landing opens with one card per grow, and five day-history
+/// requests per card below the fold are not worth a first paint). A
+/// role without a bound sensor or without a day of readings leaves an
+/// empty cell instead of a picture.
+#[component]
+fn RunningSparklines(grow_id: String) -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <LazyCharts reserve="min-h-[2.5rem]">
+            <div class="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
+                {RUN_CHART_ROLES
+                    .iter()
+                    .map(|role| {
+                        let caption = match role {
+                            Role::Temperature => t_string!(i18n, env.temp),
+                            Role::Humidity => t_string!(i18n, env.rh),
+                            Role::Vpd => t_string!(i18n, env.vpd_tile),
+                            Role::Co2 => t_string!(i18n, env.co2_tile),
+                            Role::SoilMoisture => t_string!(i18n, env.soil_tile),
+                            other => other.label(),
+                        }
+                        .to_owned();
+                        view! { <Sparkline grow_id=grow_id.clone() role=*role caption /> }
+                    })
+                    .collect::<Vec<_>>()}
+            </div>
+        </LazyCharts>
     }
 }
 
@@ -270,49 +369,6 @@ pub fn GrowsRoute() -> impl IntoView {
     let params = use_params_map();
     let grow_id = Signal::derive(move || params.get().get("id").unwrap_or_default());
     view! { <GrowDetail grow_id /> }
-}
-
-/// The app landing page (D073 follow-up): the most recently updated
-/// active grow's overview, falling back to the most recent grow
-/// overall, and to the Grows page (which carries the onboarding
-/// wizard, nav rework 2026-11-22) with no grows at all.
-#[component]
-pub fn Landing() -> impl IntoView {
-    let i18n = use_i18n();
-    let landing = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
-    let picked =
-        Signal::derive(move || landing.data().get().map(|grows| pick_landing_grow(&grows)));
-    Effect::new(move |_| landing.load());
-    view! {
-        <Show
-            when=move || {
-                picked.get().as_deref().is_some_and(|id| !id.is_empty())
-            }
-            fallback=|| view! { <GrowsPage /> }
-        >
-            {move || {
-                let id = picked.get().unwrap_or_default();
-                view! { <GrowDetail grow_id=Signal::derive(move || id.clone()) /> }
-            }}
-        </Show>
-    }
-}
-
-/// Picks the grow the app lands on: the most recently updated grow
-/// whose status is still active; with none active, the most recently
-/// updated grow overall. Empty when there are no grows (the landing
-/// then shows the Grows page with the onboarding wizard).
-#[must_use]
-fn pick_landing_grow(grows: &[Grow]) -> String {
-    let newest = |grow: &Grow| grow.updated_at.clone();
-    let active = grows
-        .iter()
-        .filter(|grow| grow.status == GrowStatus::Active)
-        .max_by(|a, b| newest(a).cmp(&newest(b)));
-    let overall = grows.iter().max_by(|a, b| newest(a).cmp(&newest(b)));
-    active
-        .or(overall)
-        .map_or_else(String::new, |grow| grow.id.clone())
 }
 
 /// The grow overview page's bundle: one load cycle fetches all four
@@ -640,7 +696,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             />
             <button class="btn btn-sm mt-4" type="button" on:click=add_plant>{t!(i18n, grow.add_plant)}</button>
 
-            <p><A href=route_href("/grows")>{t!(i18n, grow.all_grows)}</A></p>
+            <p><A href=route_href("/")>{t!(i18n, grow.all_grows)}</A></p>
 
             <QuickAddBar pick entry dock=true />
         </section>
@@ -1303,72 +1359,6 @@ fn tolerance_options(locale: Locale) -> impl IntoView {
         view! { <option value=level.label()>{display}</option> }
     })
     .collect::<Vec<_>>()
-}
-
-#[cfg(test)]
-mod landing_pick_tests {
-    use super::pick_landing_grow;
-    use leaflog_core::grows::{Grow, GrowStatus, PhotoperiodType, Tolerance};
-
-    fn grow(id: &str, status: GrowStatus, updated_at: &str) -> Grow {
-        Grow {
-            id: id.to_owned(),
-            name: id.to_owned(),
-            feed_schedule_id: None,
-            planned_veg_weeks: None,
-            strain_label: String::new(),
-            photoperiod: PhotoperiodType::default(),
-            heat_tolerance: Tolerance::default(),
-            cold_tolerance: Tolerance::default(),
-            light_tolerance: Tolerance::default(),
-            real_watts: None,
-            dimmable: true,
-            light_cycle: None,
-            light_unavailable_as_off: false,
-            substrate: "soil".to_owned(),
-            started_on: "2026-01-01".to_owned(),
-            status,
-            notes: None,
-            created_at: "2026-01-01T00:00:00Z".to_owned(),
-            updated_at: updated_at.to_owned(),
-        }
-    }
-
-    #[test]
-    fn prefers_the_newest_active_grow() {
-        let grows = [
-            grow("old-active", GrowStatus::Active, "2026-01-02T00:00:00Z"),
-            grow(
-                "newest-archived",
-                GrowStatus::Archived,
-                "2026-03-01T00:00:00Z",
-            ),
-            grow("newest-active", GrowStatus::Active, "2026-02-01T00:00:00Z"),
-        ];
-        assert_eq!(pick_landing_grow(&grows), "newest-active");
-    }
-
-    #[test]
-    fn falls_back_to_the_newest_grow_when_none_is_active() {
-        let grows = [
-            grow(
-                "older-archived",
-                GrowStatus::Archived,
-                "2026-01-01T00:00:00Z",
-            ),
-            grow(
-                "newest-archived",
-                GrowStatus::Archived,
-                "2026-03-01T00:00:00Z",
-            ),
-        ];
-        assert_eq!(pick_landing_grow(&grows), "newest-archived");
-    }
-
-    #[test]
-    fn empty_when_there_are_no_grows() {
-        assert_eq!(pick_landing_grow(&[]), "");
-    }
 }
 
 #[cfg(test)]

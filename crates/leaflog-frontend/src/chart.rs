@@ -469,16 +469,25 @@ fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
     });
 }
 
-/// One environment tile's sparkline (D199): the Day mean line of the
-/// tile role's day history, the Reference reading's mean beside it and
-/// a hairline Day/Night strip under it, mounted through the same path
-/// as the big charts and hovering through the same tooltip. The
-/// history is fetched once when the tile mounts; a failed or empty
-/// fetch leaves the tile without a picture, and live pushes leave the
-/// picture alone.
+/// One grow's day sparkline (D199; since D202 it rides a running
+/// grow's card on the Grows page): the Day mean line of the role's
+/// day history, the Reference reading's mean beside it and a hairline
+/// Day/Night strip under it, mounted through the same path as the big
+/// charts and hovering through the same tooltip. An optional caption
+/// (the role's tile label) sits above the picture. The history is
+/// fetched once when the component mounts; a failed or empty fetch
+/// renders nothing at all — caption included — and live pushes leave
+/// the picture alone.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
-pub(crate) fn Sparkline(grow_id: String, role: Role) -> impl IntoView {
+pub(crate) fn Sparkline(
+    grow_id: String,
+    role: Role,
+    /// The uppercase micro-label above the picture, when the sparkline
+    /// sits somewhere without a tile of its own.
+    #[prop(optional)]
+    caption: Option<String>,
+) -> impl IntoView {
     let i18n = use_i18n();
     let units = crate::presentation_units();
     let container = NodeRef::<leptos::html::Div>::new();
@@ -546,7 +555,20 @@ pub(crate) fn Sparkline(grow_id: String, role: Role) -> impl IntoView {
             history
                 .get()
                 .filter(|chart| !chart_option::sparkline_is_empty(chart))
-                .map(|_| view! { <div node_ref=container class="h-10 w-full" /> })
+                .map(|_| {
+                    view! {
+                        <div class="w-full">
+                            {caption.clone().map(|caption| {
+                                view! {
+                                    <span class="block text-xs uppercase tracking-wide text-base-content/70">
+                                        {caption}
+                                    </span>
+                                }
+                            })}
+                            <div node_ref=container class="h-10 w-full" />
+                        </div>
+                    }
+                })
         }}
     }
 }
