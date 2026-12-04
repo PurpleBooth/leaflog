@@ -11,7 +11,8 @@ use std::time::Duration;
 use axum::ServiceExt as _;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt as _, StreamExt as _};
 use leaflog_backend::ha::{HaBridge, SupervisorToken};
 use leaflog_backend::{AppState, Assets, Db, Mode, app};
@@ -394,13 +395,14 @@ async fn app_works_with_supervisor_unreachable() {
         .unwrap();
     assert_eq!(entities["source"], "live");
 
-    // History reports unreachable as a client error, not a crash.
+    // History reports unreachable as a 503 (D203), not a crash or a
+    // client error.
     let history = client
         .get(format!("{base}/api/ha/history?entity_id=sensor.x"))
         .send()
         .await
         .unwrap();
-    assert_eq!(history.status(), reqwest::StatusCode::BAD_REQUEST);
+    assert_eq!(history.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -499,6 +501,84 @@ async fn history_percent_encodes_entity_id_in_supervisor_url() {
     assert!(
         !target.contains("&minimal_response=false") && !target.contains("&evil=1"),
         "raw `&` from entity_id reshaped the supervisor query: {target}"
+    );
+}
+
+/// A REST GET gets one more attempt after a pause when the Supervisor
+/// fails the first transiently — here a 502 from the proxy while Core
+/// restarts — and the second attempt's answer is final: a 503 that
+/// persists is Home Assistant's own answer, passed on after both
+/// attempts (D203).
+#[tokio::test]
+async fn rest_gets_retry_once_after_a_transient_failure() {
+    let states_hits = Arc::new(AtomicUsize::new(0));
+    let history_hits = Arc::new(AtomicUsize::new(0));
+    let router = axum::Router::new()
+        .route(
+            "/core/api/states",
+            axum::routing::get({
+                let hits = Arc::clone(&states_hits);
+                move || {
+                    let hits = Arc::clone(&hits);
+                    async move {
+                        let first = hits.fetch_add(1, Ordering::SeqCst) == 0;
+                        if first {
+                            (StatusCode::BAD_GATEWAY, "Bad Gateway").into_response()
+                        } else {
+                            axum::Json(json!([{ "entity_id": "sensor.a" }])).into_response()
+                        }
+                    }
+                }
+            }),
+        )
+        .route(
+            "/core/api/history/period/{from}",
+            axum::routing::get({
+                let hits = Arc::clone(&history_hits);
+                move || {
+                    let hits = Arc::clone(&hits);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        (StatusCode::SERVICE_UNAVAILABLE, "starting").into_response()
+                    }
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
+    let started = std::time::Instant::now();
+    let entities = bridge
+        .list_entities(None)
+        .await
+        .expect("the retry lands after the proxy's 502");
+    assert_eq!(entities[0]["entity_id"], "sensor.a");
+    assert_eq!(states_hits.load(Ordering::SeqCst), 2, "one retry, no more");
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "the pause preceded the retry: {:?}",
+        started.elapsed()
+    );
+
+    let error = bridge
+        .history("sensor.a", 1)
+        .await
+        .expect_err("a persisting 503 is final");
+    assert!(
+        matches!(
+            error,
+            leaflog_backend::ha::HaError::Status { status: 503, .. }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        history_hits.load(Ordering::SeqCst),
+        2,
+        "both attempts were made"
     );
 }
 

@@ -83,8 +83,13 @@ async fn ha_history(
         .history(&entity, hours)
         .await
         .map_err(|error| match error {
+            // 503, not 400: the request was fine, Home Assistant is
+            // the one not answering (D203).
             crate::ha::HaError::Unreachable(message) => {
-                ApiError::BadRequest(format!("supervisor unreachable: {message}"))
+                ApiError::ServiceUnavailable(format!("supervisor unreachable: {message}"))
+            }
+            crate::ha::HaError::Status { status, message } if error.is_transient() => {
+                ApiError::ServiceUnavailable(format!("supervisor error {status}: {message}"))
             }
             crate::ha::HaError::Status { status, message } => {
                 ApiError::Internal(format!("supervisor error {status}: {message}"))
