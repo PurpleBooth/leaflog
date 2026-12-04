@@ -512,7 +512,7 @@ entry form pre-filled with the last logged values and focus it.
 ### Fact Grid (`.facts`) — signature pattern
 The app's characteristic data presentation: a responsive definition grid
 (`repeat(auto-fill,minmax(10rem,1fr))`, `0.5rem 1rem` gaps;
-`.facts--single` for a lone fact) where each value carries a 0.75rem
+`.facts--wrap`, a flex row, for a card's few sentence-long facts) where each value carries a 0.75rem
 uppercase letter-spaced caption at 70% opacity above a normal-weight
 value. Every card that reports state (grow facts, environment tiles,
 sensor bindings, logged entries) uses it. New data displays should reach

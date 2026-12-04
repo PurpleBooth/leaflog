@@ -1,7 +1,6 @@
 //! The history views (spec §4.15), which live on the Grows page (D202):
-//! the summary band, each grow's predicted-vs-actual accuracy and run
-//! chart, the yield aggregates by strain label / substrate / feed
-//! template, one-tap "start next run" on every card, and the per-plant
+//! the summary band, each grow's predicted-vs-actual accuracy, the
+//! yield aggregates by strain label / substrate / feed template, one-tap "start next run" on every card, and the per-plant
 //! view.
 
 use leptos::prelude::*;
@@ -11,10 +10,7 @@ use serde::Deserialize;
 
 use crate::ErrorIf;
 use crate::api;
-use crate::chart::HistoryChart;
-use crate::env_section::LazyCharts;
 use crate::i18n::{t, t_string, use_i18n};
-use crate::labels;
 use crate::labels::action_label_for_kind;
 use crate::loader::{Loader, get};
 use crate::route_href;
@@ -22,7 +18,6 @@ use crate::ui;
 use crate::ui::{CardTitle, EmptyState, Fact, FactGrid};
 use leaflog_core::grows::{Plant, PlantInput};
 use leaflog_core::history::YieldAggregate;
-use leaflog_core::role::Role;
 use leaflog_core::units::Measure;
 
 /// One logged-boundary comparison from the backend.
@@ -199,14 +194,13 @@ pub fn HistoryBand(report: Signal<HistoryReport>) -> impl IntoView {
 
 /// One grow's plan accuracy (D133): a fact per logged boundary, or
 /// the single "nothing logged yet" fact until the first flip or
-/// harvest lands.
+/// harvest lands. The facts are sentences, so they flow at their own
+/// width instead of sitting one to a grid column.
 #[component]
 pub fn BoundaryFacts(boundaries: Vec<BoundaryAccuracy>) -> impl IntoView {
     let i18n = use_i18n();
     view! {
-        // One fact per card until a flip or harvest lands: the
-        // auto-fill grid would cram it into a 10rem column.
-        <FactGrid single=boundaries.is_empty()>
+        <FactGrid wrap=true>
             {boundaries.is_empty().then(|| {
                 view! {
                     <Fact label=Signal::derive(move || {
@@ -261,78 +255,6 @@ pub fn YieldAggregates(report: Signal<HistoryReport>) -> impl IntoView {
                 })
                 rows=Signal::derive(move || report.get().yield_by_feed_schedule)
             />
-        </div>
-    }
-}
-
-/// The roles a grow card's charts cover: the environment strip's
-/// five tiles, in strip order — the run chart's chips (D200) and the
-/// running card's sparklines (D199, D202).
-pub const RUN_CHART_ROLES: [Role; 5] = [
-    Role::Temperature,
-    Role::Humidity,
-    Role::Vpd,
-    Role::Co2,
-    Role::SoilMoisture,
-];
-
-/// One grow's whole run (D200): the role switches under the chart,
-/// the window stays "run".
-#[component]
-pub fn RunChart(grow_id: String) -> impl IntoView {
-    let grow_id = StoredValue::new(grow_id);
-    view! {
-        <LazyCharts reserve="min-h-[20rem]">
-            <RunChartCard grow_id />
-        </LazyCharts>
-    }
-}
-
-#[component]
-fn RunChartCard(grow_id: StoredValue<String>) -> impl IntoView {
-    let role = RwSignal::new(Role::Temperature);
-    let window = RwSignal::new("run".to_owned());
-    let markers = RwSignal::new(false);
-    view! {
-        {move || {
-            let current = role.get();
-            view! {
-                <HistoryChart grow_id=grow_id.get_value() role=current shared_window=window shared_markers=markers bare=true>
-                    <RunRoleChips role />
-                </HistoryChart>
-            }
-        }}
-    }
-}
-
-#[component]
-fn RunRoleChips(role: RwSignal<Role>) -> impl IntoView {
-    let i18n = use_i18n();
-    view! {
-        <div
-            class="flex flex-wrap gap-1 mt-2"
-            role="group"
-            aria-label=move || t_string!(i18n, history.run_chart_roles).into_owned()
-        >
-            {RUN_CHART_ROLES
-                .into_iter()
-                .map(|candidate| {
-                    view! {
-                        <button
-                            class=move || if role.get() == candidate {
-                                "btn btn-xs btn-primary"
-                            } else {
-                                "btn btn-xs btn-outline"
-                            }
-                            type="button"
-                            aria-pressed=move || if role.get() == candidate { "true" } else { "false" }
-                            on:click=move |_| role.set(candidate)
-                        >
-                            {move || labels::binding_role_label(i18n.get_locale(), candidate)}
-                        </button>
-                    }
-                })
-                .collect::<Vec<_>>()}
         </div>
     }
 }

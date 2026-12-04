@@ -188,16 +188,25 @@ const LAZY_WATCH_ARM_DELAY_MS: i32 = 500;
 /// the first paint skips the three history fetches a visitor may
 /// never scroll to. The watch arms after
 /// [`LAZY_WATCH_ARM_DELAY_MS`] and the wrapper reserves its height
-/// meanwhile (see both constants for why). The block mounts once —
-/// the observer disconnects on the first intersection and never
-/// re-runs the work, whatever the scroll does afterwards. The
-/// group's label is deliberately not part of the block: the
-/// section's outline stays structural, so a visitor always sees
-/// what is coming, and the label is the natural scroll target.
+/// meanwhile (see both constants for why), and keeps the reserve
+/// once the children are in: the chart grid renders nothing until
+/// its fetches answer, so the wrapper is the only thing holding the
+/// block's height through that wait. A block whose children hold
+/// their own height from the mount on passes `release_reserve`, and
+/// then the reserve leaves with the mount, so a block that turns out
+/// shorter than its reserve — a card whose sparklines all came back
+/// empty — takes its real height instead of keeping the hole. The
+/// block mounts once — the observer disconnects on the first
+/// intersection and never re-runs the work, whatever the scroll does
+/// afterwards. The group's label is deliberately not part of the
+/// block: the section's outline stays structural, so a visitor
+/// always sees what is coming, and the label is the natural scroll
+/// target.
 #[component]
 pub(crate) fn LazyCharts(
     children: ChildrenFn,
     #[prop(optional)] reserve: &'static str,
+    #[prop(optional)] release_reserve: bool,
 ) -> impl IntoView {
     let available = intersection_observer_available();
     let visible = RwSignal::new(initial_visible(available));
@@ -219,7 +228,9 @@ pub(crate) fn LazyCharts(
     // The observed wrapper: its reserved height holds the block's
     // place in the layout while the charts are still unmounted, so
     // an intersection of the wrapper means the visitor scrolled to
-    // where the charts belong — not to a transiently short page.
+    // where the charts belong — not to a transiently short page. A
+    // releasing block swaps the class in the same tick its children
+    // mount: no frame shows both or neither.
     let wrapper = NodeRef::<leptos::html::Div>::new();
 
     // Take down the whole watch: the arming timer first (it may
@@ -294,7 +305,18 @@ pub(crate) fn LazyCharts(
     on_cleanup(drop_watch);
 
     view! {
-        <div node_ref=wrapper class=if reserve.is_empty() { reserved_block_height_class() } else { reserve }>
+        <div
+            node_ref=wrapper
+            class=move || {
+                if visible.get() && release_reserve {
+                    ""
+                } else if reserve.is_empty() {
+                    reserved_block_height_class()
+                } else {
+                    reserve
+                }
+            }
+        >
             {move || {
                 let children = children.clone();
                 visible.get().then(move || children())

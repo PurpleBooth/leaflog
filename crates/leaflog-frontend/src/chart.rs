@@ -161,7 +161,6 @@ pub fn HistoryChart(
     shared_window: RwSignal<String>,
     shared_markers: RwSignal<bool>,
     #[prop(optional)] children: Option<ChildrenFn>,
-    #[prop(optional)] bare: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
     // The Chart window is read per load: the Effect below re-runs on
@@ -237,13 +236,11 @@ pub fn HistoryChart(
                 let locale = i18n.get_locale();
                 let footer = children.clone().map(|build| build());
                 view! {
-                    <div class=move || if bare { "mt-3" } else { ui::card() }>
+                    <div class=ui::card()>
                         <div class="flex flex-wrap items-baseline gap-2">
-                            {(!bare).then(|| view! {
-                                <h5 class="m-0 text-base font-semibold">{
-                                    labels::chart_title(locale, role)
-                                }</h5>
-                            })}
+                            <h5 class="m-0 text-base font-semibold">
+                                {labels::chart_title(locale, role)}
+                            </h5>
                             <Show
                                 when=move || data.get().is_some_and(|chart| chart.degraded)
                                 fallback=|| ()
@@ -475,9 +472,11 @@ fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
 /// Day/Night strip under it, mounted through the same path as the big
 /// charts and hovering through the same tooltip. An optional caption
 /// (the role's tile label) sits above the picture. The history is
-/// fetched once when the component mounts; a failed or empty fetch
-/// renders nothing at all — caption included — and live pushes leave
-/// the picture alone.
+/// fetched once when the component mounts; while the fetch is in
+/// flight the tile holds the mounted height so a row of sparklines
+/// keeps the card's layout, and a failed or empty fetch renders
+/// nothing at all — caption included — so a grow with nothing bound
+/// shows no row. Live pushes leave the picture alone.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub(crate) fn Sparkline(
@@ -493,6 +492,9 @@ pub(crate) fn Sparkline(
     let container = NodeRef::<leptos::html::Div>::new();
     let instance = StoredValue::new_local(None::<JsValue>);
     let history = RwSignal::new(None::<GrowHistory>);
+    // A fetch that failed, as opposed to one still in flight: the
+    // tile holds its height only for the latter.
+    let failed = RwSignal::new(false);
     Effect::new(move |_| {
         let key = (grow_id.clone(), role);
         if let Some(chart) = cached_sparkline(&key) {
@@ -504,9 +506,12 @@ pub(crate) fn Sparkline(
             role.label()
         );
         wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(chart) = get::<GrowHistory>(i18n, &path).await {
-                remember_sparkline(key, chart.clone());
-                history.set(Some(chart));
+            match get::<GrowHistory>(i18n, &path).await {
+                Ok(chart) => {
+                    remember_sparkline(key, chart.clone());
+                    history.set(Some(chart));
+                }
+                Err(_) => failed.set(true),
             }
         });
     });
@@ -552,23 +557,35 @@ pub(crate) fn Sparkline(
     });
     view! {
         {move || {
-            history
-                .get()
-                .filter(|chart| !chart_option::sparkline_is_empty(chart))
-                .map(|_| {
-                    view! {
-                        <div class="w-full">
-                            {caption.clone().map(|caption| {
-                                view! {
-                                    <span class="block text-xs uppercase tracking-wide text-base-content/70">
-                                        {caption}
-                                    </span>
-                                }
-                            })}
-                            <div node_ref=container class="h-10 w-full" />
-                        </div>
-                    }
-                })
+            match history.get() {
+                Some(chart) if chart_option::sparkline_is_empty(&chart) => ().into_any(),
+                // A failed fetch, like an empty one, leaves no tile.
+                None if failed.get() => ().into_any(),
+                // In flight: a blank tile of the mounted height (the
+                // caption line over the picture), so a row of these
+                // keeps the card's layout until the pictures arrive and
+                // falls back only when every tile came back empty.
+                None => view! { <div class="h-[3.5rem]" /> }.into_any(),
+                Some(_) => view! {
+                    // min-w-0: a grid cell may shrink below its
+                    // content, and ECharts pins the picture's
+                    // last width on its own root — without it a
+                    // card could never narrow after a sparkline
+                    // had drawn (the resize handler re-measures
+                    // the still-wide cell).
+                    <div class="w-full min-w-0">
+                        {caption.clone().map(|caption| {
+                            view! {
+                                <span class="block text-xs uppercase tracking-wide text-base-content/70">
+                                    {caption}
+                                </span>
+                            }
+                        })}
+                        <div node_ref=container class="h-10 w-full" />
+                    </div>
+                }
+                .into_any(),
+            }
         }}
     }
 }

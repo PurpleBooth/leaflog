@@ -245,8 +245,7 @@
     "dry_g": "Trocken ({{ unit }})",
     "trimmed_g": "Trim ({{ unit }})",
     "grows_col": "Anbauten",
-    "yield_by_feed_schedule": "Ertrag nach Düngeplan",
-    "run_chart_roles": "Messwert"
+    "yield_by_feed_schedule": "Ertrag nach Düngeplan"
   },
   "quick_add": {
     "trigger": "Schnell-Eintrag",

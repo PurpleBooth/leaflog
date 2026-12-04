@@ -94,6 +94,41 @@ async fn a_sparkline_without_day_history_renders_nothing() {
 }
 
 #[wasm_bindgen_test]
+async fn a_sparkline_holds_its_tile_while_its_history_is_in_flight() {
+    fresh_environment();
+    mock_echarts();
+    let _stub = FetchStub::new(|method, url, _body| {
+        if method == "GET" && url.ends_with(&history_url(Role::Temperature)) {
+            return (200, EMPTY_HISTORY.to_owned());
+        }
+        (404, String::new())
+    });
+    let mount = sparkline(Role::Temperature);
+    // The stub answers in a later task: until then the tile is a
+    // blank box of the mounted height (a 1rem caption line over the
+    // 2.5rem picture), so a row of sparklines keeps its place on the
+    // card.
+    let in_flight = mount.q_all("div");
+    assert_eq!(in_flight.len(), 1, "a blank tile while in flight");
+    assert_eq!(
+        in_flight[0].get_attribute("class").as_deref(),
+        Some("h-[3.5rem]"),
+        "the tile is exactly the mounted height"
+    );
+    wait_for(|| {
+        fetch_calls()
+            .iter()
+            .any(|call| call.url.ends_with(&history_url(Role::Temperature)))
+    })
+    .await;
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    assert!(
+        mount.q_all("div").is_empty(),
+        "the tile left with the empty answer"
+    );
+}
+
+#[wasm_bindgen_test]
 async fn a_failed_day_history_leaves_nothing_behind() {
     fresh_environment();
     mock_echarts();

@@ -4,6 +4,67 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-04 — the grow cards lose the whole-run chart; the sparklines stay (D204)
+
+### D204: the Grows page's grow cards carry no run chart any more — the running grows' day sparklines are the card's whole charts; the `bare` HistoryChart variant, the role-chip group and the `run_chart_roles` catalog keys go with it, and the API's `window=run` stays
+- Why: on a card the run chart was the largest element and the least
+  read — a 144 px picture with an axis, a Day/Night strip and five role
+  chips under it, once per grow on a list with one card per grow; the
+  card's job is the grow's name, its facts and "Start next run", and the
+  sparklines already say how the day went. The chart also carried the
+  layout's two defects: a 20 rem reserve against a shorter chart (a
+  blank band of about 120 px above every button), and a grid cell whose
+  ECharts root pinned its width, so the page could not narrow after a
+  chart had drawn.
+- What goes: `history::RunChart`, `RunChartCard`, `RunRoleChips` and
+  `RUN_CHART_ROLES` (the sparkline roles move to
+  `grows::SPARKLINE_ROLES`, private to the page), `HistoryChart`'s
+  `bare` prop (the card was its only caller), the
+  `history.run_chart_roles` catalog keys (EN/DE), the component test
+  `history_grow_card_carries_the_run_chart_with_role_chips` and the
+  e2e `35-history-charts.spec.ts`. A negative component test and a
+  negative e2e assertion pin the absence.
+- What stays: the backend's `history?window=run` endpoint and
+  `ChartWindow::Run` in core — a tested API surface (D200), requested
+  by no chart now; deleting it is a separate decision.
+- Sparkline row reserve: `mt-3 min-h-[3.5rem]`, the mounted row exactly
+  (the 12 px top margin, a 16 px caption line, the 40 px picture), so
+  the lazy mount swaps a blank for the picture without moving anything
+  under it; the old 2.5 rem reserve was 28 px short and every running
+  card jumped on mount. The `mt-3` sits on the reserve and on the grid
+  both, so the margin exists before and after the mount.
+- The reserve leaves with the mount (`LazyCharts` releases its
+  class once the children are in, which the sparkline row opts into
+  with `release_reserve` — the Environment section's chart grid
+  keeps its reserve, since its charts render nothing until their
+  fetches answer), and each `Sparkline` holds a blank 3.5 rem tile
+  only while its own day-history request is in flight; an empty or a
+  failed answer renders nothing at all, caption included. A running
+  grow with nothing bound therefore drops its row once the five requests
+  answer, instead of keeping a blank band, while a bound grow's row
+  never changes height between the reserve, the mount and the picture.
+- Sparkline root `min-w-0`: a grid cell's automatic minimum is its
+  content's, and ECharts writes the picture's last width onto its own
+  root, so a card that had drawn a sparkline could not shrink when the
+  viewport narrowed — the resize handler re-measured the still-wide
+  cell. With `min-width: 0` the cell follows the track and the handler
+  re-measures the real width.
+- Accuracy facts flow: `FactGrid`'s `single` prop and `.facts--single`
+  (one full-width column for the "nothing logged yet" card) become
+  `wrap` and `.facts--wrap`, a wrapping flex row. With the run chart
+  gone, a card's one or two accuracy facts sat in 10 rem grid gutters
+  — "Tag 35 (geplant 51, -16)" wrapped inside its gutter while the
+  rest of a 1112 px card sat empty; as flex items they take their own
+  width and wrap only at the card edge. `.facts` itself is unchanged
+  for the grow page's many-fact grids.
+- Allow: none new.
+- Pinned by: `history_tests.rs`
+  `history_grow_card_carries_no_run_chart`, `sparkline_tests.rs`
+  `a_sparkline_holds_its_tile_while_its_history_is_in_flight`,
+  `shared_components_tests.rs`
+  `fact_grid_wrap_flows_sentence_facts_at_their_own_width`, e2e
+  `34-sparklines.spec.ts`.
+
 ## 2026-12-04 — one retry with a one-second pause for transient GET failures, on both sides of the API (D203)
 
 ### D203: a page GET retries once, after a second, when the first attempt stalls or fails transiently (status 0, or the proxy's 502/503/504) and the backend's Supervisor GETs get the same single retry; `HaError::Unreachable` answers 503 instead of 400; writes, `notify`, the socket and the background loops keep their policies
