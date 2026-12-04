@@ -61,7 +61,7 @@ impl ChartWindow {
     pub fn run_hours(started_on: &str, now: &str) -> Option<i64> {
         let start = jiff::civil::Date::strptime("%Y-%m-%d", started_on)
             .ok()?
-            .to_zoned(jiff::tz::TimeZone::UTC)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .ok()?
             .timestamp()
             .as_second();
@@ -494,7 +494,7 @@ pub fn utc_minute_stamp(epoch_ms: f64) -> Option<String> {
     }
     let stamp = jiff::Timestamp::from_millisecond(epoch_ms.round() as i64)
         .ok()?
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .strftime("%Y-%m-%d %H:%M")
         .to_string();
     Some(format!("{stamp} UTC"))

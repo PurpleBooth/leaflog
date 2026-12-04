@@ -253,7 +253,7 @@ async fn bound_light_serves_the_observed_block_from_the_staircase() {
     // own "now", so allow a minute of skew across a roll-over.
     let learned = observed["lights_on"].as_str().unwrap().to_owned();
     let local = (jiff::Timestamp::now() - jiff::Span::new().hours(20))
-        .to_zoned(jiff::tz::TimeZone::get("Europe/Berlin").unwrap());
+        .to_zoned_datetime(jiff::tz::TimeZone::get("Europe/Berlin").unwrap());
     let expected = format!("{:02}:{:02}", local.hour(), local.minute());
     let skew = (minute_of(&learned) - minute_of(&expected)).abs();
     let skew = skew.min(1440 - skew);

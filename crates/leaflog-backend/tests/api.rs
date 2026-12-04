@@ -2431,7 +2431,7 @@ async fn history_window_run_spans_the_grow_from_its_start_date() {
     let from_ts: jiff::Timestamp = from.parse().expect("RFC 3339 from");
     let start = jiff::civil::Date::strptime("%Y-%m-%d", &started_on)
         .unwrap()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
     assert!(
