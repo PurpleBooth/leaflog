@@ -5,12 +5,17 @@ test.beforeAll(async ({ request }) => {
   await dismissOnboarding(request);
 });
 
-/** One grow's card on the History page, found by its name. */
+/** One grow's card on the Grows page, found by its name. */
 function card(page: Page, name: string): Locator {
   return page.locator('li', { hasText: name }).first();
 }
 
-test('the History page draws each grow\'s run chart with role chips and a Day/Night strip', async ({
+/** The card's run chart — its sparklines (D202) carry other labels. */
+function runChart(card: Locator): Locator {
+  return card.locator('svg[role="img"]:not([aria-label$=" sparkline"])');
+}
+
+test('the Grows page draws each grow\'s run chart with role chips and a Day/Night strip', async ({
   page,
   request,
 }) => {
@@ -34,7 +39,7 @@ test('the History page draws each grow\'s run chart with role chips and a Day/Ni
       return env!.bindings.every((binding) => binding.available);
     }, { timeout: 10_000 })
     .toBe(true);
-  await page.goto(url('/history'));
+  await page.goto(url('/'));
 
   const runFetches: string[] = [];
   page.on('request', (request) => {
@@ -45,7 +50,7 @@ test('the History page draws each grow\'s run chart with role chips and a Day/Ni
   });
   const growCard = card(page, chartedName);
   await growCard.scrollIntoViewIfNeeded();
-  const chart = growCard.locator('svg[role="img"]');
+  const chart = runChart(growCard);
   await expect(chart).toBeVisible();
   const chips = growCard.getByRole('group', { name: 'Role' }).getByRole('button');
   await expect(chips).toHaveText(['Temperature', 'Humidity', 'VPD', 'CO2', 'Soil moisture']);
@@ -58,7 +63,7 @@ test('the History page draws each grow\'s run chart with role chips and a Day/Ni
   await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(chips.nth(0)).toHaveAttribute('aria-pressed', 'false');
   await expect
-    .poll(() => card(page, chartedName).locator('svg[role="img"]').count())
+    .poll(() => runChart(card(page, chartedName)).count())
     .toBe(1);
   await expect
     .poll(() => runFetches.filter((url) => url.includes('role=humidity')).length)
@@ -69,6 +74,6 @@ test('the History page draws each grow\'s run chart with role chips and a Day/Ni
   const quietCard = card(page, quietName);
   await quietCard.scrollIntoViewIfNeeded();
   await expect(quietCard).toBeVisible();
-  await expect(quietCard.locator('svg')).toHaveCount(0);
+  await expect(runChart(quietCard)).toHaveCount(0);
   await expect(quietCard.getByRole('group', { name: 'Role' })).toHaveCount(0);
 });

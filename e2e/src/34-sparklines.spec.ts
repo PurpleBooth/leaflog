@@ -1,10 +1,12 @@
-// The environment tiles' sparklines (D199): each tile on the grow
-// overview's environment strip carries one ECharts chart under its
-// value — the Day mean, the Reference reading's mean when one is
-// bound, and a 3 px Day/Night strip at the foot — with no axes, grid
-// or legend, and the role charts' tooltip on hover. Seeded like the
-// role charts: bound sensors whose log entries auto-capture, plus an
-// explicit Light Cycle so the day window has nights.
+// The running grows' sparklines (D199, on the Grows page's cards since
+// D202): a grow whose status is Active carries one ECharts chart per
+// charted role under its facts — captioned with the role, the Day
+// mean, the Reference reading's mean when one is bound, and a 3 px
+// Day/Night strip at the foot — with no axes, grid or legend, and the
+// role charts' tooltip on hover. The grow page's environment strip
+// carries none since D202. Seeded like the role charts: bound sensors
+// whose log entries auto-capture, plus an explicit Light Cycle so the
+// day window has nights.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { api, createGrow, createPlant, dismissOnboarding, url } from './helpers';
@@ -21,12 +23,14 @@ const TILES = [
   { label: 'Soil moisture', role: 'soil_moisture' },
 ];
 
-/** One environment tile, found by its exact label inside the strip. */
-function tile(page: Page, label: string): Locator {
-  return page
-    .locator('#env-strip')
-    .getByText(label, { exact: true })
-    .locator('xpath=..');
+/** The grow's card on the Grows page, found by its name. */
+function card(page: Page, name: string): Locator {
+  return page.locator('li', { hasText: name }).first();
+}
+
+/** Every sparkline inside a card, by their shared label suffix. */
+function sparklines(scope: Locator): Locator {
+  return scope.locator('svg[aria-label$=" sparkline"]');
 }
 
 /** The heights of every filled, painting path in a sparkline's svg:
@@ -42,11 +46,12 @@ async function stripHeights(svg: Locator): Promise<number[]> {
   );
 }
 
-test('every environment tile carries one sparkline with a hairline Day/Night strip', async ({
+test('a running grow carries one sparkline per role; the grow page none', async ({
   page,
   request,
 }) => {
-  const growId = await createGrow(request, 'E2E Sparklines');
+  const name = 'E2E Sparklines';
+  const growId = await createGrow(request, name);
   await createPlant(request, growId, 'E2E Sparkline Plant');
   await api(request, 'PUT', `api/grows/${growId}/bindings`, {
     bindings: {
@@ -84,12 +89,17 @@ test('every environment tile carries one sparkline with a hairline Day/Night str
     await page.waitForTimeout(1_200);
   }
 
-  await page.goto(url(`/grows/${growId}`));
+  await page.goto(url('/'));
+  const growCard = card(page, name);
+  await growCard.scrollIntoViewIfNeeded();
+  await expect(sparklines(growCard)).toHaveCount(TILES.length);
   for (const { label, role } of TILES) {
-    const card = tile(page, label);
-    const sparkline = card.locator(`svg[aria-label="${role} sparkline"]`);
+    const sparkline = growCard.locator(`svg[aria-label="${role} sparkline"]`);
+    // The caption is a span beside the chart; the run chart's role
+    // chips reuse some of the words as buttons.
+    const caption = growCard.getByText(label, { exact: true }).and(growCard.locator('span'));
+    await expect(caption).toBeVisible();
     await expect(sparkline).toBeVisible();
-    await expect(card.locator('svg')).toHaveCount(1);
     expect(
       await sparkline.locator('text').count(),
       `${label}: a sparkline prints no word`,
@@ -104,15 +114,20 @@ test('every environment tile carries one sparkline with a hairline Day/Night str
 
   // The tooltip is the role charts': the Day/Night word over the
   // mean, the Reference reading named beside it.
-  const temp = tile(page, 'Temp');
-  const svg = temp.locator('svg[aria-label="temperature sparkline"]');
+  const svg = growCard.locator('svg[aria-label="temperature sparkline"]');
   await svg.scrollIntoViewIfNeeded();
   const box = await svg.boundingBox();
   expect(box, 'sparkline laid out for hover').not.toBeNull();
   await page.mouse.move(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5, {
     steps: 5,
   });
-  await expect(temp.getByText(/UTC — (Day|Night)/)).toBeVisible();
-  await expect(temp.getByText(/mean [\d.,]+ °C/)).toBeVisible();
-  await expect(temp.getByText(/· reference/)).toBeVisible();
+  await expect(growCard.getByText(/UTC — (Day|Night)/)).toBeVisible();
+  await expect(growCard.getByText(/mean [\d.,]+ °C/)).toBeVisible();
+  await expect(growCard.getByText(/· reference/)).toBeVisible();
+
+  // The grow page's environment strip carries no sparkline (D202);
+  // its role charts stay lazy below the strip.
+  await page.goto(url(`/grows/${growId}`));
+  await expect(page.locator('#env-strip')).toBeVisible();
+  await expect(page.locator('#env-strip svg')).toHaveCount(0);
 });

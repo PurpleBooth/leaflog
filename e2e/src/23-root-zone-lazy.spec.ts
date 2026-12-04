@@ -124,7 +124,9 @@ test("root zone charts wait below the fold, then fetch exactly once", async ({
   for (const role of ["soil_moisture", "ph", "ec"]) {
     await expect(chartSvg(page, role)).toHaveCount(0);
   }
-  expect(fetches.soil(), "only the tile's sparkline before the scroll").toBe(1);
+  // No tile sparkline since D202: the grow page fetches nothing
+  // for the Root zone until it scrolls into view.
+  expect(fetches.soil(), "no soil fetch before the scroll").toBe(0);
   expect(fetches.ph(), "ph fetches before the scroll").toBe(0);
   expect(fetches.ec(), "ec fetches before the scroll").toBe(0);
 
@@ -134,7 +136,7 @@ test("root zone charts wait below the fold, then fetch exactly once", async ({
   for (const role of ["soil_moisture", "ph", "ec"]) {
     await expect(chartSvg(page, role)).toBeVisible();
   }
-  expect(fetches.soil(), "one more soil fetch on first view").toBe(2);
+  expect(fetches.soil(), "one soil fetch on first view").toBe(1);
   expect(fetches.ph(), "one ph fetch on first view").toBe(1);
   expect(fetches.ec(), "one ec fetch on first view").toBe(1);
 
@@ -146,7 +148,7 @@ test("root zone charts wait below the fold, then fetch exactly once", async ({
   await page.waitForTimeout(400);
   await rootZoneLabel(page).scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
-  expect(fetches.soil(), "no re-fetch on re-entry").toBe(2);
+  expect(fetches.soil(), "no re-fetch on re-entry").toBe(1);
   expect(fetches.ph(), "no re-fetch on re-entry").toBe(1);
   expect(fetches.ec(), "no re-fetch on re-entry").toBe(1);
 
@@ -156,11 +158,11 @@ test("root zone charts wait below the fold, then fetch exactly once", async ({
     .getByRole("group", { name: "History window" })
     .getByRole("button", { name: "24h", exact: true })
     .click();
-  await expect.poll(fetches.soil, "the switch re-fetches soil").toBe(3);
+  await expect.poll(fetches.soil, "the switch re-fetches soil").toBe(2);
   await expect.poll(fetches.ph, "ph follows the switch once").toBe(2);
   await expect.poll(fetches.ec, "ec follows the switch once").toBe(2);
   await page.waitForTimeout(400);
-  expect(fetches.soil(), "no loop after the switch").toBe(3);
+  expect(fetches.soil(), "no loop after the switch").toBe(2);
   expect(fetches.ph(), "no loop after the switch").toBe(2);
   expect(fetches.ec(), "no loop after the switch").toBe(2);
 });

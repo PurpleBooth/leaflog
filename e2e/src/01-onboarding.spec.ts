@@ -17,7 +17,7 @@ test('wizard skips clean: every step optional, nothing picked is nothing bound',
   page,
   request,
 }) => {
-  await page.goto(url('/grows'));
+  await page.goto(url('/'));
   const wizard = page.locator('section[aria-label="First-run setup"]');
   await expect(wizard).toBeVisible();
 
@@ -49,7 +49,7 @@ test('wizard happy path: sensors, grow and plants land on the dashboard', async 
 }) => {
   const grow = uniqueName('E2E Wizard Grow');
 
-  await page.goto(url('/grows'));
+  await page.goto(url('/'));
   const wizard = page.locator('section[aria-label="First-run setup"]');
   await expect(wizard).toBeVisible();
 
@@ -110,9 +110,9 @@ test('wizard happy path: sensors, grow and plants land on the dashboard', async 
   await expect(page.getByRole('heading', { name: grow, exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Wiz 1', exact: true })).toBeVisible();
 
-  // The wizard is dismissed for good (the Grows page shows the
+  // The wizard is dismissed for good (the Grows page at '/' shows the
   // grown list, not the wizard).
-  await page.goto(url('/grows'));
+  await page.goto(url('/'));
   await expect(wizard).toHaveCount(0);
 });
 

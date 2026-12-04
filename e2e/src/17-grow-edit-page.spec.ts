@@ -17,6 +17,10 @@ import {
   url,
 } from './helpers';
 
+/** The landing route's address (D202): the router drops the
+ *  trailing slash the link carries. */
+const ROOT = new RegExp(`${url('/').slice(0, -1)}/?$`);
+
 test.beforeAll(async ({ request }) => {
   await dismissOnboarding(request);
 });
@@ -213,9 +217,9 @@ test('edit page: delete lives in the danger zone and returns to the overview', a
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete grow' }).click();
 
-  // Deletion redirects to the grows list (the grow's own page would
+  // Deletion redirects to the Grows page (the grow's own page would
   // 404) and the grow is gone from the API.
-  await expect(page).toHaveURL(url('/grows'));
+  await expect(page).toHaveURL(ROOT);
   await expect(page.getByRole('heading', { name: 'Grows', exact: true })).toBeVisible();
   await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   const gone = await request.fetch(url(`api/grows/${growId}`));
@@ -248,7 +252,7 @@ test('edit page: a clean form leaves without the unsaved-changes guard', async (
 
   // Nothing edited yet: the nav anchor navigates directly, no confirm.
   await page.getByRole('link', { name: 'Grows', exact: true }).click();
-  await expect(page).toHaveURL(url('/grows'));
+  await expect(page).toHaveURL(ROOT);
 });
 
 test('edit page: abandoning unsaved edits asks first and can stay', async ({
@@ -300,7 +304,7 @@ test('edit page: abandoning unsaved edits can be confirmed', async ({
   // Accepted: the guard asked, the SPA navigated, the edit was
   // never saved.
   expect(asked).toBe('You have unsaved changes. Leave anyway?');
-  await expect(page).toHaveURL(url('/grows'));
+  await expect(page).toHaveURL(ROOT);
   const stored = await api<{ name: string }>(request, 'GET', `api/grows/${growId}`);
   expect(stored!.name).toBe(name);
 });

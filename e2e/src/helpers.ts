@@ -1,8 +1,8 @@
 // Shared helpers for the Leaflog end-to-end suite.
 //
 // Everything runs under the simulated HA ingress prefix, exactly like
-// `just dev` and production: `url('/grows')` is
-// `/api/hassio_ingress/e2e/grows`. No test may talk to the bare
+// `just dev` and production: `url('/schedules')` is
+// `/api/hassio_ingress/e2e/schedules`. No test may talk to the bare
 // origin — ingress-relative URLs are a non-negotiable, and the whole
 // suite exercises them on every navigation and API call.
 

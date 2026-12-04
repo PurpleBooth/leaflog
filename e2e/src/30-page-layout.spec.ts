@@ -32,14 +32,12 @@ test('page template keeps route spacing and list actions consistent', async ({
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     const routes = [
-      { path: '/', heading: growName },
-      { path: '/grows', heading: 'Grows' },
+      { path: '/', heading: 'Grows' },
       { path: `/grows/${growId}`, heading: growName },
       { path: `/grows/${growId}/edit`, heading: 'Edit grow' },
       { path: '/schedules', heading: 'Feeding schedules' },
       { path: '/schedules/new', heading: 'New feeding schedule' },
       { path: `/schedules/${scheduleId}/edit`, heading: 'Edit feeding schedule' },
-      { path: '/history', heading: 'History' },
     ];
     for (const route of routes) {
       await page.goto(url(route.path));
@@ -56,7 +54,7 @@ test('page template keeps route spacing and list actions consistent', async ({
     await expect(page.getByText(plantName, { exact: true })).toBeVisible();
     await expectPageInset(page);
 
-    await page.goto(url('/grows'));
+    await page.goto(url('/'));
     const growAction = page.getByRole('button', { name: 'Start a grow' });
     const growCard = page.getByRole('link', { name: growName, exact: true }).locator('xpath=ancestor::li');
     await expect(growAction).toBeVisible();
