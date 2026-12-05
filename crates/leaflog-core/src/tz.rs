@@ -79,7 +79,7 @@ impl QuietHours {
     /// "always quiet".
     #[must_use]
     pub const fn contains(&self, minutes: u32) -> bool {
-        if self.start_minutes <= self.end_minutes {
+        if self.start_minutes < self.end_minutes {
             minutes >= self.start_minutes && minutes < self.end_minutes
         } else {
             minutes >= self.start_minutes || minutes < self.end_minutes
@@ -195,6 +195,20 @@ mod tests {
         };
         assert!(day.contains(14 * 60));
         assert!(!day.contains(15 * 60), "the window is half-open");
+    }
+
+    #[test]
+    fn equal_bounds_mean_always_quiet() {
+        let around_the_clock = QuietHours {
+            start_minutes: 7 * 60,
+            end_minutes: 7 * 60,
+        };
+        for minutes in [0, 6 * 60, 7 * 60, 12 * 60, 23 * 60 + 59] {
+            assert!(
+                around_the_clock.contains(minutes),
+                "{minutes} minutes must be quiet under equal bounds"
+            );
+        }
     }
 
     #[test]
