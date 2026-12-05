@@ -39,6 +39,9 @@ jiff = { version = "1.1", features = ["js", "tzdb-bundle-always"] }
 # boundary — stdout subscriber in the backend, devtools console layer
 # in the frontend.
 tracing = "0.1"
+# Property-based tests for leaflog-core's pure domain engines (D205):
+# dev-dependency only, never on the wasm side.
+proptest = "1"
 
 # Frontend (wasm, Trunk `--release`): optimized for size — the
 # bundle is downloaded on every first load. Note: no `strip` here —

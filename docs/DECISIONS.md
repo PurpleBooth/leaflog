@@ -4,6 +4,49 @@ One-off choices, in reverse-chronological order. Every `#[allow]` exception
 to the mandatory lint policy (see AGENTS.md / SPEC.md §10) must be logged
 here. Date format: YYYY-MM-DD.
 
+## 2026-12-06 — leaflog-core gains property tests and a mutation-testing campaign (D205, D206)
+
+### D205: leaflog-core gains proptest-driven property tests in per-module integration-test files, on a fixed seed, with failure persistence off
+- Why: the core engines are pure functions over wide numeric domains —
+  photoperiod arithmetic, VPD, dose parsing, unit conversion — and the
+  existing example-based tests pin the corners; only generated inputs
+  sweep the space between them. Property tests earn their keep where a
+  contract is truly quantified (round-trips, ordering, clamping,
+  non-negativity), so each property is written against a documented
+  invariant, not a reimplementation of the code under test.
+- What goes: `proptest = "1"` under `[workspace.dependencies]`, taken
+  as `proptest.workspace = true` from leaflog-core's
+  `[dev-dependencies]` only — dev-dependencies of a dependency crate
+  never enter the frontend's WASM build, so the crate stays
+  WASM-clean. The tests live in `crates/leaflog-core/tests/`, one
+  file per module group, following the backend's integration-test
+  pattern (a `//!` doc comment, no crate-root lint block — the source
+  roots keep the mandated one). A shared `common` module holds the
+  deterministic `ProptestConfig`: fixed `rng_seed`, default case
+  count (256), and `failure_persistence` disabled so runs never write
+  `proptest-regressions` files into the repo — a failing seed is
+  still printed in the failing test's message.
+- What stays: example-based unit tests stay the authority for
+  documented values and formats; properties assert contracts
+  (invariants, round-trips, monotonicity), never mirror
+  implementations, and no existing test is weakened.
+
+### D206: mutation testing runs cargo-mutants over leaflog-core only, time-boxed, with results kept out of the tree
+- Why: leaflog-core is the pure-logic crate where every mutant runs
+  the 0.02 s core suite; the backend and frontend suites take seconds
+  to minutes per mutant and would blow any time box. The campaign is
+  a test-strengthening tool, not a gate: it runs on demand, so its
+  results stay out of the repo.
+- What goes: `cargo mutants -p leaflog-core -j 4 -t 120` (parallelism
+  for the host's ~14 GiB RAM, a per-mutant timeout against hangs),
+  output to a directory outside the tree — `mutants.out` is not
+  in `.gitignore` and must never be committed. Survivors are
+  triaged into real test gaps (tests written to kill them) and
+  equivalent/unobservable mutants (named in the commit body and
+  skipped). Runs re-measure the modules whose tests were improved.
+- What stays: CI (`just ci`) gains nothing — mutation testing stays
+  a local, occasional campaign.
+
 ## 2026-12-04 — the grow cards lose the whole-run chart; the sparklines stay (D204)
 
 ### D204: the Grows page's grow cards carry no run chart any more — the running grows' day sparklines are the card's whole charts; the `bare` HistoryChart variant, the role-chip group and the `run_chart_roles` catalog keys go with it, and the API's `window=run` stays
