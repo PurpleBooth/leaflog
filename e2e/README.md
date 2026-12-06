@@ -33,8 +33,8 @@ npx playwright show-report
   so nothing ever bypasses the ingress prefix.
 - Every form case arms `armNoReloadGuard` before submit and calls
   `expectNoReload` after: a native form submit reloads the page and
-  loses the marker — exactly the D061 bug class. It then reloads and
+  loses the marker — exactly the native-submit-reload bug class. It then reloads and
   asserts the data persisted.
 - **New form in the app ⇒ new case in `src/02-forms.spec.ts`.**
 - Tooling only: Node lives in this directory and in CI, never in the
-  shipped image (docs/DECISIONS.md D069).
+  shipped image.

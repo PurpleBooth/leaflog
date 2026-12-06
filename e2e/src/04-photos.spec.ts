@@ -1,4 +1,4 @@
-// Photo upload round-trips (D144, D152): quick-add saves the
+// Photo upload round-trips: quick-add saves the
 // photograph in the grow story; a day card can upload an independent
 // photograph with its own capture date and plant associations.
 

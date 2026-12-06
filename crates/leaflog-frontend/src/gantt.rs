@@ -1,7 +1,7 @@
 //! Gantt timeline for the phase forecast.
 
 // Day counts are small (< 1000); the i64→f64 precision lint is
-// pedantic here (see docs/DECISIONS.md).
+// pedantic here.
 #![allow(clippy::cast_precision_loss)]
 
 use crate::ErrorIf;
@@ -81,9 +81,9 @@ fn track_percentages(window: &PhaseWindow, total_days: i64, open: bool) -> (f64,
 /// The Gantt timeline for one grow.
 #[component]
 #[allow(clippy::too_many_lines)]
-// declarative view code, not logic; see docs/DECISIONS.md
+// declarative view code, not logic
 // Component prop; Leptos takes owned props.
-#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract
 pub fn GanttTimeline(grow_id: String) -> impl IntoView {
     let i18n = use_i18n();
     let id = grow_id;

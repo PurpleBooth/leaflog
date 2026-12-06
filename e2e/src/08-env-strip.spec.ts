@@ -1,10 +1,10 @@
-// Env strip layout (grow-overview ticket 09, live values ticket 02):
+// Env strip layout :
 // the five reading tiles (Temp, RH, VPD, CO₂, soil moisture) share
 // one row that spans the full container width with equal tiles on
 // desktop, wrap to two columns on phones and a single column on very
 // narrow screens — and never spill into horizontal overflow. The RH
 // window rides under the RH tile as a band footnote, the way the VPD
-// band rides under VPD (D136). Live mock-HA sensors feed the tiles so
+// band rides under VPD. Live mock-HA sensors feed the tiles so
 // the assertions run on real values (same setup as 07-grow-page); the
 // CO₂ and soil tiles stay present even when their roles are unbound
 // (they read "—").
@@ -102,7 +102,7 @@ test('env strip spans the container and wraps without overflow', async ({
   await expect(bandFootnote(page)).toBeVisible();
 
   // The bound roles' charts render on the overview; unbound roles
-  // render no card at all (ticket 04), so no placeholder text either.
+  // render no card at all, so no placeholder text either.
   await expect(
     page.locator('svg[aria-label="temperature history"]'),
   ).toBeVisible();
@@ -112,11 +112,11 @@ test('env strip spans the container and wraps without overflow', async ({
     page.getByText('No sensor bound for this role.'),
   ).toHaveCount(0);
 
-  // Chart windows are the section's one shared control (ticket 02
-  // retired the per-card toggles): 24h / 7d / 30d, rolling windows
+  // Chart windows are the section's one shared control (the
+  // per-card toggles are gone): 24h / 7d / 30d, rolling windows
   // ending now, never a calendar day. Only the bound roles carry
   // cards (temperature, humidity, and VPD derived from both —
-  // ticket 04's visibility rule), and no card carries a window
+  // the card-visibility rule), and no card carries a window
   // control of its own.
   const sectionControl = page.getByRole('group', { name: 'History window' });
   const chartCards = page.locator('.card', {
@@ -140,7 +140,7 @@ test('env strip spans the container and wraps without overflow', async ({
   ).toHaveCount(1);
 
   // Switching the Chart window refetches and re-renders (the
-  // temperature card now goes through ECharts; ticket 02).
+  // temperature card now goes through ECharts).
   await sectionControl.getByRole('button', { name: '24h', exact: true }).click();
   await expect(
     sectionControl.getByRole('button', { name: '24h', exact: true }),

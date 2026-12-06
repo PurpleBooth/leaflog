@@ -94,7 +94,7 @@ async fn list_grows(
     Ok(Json(state.db.with(store::grows::list).await?))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn create_grow(
     State(state): State<AppState>,
     Json(input): Json<GrowInput>,
@@ -132,7 +132,7 @@ async fn create_grow(
     Ok((StatusCode::CREATED, Json(grow)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_grow(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -145,7 +145,7 @@ async fn get_grow(
     ))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn update_grow(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -184,7 +184,7 @@ async fn update_grow(
     Ok(Json(grow))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn delete_grow(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -194,7 +194,7 @@ async fn delete_grow(
         .db
         .with(move |conn| store::grows::delete(conn, &row_id))
         .await?;
-    // (D169) The row goes first; a file-removal failure is only logged.
+    // The row goes first; a file-removal failure is only logged.
     if let Err(error) = state.photos.remove_grow(&id) {
         warn!(grow = %id, %error, "grow photo files not removed");
     }
@@ -202,7 +202,7 @@ async fn delete_grow(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn list_plants(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -215,7 +215,7 @@ async fn list_plants(
     ))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn create_plant(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -233,7 +233,7 @@ async fn create_plant(
     Ok((StatusCode::CREATED, Json(plant)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn update_plant(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -247,7 +247,7 @@ async fn update_plant(
     Ok(Json(plant))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn delete_plant(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -268,7 +268,7 @@ struct ActionQuery {
     limit: Option<u32>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn list_actions(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -292,7 +292,7 @@ async fn list_actions(
     ))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn create_action(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -326,7 +326,7 @@ async fn create_action(
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_action(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -339,7 +339,7 @@ async fn get_action(
     ))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn update_action(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -372,7 +372,7 @@ async fn update_action(
     Ok(Json(entry))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn delete_action(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -404,7 +404,7 @@ pub struct ForecastResponse {
     pub windows: Vec<leaflog_core::forecast::PhaseWindow>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_forecast(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -432,7 +432,7 @@ async fn get_forecast(
     Ok(Json(response))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn list_photos(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -445,7 +445,7 @@ async fn list_photos(
     ))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_light_cycle(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -463,7 +463,7 @@ async fn get_light_cycle(
     }))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn put_light_cycle(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -486,7 +486,7 @@ async fn put_light_cycle(
     Ok(Json(stored.light_cycle.unwrap_or_default()))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn reset_light_cycle(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -500,7 +500,7 @@ async fn reset_light_cycle(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_yield(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -518,8 +518,8 @@ async fn get_yield(
     Ok(Json(summary))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
-#[allow(clippy::too_many_lines)] // multipart field walk, not logic; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
+#[allow(clippy::too_many_lines)] // multipart field walk, not logic
 async fn upload_photo(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -689,7 +689,7 @@ async fn upload_photo(
     Ok((StatusCode::CREATED, Json(photo)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn delete_photo(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -738,7 +738,7 @@ async fn read_photo_file(
         .map_err(|error| ApiError::Internal(error.to_string()))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn photo_original(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -762,7 +762,7 @@ async fn photo_original(
         .into_response())
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn photo_thumbnail(
     State(state): State<AppState>,
     Path(id): Path<String>,

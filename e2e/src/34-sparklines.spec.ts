@@ -1,10 +1,10 @@
-// The running grows' sparklines (D199, on the Grows page's cards since
-// D202): a grow whose status is Active carries one ECharts chart per
+// The running grows' sparklines on the Grows page's cards: a grow
+// whose status is Active carries one ECharts chart per
 // charted role under its facts — captioned with the role, the Day
 // mean, the Reference reading's mean when one is bound, and a 3 px
 // Day/Night strip at the foot — with no axes, grid or legend, and the
 // role charts' tooltip on hover. The grow page's environment strip
-// carries none since D202. Seeded like the role charts: bound sensors
+// carries none. Seeded like the role charts: bound sensors
 // whose log entries auto-capture, plus an explicit Light Cycle so the
 // day window has nights.
 
@@ -75,7 +75,7 @@ test('a running grow carries one sparkline per role; the grow page none', async 
     }, { timeout: 10_000 })
     .toBe(true);
 
-  // Three log entries auto-capture every bound role (spec §4.2), so
+  // Three log entries auto-capture every bound role, so
   // each day history has points to smooth.
   for (const note of ['first', 'second', 'third']) {
     await api(request, 'POST', `api/grows/${growId}/actions`, {
@@ -93,7 +93,7 @@ test('a running grow carries one sparkline per role; the grow page none', async 
   const growCard = card(page, name);
   await growCard.scrollIntoViewIfNeeded();
   await expect(sparklines(growCard)).toHaveCount(TILES.length);
-  // The sparklines are the card's whole charts (D204): no whole-run
+  // The sparklines are the card's whole charts: no whole-run
   // chart rides under them.
   await expect(
     growCard.locator('svg[role="img"]:not([aria-label$=" sparkline"])'),
@@ -128,7 +128,7 @@ test('a running grow carries one sparkline per role; the grow page none', async 
   await expect(growCard.getByText(/mean [\d.,]+ °C/)).toBeVisible();
   await expect(growCard.getByText(/· reference/)).toBeVisible();
 
-  // The grow page's environment strip carries no sparkline (D202);
+  // The grow page's environment strip carries no sparkline;
   // its role charts stay lazy below the strip.
   await page.goto(url(`/grows/${growId}`));
   await expect(page.locator('#env-strip')).toBeVisible();

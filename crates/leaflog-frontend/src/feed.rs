@@ -1,6 +1,6 @@
 //! The grow overview's feeding section: the fitted plan rendered from plan days
 //! alone (the schedule itself lives in the Schedules library; finished grows
-//! keep their frozen plan — ADR 0004). Without a plan the section hides behind
+//! keep their frozen plan). Without a plan the section hides behind
 //! one quiet row — or, when a schedule is assigned but its flowering window is
 //! not forecast yet (a photoperiod grow pre-flip), one pending card.
 
@@ -140,8 +140,8 @@ struct FeedLoad {
 
 /// The feeding section of one grow overview.
 #[component]
-#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoView {
     let i18n = use_i18n();
     let id = grow_id.clone();
@@ -154,7 +154,7 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                 // No plan yet: either no schedule is assigned (the
                 // quiet row) or the grow's flowering window is not
                 // forecast yet — a photoperiod grow pre-flip — so
-                // the assignment itself gets a pending card (D130).
+                // the assignment itself gets a pending card.
                 if let Ok(grow) = get::<Grow>(i18n, &format!("api/grows/{id}")).await
                     && let Some(schedule_id) = grow.feed_schedule_id
                     && let Ok(schedule) =
@@ -240,7 +240,7 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                     // The explicit minmax(0,1fr) track keeps the grid
                     // column at the container width; an implicit auto
                     // track would size to the fitted table's max-content
-                    // and pan the whole page on a phone (D143).
+                    // and pan the whole page on a phone.
                     <div class="my-4 grid grid-cols-[minmax(0,1fr)] gap-4">
                         <h3 class="m-0">{t_string!(i18n, grow.feed_schedule)}</h3>
                         {this_week.map(|week| {

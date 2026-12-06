@@ -1,4 +1,4 @@
-// Chart groups with crosshair sync (ticket 02): the history charts
+// Chart groups with crosshair sync: the history charts
 // render under Air and Root zone micro-label headers — Air above
 // ground (temperature, humidity, VPD, CO₂), Root zone below
 // (soil moisture, pH, EC) — at compact heights, two-up on wide
@@ -7,8 +7,8 @@
 // tooltip reads its role at the same shared timestamp. The per-card
 // window controls are gone (19-env-section-window.spec.ts owns that
 // half); the shared window control stays the only one. The Light
-// card that used to sit outside the group is gone too (ticket 05
-// folded it into the Air charts' night shading).
+// card that used to sit outside the group is gone too (folded
+// into the Air charts' night shading).
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { api, createGrow, dismissOnboarding, revealRootZone, url } from './helpers';
@@ -87,7 +87,7 @@ test('Air and Root zone group their charts under micro-label headers', async ({
   await bindAndAwaitLive(request, growId);
   await page.goto(url(`/grows/${growId}`));
   await expect(chartSvg(page, 'temperature')).toBeVisible();
-  // The Root zone grid mounts lazily (ticket 07): reveal it before
+  // The Root zone grid mounts lazily: reveal it before
   // asserting anything about its charts.
   await revealRootZone(page);
   await expect(chartSvg(page, 'soil_moisture')).toBeVisible();
@@ -116,7 +116,7 @@ test('Air and Root zone group their charts under micro-label headers', async ({
   expect(at('humidity history'), seq).toBeLessThan(at('Root zone'));
   expect(at('Root zone'), seq).toBeLessThan(at('soil_moisture history'));
 
-  // Ticket 05: no standalone Light card anywhere in the section.
+  // No standalone Light card anywhere in the section.
   await expect(page.locator('svg[aria-label="light history"]')).toHaveCount(0);
 
   // The Air card titles sit under their group label, not beside it.

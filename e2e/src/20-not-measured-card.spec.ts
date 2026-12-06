@@ -1,4 +1,4 @@
-// The not-measured card (ticket 03): a grow with partial bindings
+// The not-measured card: a grow with partial bindings
 // renders one quiet card at the end of the Environment section,
 // chipping every sensor role that has no binding — each chip is a
 // link into the grow edit page's Entity bindings flow. A fully bound
@@ -43,7 +43,7 @@ test('partial bindings chip the unbound roles with a bind affordance', async ({
   const growId = await createGrow(request, 'E2E Not Measured');
   // Partial: only temperature is bound, so humidity, CO₂ and
   // soil moisture have neither a chart card nor a binding row. Light
-  // is unbound too but chips nowhere since ticket 05 retired its
+  // is unbound too but chips nowhere retired its
   // card — the binding would feed the Air charts' night shading.
   await bind(request, growId, { temperature: 'sensor.grow_temperature' });
 
@@ -77,7 +77,7 @@ test('partial bindings chip the unbound roles with a bind affordance', async ({
   }
 
   // Clicking a chip opens that flow as an in-app navigation — no
-  // native reload of the document (the D061 guard class).
+  // native reload of the document (the no-reload guard class).
   await armNoReloadGuard(page);
   await card.getByRole('link', { name: 'Humidity Bind' }).click();
   await expect(page.getByRole('heading', { name: 'Entity bindings' })).toBeVisible();

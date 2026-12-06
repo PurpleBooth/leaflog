@@ -1,4 +1,4 @@
-//! Feeding schedules (ADR 0004): product–dose grids, not EC plans.
+//! Feeding schedules: product–dose grids, not EC plans.
 //!
 //! A feeding schedule is a reusable chart: free-text product rows
 //! against fixed columns — PROPAGATION (one dose), VEG (one dose, any
@@ -19,7 +19,7 @@
 use crate::format::{DecimalStyle, format_decimal};
 use serde::{Deserialize, Serialize};
 
-/// The dose unit of one product row (spec: per-litre dosing only).
+/// The dose unit of one product row (per-litre dosing only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DoseUnit {
     /// Millilitres per litre; stored in µL/L.
@@ -120,8 +120,8 @@ pub fn parse_dose_text(text: &str, unit: DoseUnit) -> Option<Dose> {
 /// Rounds display-unit values into SI steps. The floats are already
 /// validated finite and non-negative, so the u64 cast is exact
 /// enough and the `try_from` rejects the absurd.
-// f64 -> u64 after `.round()` on validated non-negative finite input;
-// no truncation or sign loss can occur (docs/DECISIONS.md register).
+// f64 -> u64 after `.round` on validated non-negative finite input;
+// no truncation or sign loss can occur.
 fn scale_to_si(min: f64, max: f64, unit: DoseUnit) -> Option<Dose> {
     let scale = f64::from(DoseUnit::SI_STEPS_PER_UNIT);
     let min_si = (min * scale).round() as u64;
@@ -236,7 +236,7 @@ impl ProductDoses {
     }
 }
 
-/// A reusable feeding schedule (ADR 0004): the product–dose grid one
+/// A reusable feeding schedule: the product–dose grid one
 /// assigns to grows. Medium-independent by design — any schedule may
 /// be assigned to any grow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,7 +505,7 @@ pub struct ActualTimeline {
     pub flush_days: u16,
 }
 
-/// Fits a schedule onto the actual timeline (ADR 0004).
+/// Fits a schedule onto the actual timeline.
 ///
 /// Piecewise, column by column: the PROPAGATION dose covers the
 /// seedling segment, the VEG dose covers the whole vegetative segment
@@ -786,7 +786,7 @@ pub fn substrate_presets() -> Vec<SubstrateProfile> {
                 late_flower: (700, 1000),
                 flush: (0, 50),
             },
-            source: "spec §5.3 seed table (one 500-scale source; contested — sources give only ~600–800 ppm for soil flowering)".to_owned(),
+            source: "Seed table (one 500-scale source; contested — sources give only ~600–800 ppm for soil flowering)".to_owned(),
         },
         SubstrateProfile {
             label: "coco".to_owned(),
@@ -805,7 +805,7 @@ pub fn substrate_presets() -> Vec<SubstrateProfile> {
                 late_flower: (900, 1100),
                 flush: (0, 50),
             },
-            source: "spec §5.3 seed table (one 500-scale source; contested)".to_owned(),
+            source: "Seed table (one 500-scale source; contested)".to_owned(),
         },
         SubstrateProfile {
             label: "hydro".to_owned(),
@@ -824,7 +824,7 @@ pub fn substrate_presets() -> Vec<SubstrateProfile> {
                 late_flower: (800, 1000),
                 flush: (0, 50),
             },
-            source: "spec §5.3 seed table (one 500-scale source; contested)".to_owned(),
+            source: "Seed table (one 500-scale source; contested)".to_owned(),
         },
     ]
 }

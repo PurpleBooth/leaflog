@@ -218,7 +218,7 @@ impl HaBridge {
         let handle_token = token.clone();
         // One shared client for every REST call to the Supervisor:
         // connection reuse instead of a fresh dial per request
-        // (D145 audit fix). Bounded waits: without deadlines a stalled
+        // Bounded waits: without deadlines a stalled
         // Supervisor would park the reconnect loop's config refresh
         // and every picker or history request forever.
         let http = reqwest::Client::builder()
@@ -376,7 +376,7 @@ impl HaBridge {
         // `entity_id` is user-controlled (a bound entity id): never
         // format! it into the query, where `&`/`#`/`%` would reshape or
         // extend the request sent with the admin Bearer token —
-        // `.query()` percent-encodes instead.
+        // `.query` percent-encodes instead.
         self.history_between(entity_id, &from, None).await
     }
 

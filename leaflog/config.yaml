@@ -1,6 +1,6 @@
 # Home Assistant app manifest for Leaflog.
 # Keys follow the current (2026-11) app/add-on config reference; naming
-# is in flux upstream ("add-ons" → "apps"), re-checked each milestone.
+# is in flux upstream ("add-ons" → "apps"), re-checked against upstream periodically.
 name: Leaflog
 version: "0.26.0"
 slug: leaflog
@@ -17,7 +17,7 @@ panel_admin: true
 homeassistant_api: true
 # No `init: false`: the image is `FROM scratch` without s6 overlay, so
 # the default `init: true` lets Docker's init process reap and forward
-# signals to the backend (D161).
+# signals to the backend.
 map:
   - data:rw
 backup: hot

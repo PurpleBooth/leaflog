@@ -1885,7 +1885,7 @@ async fn failed_multi_part_upload_stores_nothing() {
 }
 
 /// A bridge pointed at an unroutable address: REST/WS fail fast and the
-/// app must still work (spec: works with HA unreachable).
+/// app must still work with HA unreachable.
 fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),

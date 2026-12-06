@@ -1,4 +1,4 @@
-// Ticket 05 (grow page rework): the overview badge shows the current
+// (grow page rework): the overview badge shows the current
 // phase with its Phase day, anchored at the transition event. The
 // timeline keeps showing the Day count, so the two stay distinct.
 
@@ -70,7 +70,7 @@ test('phase day badge: a backdated pick re-anchors it without a reload', async (
   await page.goto(url(`/grows/${growId}`));
   await expect(page.locator('#phase-day')).toBeVisible();
 
-  // Set phase lives in the quick-add dialog now (D148); the card
+  // Set phase lives in the quick-add dialog now; the card
   // opens with today's date preseeded, which the backdate overwrites.
   const trigger = page.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });

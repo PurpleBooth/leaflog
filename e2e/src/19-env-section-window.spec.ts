@@ -1,10 +1,10 @@
-// Environment section skeleton (ticket 01): the live tiles and the
+// Environment section skeleton: the live tiles and the
 // history charts sit under one Environment heading with no separate
 // History heading, the section opens above the Forecast, and one
 // segmented 24h / 7d / 30d control in the section header drives every
 // chart card. The default window is 7 days on a first visit, and the
 // choice persists across page loads in localStorage. The per-card
-// toggles are retired (ticket 02): the section control is the only
+// toggles are retired: the section control is the only
 // window control in the section.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';

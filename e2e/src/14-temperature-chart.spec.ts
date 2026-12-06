@@ -1,10 +1,10 @@
-// Temperature history chart (ticket 02): the card renders through the
+// Temperature history chart: the card renders through the
 // ECharts option-builder seam — a labelled dual-unit value axis, time
 // tick labels, gridlines, and a hover tooltip with value, time, and
 // unit. The option JSON is unit-tested in Rust; these cases assert the
 // rendered DOM (the wasm serialization boundary is where a broken
-// option can only show up as a blank or bare chart). Ticket 06 adds
-// the tolerance-derived Target Band: the same thresholds the section's
+// option can only show up as a blank or bare chart). The
+// tolerance-derived Target Band gets its own cases: the same thresholds the section's
 // tiles colour by, shaded flat behind the line (no phase or light
 // stepping — VPD carries that contract).
 
@@ -44,7 +44,7 @@ test('temperature chart renders axes and a hover tooltip', async ({
     })
     .toBe(true);
 
-  // Log entries auto-capture bound sensors (spec §4.2); three give the
+  // Log entries auto-capture bound sensors; three give the
   // chart a line to draw.
   for (const note of ['first', 'second', 'third']) {
     await api(request, 'POST', `api/grows/${growId}/actions`, {
@@ -78,7 +78,7 @@ test('temperature chart renders axes and a hover tooltip', async ({
 
   // Hovering the grid reveals the tooltip: a UTC timestamp headed
   // by its Day/Night word, then the smoothed mean and the raw
-  // reading, each with its unit (D197, D198).
+  // reading, each with its unit.
   await tempSvg.scrollIntoViewIfNeeded();
   const box = await tempSvg.boundingBox();
   expect(box, 'chart laid out for hover').not.toBeNull();

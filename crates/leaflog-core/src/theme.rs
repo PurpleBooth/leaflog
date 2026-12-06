@@ -67,7 +67,7 @@ fn srgb_linear(channel: f64) -> f64 {
 }
 
 /// Home Assistant's text-on-primary rule
-/// (`rgbContrast(color, [33, 33, 33]) < 6 ? "#fff" : "#212121"` in
+/// (`rgbContrast(color, [33, 33, 33]) < 6 ? "#fff": "#212121"` in
 /// `ha-style.ts`): white unless near-black passes a 6:1 contrast.
 #[must_use]
 pub fn on_color_for(base: Rgb) -> Rgb {
@@ -204,9 +204,9 @@ pub fn rgb_string(color: Rgb) -> String {
 /// variable.
 ///
 /// Supported: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` hex, the
-/// `rgb()`/`rgba()` functions (comma and space syntax, optional
+/// `rgb`/`rgba` functions (comma and space syntax, optional
 /// `/ <alpha>`, percentage channels), a small named-colour set, and
-/// `transparent`. Everything else — including unresolved `var()`
+/// `transparent`. Everything else — including unresolved `var`
 /// references — yields `None`, which feeds the silent fallback.
 #[must_use]
 pub fn parse_css_color(input: &str) -> Option<Rgb> {
@@ -266,7 +266,7 @@ fn parse_hex(hex: &str) -> Option<Rgb> {
     }
 }
 
-/// The inside of an `rgb()`/`rgba()`: `r, g, b[, a]` or
+/// The inside of an `rgb`/`rgba`: `r, g, b[, a]` or
 /// `r g b[ / a]`, channels `0..=255` or percentages, alpha `0..=1` or
 /// a percentage.
 fn parse_rgb_function(body: &str) -> Option<Rgb> {

@@ -7,7 +7,7 @@
 //! schedule fills the stretch before the first reading, or the whole window
 //! when nothing is bound. The schedule anchors in the grow's canonical timezone
 //! and reads the phase in effect off the forecast windows. Pure: instants in,
-//! intervals out; the timeline observes reality and never actuates (ADR 0002).
+//! intervals out; the timeline observes reality and never actuates.
 
 use serde::{Deserialize, Serialize};
 
@@ -410,7 +410,7 @@ fn light_pieces(
 
 /// Appends a segment, fusing it into the previous one when phase,
 /// light state and range all agree and the pieces are contiguous.
-#[allow(clippy::float_cmp)] // range edges are preset constants copied bit-identical; see docs/DECISIONS.md
+#[allow(clippy::float_cmp)] // range edges are preset constants copied bit-identical
 #[allow(clippy::suspicious_operation_groupings)] // end == start is the butt-join check, on purpose
 fn push_merged(bands: &mut Vec<BandSegment>, segment: BandSegment) {
     if let Some(last) = bands.last_mut()
@@ -928,7 +928,7 @@ mod tests {
 
     #[test]
     fn any_positive_light_value_is_lit_and_zero_is_dark() {
-        // The shared rule (D093): a dimmer at 42 % is a lit fixture,
+        // The shared rule: a dimmer at 42 % is a lit fixture,
         // exactly zero is dark; negative and NaN readings are not lit.
         assert!(light_value_is_on(42.0));
         assert!(light_value_is_on(1.0));

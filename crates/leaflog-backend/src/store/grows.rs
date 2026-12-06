@@ -345,7 +345,7 @@ pub fn delete_plant(conn: &Connection, id: &str) -> Result<(), StoreOrNotFound> 
 fn map_grow(row: &rusqlite::Row<'_>) -> Result<Grow, rusqlite::Error> {
     let status: String = row.get("status")?;
     // The V14 columns are nullable: a row written before them (or with
-    // an unknown label) reads back as the field's default (D075).
+    // an unknown label) reads back as the field's default.
     let dimmable: i64 = row.get("dimmable")?;
     Ok(Grow {
         id: row.get("id")?,

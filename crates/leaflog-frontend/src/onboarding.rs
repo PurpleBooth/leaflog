@@ -40,7 +40,7 @@ pub struct OnboardingState {
 
 /// The wizard, mounted on the home page.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn OnboardingWizard() -> impl IntoView {
     let i18n = use_i18n();
     let onboarding = Loader::new(i18n, move || get::<OnboardingState>(i18n, "api/onboarding"));
@@ -86,7 +86,7 @@ pub fn OnboardingWizard() -> impl IntoView {
     // prevent_default first: Leptos has no `on:submit:prevent` modifier
     // (an unknown `:word` suffix becomes a custom event that never
     // fires), so without this the browser submits the form natively and
-    // reloads the page, losing everything (docs/DECISIONS.md D061).
+    // reloads the page, losing everything.
     let finish = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let navigate = navigate.get_value();

@@ -38,7 +38,7 @@ struct EntitiesQuery {
     device_class: Option<String>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn ha_entities(
     State(state): State<AppState>,
     Query(query): Query<EntitiesQuery>,
@@ -67,7 +67,7 @@ struct HistoryQuery {
     hours: Option<u32>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn ha_history(
     State(state): State<AppState>,
     Query(query): Query<HistoryQuery>,
@@ -82,7 +82,7 @@ async fn ha_history(
         .await
         .map_err(|error| match error {
             // 503, not 400: the request was fine, Home Assistant is
-            // the one not answering (D203).
+            // the one not answering.
             crate::ha::HaError::Unreachable(message) => {
                 ApiError::ServiceUnavailable(format!("supervisor unreachable: {message}"))
             }
@@ -101,7 +101,7 @@ async fn live_stream(
 ) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
     let rx = state.ha.live();
     // Emit the current snapshot, then one event per change (awaiting
-    // `changed()` — without it the unfold polls hot and floods).
+    // `changed` — without it the unfold polls hot and floods).
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
         let data = rx.borrow_and_update().clone();
         let payload = serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_owned());
@@ -114,7 +114,7 @@ async fn live_stream(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 /// The bindings endpoint's response: the role→entity map together with the
 /// grow's dead-light stance, so the binding row's toggle renders one request
 /// after load.
@@ -128,7 +128,7 @@ struct BindingsView {
     light_unavailable_as_off: bool,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_bindings(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -149,7 +149,7 @@ async fn get_bindings(
     Ok(Json(view))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn put_bindings(
     State(state): State<AppState>,
     Path(id): Path<String>,

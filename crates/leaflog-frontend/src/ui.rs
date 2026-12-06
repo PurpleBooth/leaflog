@@ -27,7 +27,7 @@ pub const fn tile() -> &'static str {
 /// read side by side and the scroll shortens by half). Explicit
 /// `grid-cols-1` at the base keeps every track `minmax(0, 1fr)`: an
 /// implicit auto track would let a not-yet-resized chart SVG
-/// stretch the column, and `resize()` — which re-reads the
+/// stretch the column, and `resize` — which re-reads the
 /// container — would then confirm the stale width instead of
 /// shrinking into it.
 pub const CARD_GRID: &str = "grid grid-cols-1 gap-4 items-start lg:grid-cols-2";
@@ -38,7 +38,7 @@ use gloo_timers::callback::{Interval, Timeout};
 /// A page title and its actions, aligned and wrapped the same way on
 /// every list page. Use small buttons for the page-level actions.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn PageHeader(children: Children) -> impl IntoView {
     view! { <div class="flex flex-wrap items-center justify-between gap-4">{children()}</div> }
 }
@@ -81,9 +81,9 @@ pub fn live_undo<T>(
 
 /// The wall clock in milliseconds — the caller-clock the undo window
 /// is measured against (also used to time-stamp recorded undoes).
-// f64 -> u64 is the one unavoidable primitive cast; `Date::now()` is
+// f64 -> u64 is the one unavoidable primitive cast; `Date::now` is
 // always a positive, finite millisecond count.
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // see docs/DECISIONS.md
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 #[must_use]
 pub fn now_ms() -> u64 {
     js_sys::Date::now() as u64
@@ -107,7 +107,7 @@ pub fn focus_soon(id: &'static str) {
 /// one short label. Callers that need the small data-row variant add
 /// their own `badge-sm` through `class`.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn Chip(
     children: Children,
     #[prop(optional)] class: &'static str,
@@ -124,7 +124,7 @@ pub fn Chip(
 /// One labelled figure in a [`FactGrid`]: the uppercase micro-caption
 /// over its value, the app's signature data register (DESIGN.md).
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn Fact(
     label: Signal<String>,
     children: Children,
@@ -150,7 +150,7 @@ pub fn Fact(
 /// would hold each value in a 10rem gutter and wrap it while the rest
 /// of the card sits empty.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn FactGrid(children: Children, #[prop(optional)] wrap: bool) -> impl IntoView {
     let class = if wrap { "facts facts--wrap" } else { "facts" };
     view! { <dl class=class>{children()}</dl> }
@@ -160,7 +160,7 @@ pub fn FactGrid(children: Children, #[prop(optional)] wrap: bool) -> impl IntoVi
 /// document heading rhythm, because the card's padding already holds
 /// it off the block above.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn CardTitle(title: Signal<String>) -> impl IntoView {
     view! { <h3 class="mt-0">{move || title.get()}</h3> }
 }
@@ -169,7 +169,7 @@ pub fn CardTitle(title: Signal<String>) -> impl IntoView {
 /// table has nothing to show. The message stays with the caller as
 /// children so it keeps its reactive translation.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn EmptyState(children: Children) -> impl IntoView {
     view! { <p class="py-6 text-center text-base-content/70">{children()}</p> }
 }
@@ -178,7 +178,7 @@ pub fn EmptyState(children: Children) -> impl IntoView {
 /// quiet uppercase register, above its content. The title arrives as
 /// a signal so a locale swap re-translates it.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn SectionHeader(title: Signal<String>) -> impl IntoView {
     view! {
         <div class="flex flex-wrap items-baseline gap-2 mt-4 mb-2">
@@ -199,7 +199,7 @@ pub fn SectionHeader(title: Signal<String>) -> impl IntoView {
 /// provenance); `class` appends layout modifiers such as
 /// `col-span-full` without touching the base recipe.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn Field(
     label: Signal<String>,
     #[prop(optional)] title: Option<Signal<String>>,
@@ -236,7 +236,7 @@ pub fn Field(
 /// longer repaint the box. When `write` rejects an entry, the
 /// property write is what actually clears the field.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn NumberField<T: Clone + Send + Sync + 'static>(
     /// A signal so a locale swap re-translates the label.
     label: Signal<String>,
@@ -309,7 +309,7 @@ pub fn NumberField<T: Clone + Send + Sync + 'static>(
 /// flag); the component only renders the pair and forwards the
 /// clicks, so an armed row never confirms a different row's delete.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn ArmConfirmButton(
     /// Whether this instance currently shows the confirm button.
     armed: Signal<bool>,
@@ -353,7 +353,7 @@ pub fn ArmConfirmButton(
 /// so an early Undo can never fire a late dismissal. Quiet by design:
 /// `role=status` + `aria-live=polite`, no animation.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn UndoBanner(
     /// Localized caption for the live undo; `None` renders nothing.
     message: Signal<Option<String>>,
@@ -487,7 +487,7 @@ mod tests {
         ];
         // The newest record's window lapsed: nothing is live, even
         // though an older record would still be inside its own window
-        // — one banner, last delete wins (docs/DECISIONS.md D126).
+        // — one banner, last delete wins.
         assert!(live_undo(&pending, 7_500 + UNDO_WINDOW_MS, UNDO_WINDOW_MS).is_none());
         assert!(live_undo::<&str>(&[], 0, UNDO_WINDOW_MS).is_none());
     }

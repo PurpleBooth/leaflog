@@ -482,7 +482,7 @@ async fn put_rejects_out_of_range_hours_with_a_clear_error() {
 }
 
 /// PUTs a body and returns the status plus the JSON error body
-/// (400/404 responses carry `{"error": ...}`).
+/// (400/404 responses carry `{"error":...}`).
 async fn reject(client: &reqwest::Client, url: &str, body: &Value) -> (u16, Value) {
     let response = client.put(url).json(body).send().await.unwrap();
     let status = response.status().as_u16();

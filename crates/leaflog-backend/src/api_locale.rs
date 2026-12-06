@@ -20,7 +20,7 @@ pub fn router() -> Router<AppState> {
 /// else the user language from the latest documented config fetch, `null` when
 /// neither is known (the frontend falls through the chain to the browser
 /// locale, then the English default).
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn locale(State(state): State<AppState>) -> Json<Value> {
     let override_language = state
         .db

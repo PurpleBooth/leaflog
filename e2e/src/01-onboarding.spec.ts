@@ -65,13 +65,13 @@ test('wizard happy path: sensors, grow and plants land on the dashboard', async 
   await expect(wizard.getByRole('heading', { name: '2. Plants' })).toBeVisible();
 
   // Feature-strip, final shape: the bind step and the plants step are
-  // the whole wizard (D075 removed the strain step — the label and
+  // the whole wizard; the strain step is gone (the label and
   // photoperiod sit inline here). No space or strain form anywhere.
   await expect(page.getByLabel('Width (cm)')).toHaveCount(0);
   await expect(wizard.getByText('Strain', { exact: true })).toHaveCount(0);
 
   // Step 2: the wizard's one real form. "Start the grow" must be
-  // intercepted by the app, never a native submit (D061).
+  // intercepted by the app, never a native submit.
   await page.getByLabel('Grow name').fill(grow);
   await page.getByLabel('Strain label').fill('Northern Lights #5');
   await page.getByLabel('Photoperiod').selectOption('auto');

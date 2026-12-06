@@ -19,7 +19,7 @@ What a bound entity reports at one instant: a number, an on/off state, a text, o
 _Avoid_: Value, measurement, state (that is the entity's string before it is classified)
 
 **Dead binding**:
-A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data", except a light under the grow's dead-light stance (D159), where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day (D165).
+A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data", except a light under the grow's dead-light stance, where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day.
 _Avoid_: Broken sensor
 
 **Reference reading**:
@@ -35,11 +35,11 @@ The below-ground chart group on the grow page (soil moisture, pH, and EC) under 
 _Avoid_: Substrate, medium, soil zone
 
 **Chart window**:
-The time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d; **Run** (the grow's start date to now, with no toggle) has had no chart since D204 and remains an API window only. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
+The time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d; **Run** (the grow's start date to now, with no toggle) has no chart and remains an API window only. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
 _Avoid_: Day, Week, Month (as toggle captions), period
 
 **Light Cycle**:
-A grow's recurring pattern of grow-light state: one daily lights-on local time plus hours-on per lit phase: a Lights-On Period followed by a Lights-Off Period. Unset parts fall back to sourced preset defaults (photoperiod 18/6 veg and 12/12 flower; autoflowers long days throughout), and reset-to-default restores those defaults. It is not the grow's Photoperiod, and not a chart window. Where a light entity is bound, the entity's observed on/off behaviour overrides the cycle wherever it has data; the cycle remains the editable fallback for gaps and the future. Charts and the phase coach follow the same precedence. Under the dead-light stance (D159) the bound entity's dead states count as data (lights-off) on both sides of that precedence.
+A grow's recurring pattern of grow-light state: one daily lights-on local time plus hours-on per lit phase: a Lights-On Period followed by a Lights-Off Period. Unset parts fall back to sourced preset defaults (photoperiod 18/6 veg and 12/12 flower; autoflowers long days throughout), and reset-to-default restores those defaults. It is not the grow's Photoperiod, and not a chart window. Where a light entity is bound, the entity's observed on/off behaviour overrides the cycle wherever it has data; the cycle remains the editable fallback for gaps and the future. Charts and the phase coach follow the same precedence. Under the dead-light stance, the bound entity's dead states count as data (lights-off) on both sides of that precedence.
 _Avoid_: Light schedule setting, lights config, day/night schedule, lights timer
 
 **Lights-On Period**:

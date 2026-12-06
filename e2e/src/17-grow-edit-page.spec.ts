@@ -1,4 +1,4 @@
-// The grow edit page (grow-page rework ticket 01): the single home
+// The grow edit page: the single home
 // for grow configuration. The header's Edit control navigates here;
 // the page hosts the grow form (with its Advanced disclosure), the
 // Entity bindings for all seven roles, the Light Cycle editor and the
@@ -17,7 +17,7 @@ import {
   url,
 } from './helpers';
 
-/** The landing route's address (D202): the router drops the
+/** The landing route's address: the router drops the
  *  trailing slash the link carries. */
 const ROOT = new RegExp(`${url('/').slice(0, -1)}/?$`);
 
@@ -129,7 +129,7 @@ test('edit page: saving returns to the overview with updated values', async ({
   await armNoReloadGuard(page);
   await page.getByRole('button', { name: 'Save' }).click();
 
-  // Back on the overview, without a native reload (D061).
+  // Back on the overview, without a native reload.
   await expect(page).toHaveURL(url(`/grows/${growId}`));
   await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
   await expectNoReload(page);
@@ -155,7 +155,7 @@ test('edit page: binding picks land on the unchanged endpoint', async ({
     temperature.locator('option[value="sensor.grow_temperature"]'),
   ).toBeAttached();
   await temperature.selectOption('sensor.grow_temperature');
-  // The GET returns both maps beside the grow's stance (D159, D196);
+  // The GET returns both maps beside the grow's stance;
   // the PUT wraps them in { bindings, references }.
   await expect
     .poll(() =>

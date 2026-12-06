@@ -96,7 +96,7 @@ const TEST_API_JS: &str = r#"
 /// dropped ⇒ real fetch is restored and the script cleared.
 /// The wrapped user handler; kept alive so the JS function reference
 /// in the matcher chain stays valid. `Option` so `Drop` can read it
-/// via `take()` (the field exists for its lifetime, not its value).
+/// via `take` (the field exists for its lifetime, not its value).
 type Handler = Closure<dyn Fn(String, String, String) -> JsValue>;
 
 pub struct FetchStub {

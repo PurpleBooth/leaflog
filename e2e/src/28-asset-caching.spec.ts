@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Cache policy (D142). Trunk names the bundle after a content hash, so
+ * Cache policy. Trunk names the bundle after a content hash, so
  * a hashed name can never change meaning and may be cached forever.
  * Everything else — the app shell, `echarts.js` — keeps its name across
  * releases, so it must be revalidated: a browser that cached the shell

@@ -17,7 +17,7 @@
 /// `/api/hassio_ingress/abc123`. Only ASCII alphanumerics, `-`, `_`,
 /// `.`, and `/` are accepted; anything else fails safe to the root so a
 /// hostile header can never inject markup or traversal.
-#[allow(clippy::module_name_repetitions)] // domain name wins over the lint; see docs/DECISIONS.md
+#[allow(clippy::module_name_repetitions)] // domain name wins over the lint
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IngressPath(String);
 
@@ -221,7 +221,7 @@ fn has_src_attribute(attributes: &str) -> bool {
     })
 }
 
-/// Removes every `<base ...>` tag (build-time leftovers).
+/// Removes every `<base...>` tag (build-time leftovers).
 fn strip_base_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;

@@ -5,12 +5,12 @@
 # own signing fails, finish its commit + tag with git) and sync the
 # version files first (leaflog/config.yaml, workspace Cargo.toml,
 # Cargo.lock, custom_components/leaflog/manifest.json). The pipeline
-# then rewrites both changelogs wholesale via `just changelog` (D042,
-# D062) and commits them with the version sync, so they are always
+# then rewrites both changelogs wholesale via `just changelog` and
+# commits them with the version sync, so they are always
 # generated output regardless of local tooling. A dispatch re-runs the release
 # for whatever version leaflog/config.yaml declares — a recovery hatch
 # for a broken release, not a bumper; the former `bump` input was
-# never honoured (D039).
+# never honoured.
 
 name: Release
 
@@ -24,7 +24,7 @@ permissions:
   packages: write
   pull-requests: write
   # A called workflow can only narrow these, never elevate them, and
-  # image.yml signs with keyless cosign (D162), which needs the OIDC token.
+  # image.yml signs with keyless cosign, which needs the OIDC token.
   id-token: write
 
 jobs:
@@ -92,7 +92,7 @@ jobs:
           # even on a dispatch re-run where main has moved past the tag.
           cog changelog --template default "${ROOT}..v${VERSION}" > /tmp/changelog.md
           # Rewrite both changelogs wholesale from cocogitto via the same
-          # recipe used locally (D042, D062), so bump-time drift never
+          # recipe used locally, so bump-time drift never
           # survives a release. Committed by the version-sync step below.
           just changelog
           # Write the release body to a multiline output
@@ -108,7 +108,7 @@ jobs:
           sed -i "s/^version: .*/version: \"$VERSION\"/" leaflog/config.yaml
           # Update Cargo.toml workspace version. Only [workspace.package]
           # `version` sits at a line start; internal deps are path-only
-          # so no version pin can go stale here (D039).
+          # so no version pin can go stale here.
           sed -i "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
           # Update manifest.json
           python3 -c "

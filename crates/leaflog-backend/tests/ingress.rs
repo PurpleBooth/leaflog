@@ -229,7 +229,7 @@ async fn csp_allows_every_inline_script_in_the_served_html() {
     // text names per-build hashed files. Together with the injected
     // base script the page carries exactly two inline scripts, and the
     // CSP must carry one matching hash for each — otherwise the SPA
-    // never boots (blank panel; see docs/DECISIONS.md D040).
+    // never boots (blank panel).
     let inline = inline_script_contents(&html);
     assert_eq!(
         inline.len(),
@@ -387,7 +387,7 @@ async fn production_rejects_foreign_addresses() {
 }
 
 /// A bridge pointed at an unroutable address: REST/WS fail fast and the
-/// app must still work (spec: works with HA unreachable).
+/// app must still work with HA unreachable.
 fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),

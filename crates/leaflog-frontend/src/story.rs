@@ -18,7 +18,7 @@ use wasm_bindgen::JsCast;
 
 /// The day-card diary. Plant choices also seed the next quick-add draft.
 #[component]
-#[allow(clippy::too_many_lines)] // Declarative day-card composition; see docs/DECISIONS.md.
+#[allow(clippy::too_many_lines)] // Declarative day-card composition.
 pub fn Story(
     grow_id: Signal<String>,
     plants: Signal<Vec<Plant>>,
@@ -287,7 +287,7 @@ fn DayCard(
     // One caveat per day, not one per half of it, and every caveat is
     // a fragment of the light line rather than a sentence of its own.
     // Each device's unknowable hours are summed for the day like the
-    // light-on hours are (D165): the light's on the light line, the
+    // light-on hours are: the light's on the light line, the
     // sensors' on a line of their own when either dropped out. The
     // auto-light legend never varies per day, so it renders once at
     // story level instead.

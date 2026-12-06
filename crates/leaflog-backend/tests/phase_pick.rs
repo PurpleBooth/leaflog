@@ -1,5 +1,5 @@
 //! Integration tests for the Germination phase pick: the pick is the grow's
-//! start date (spec 95b2e66). One pick writes the anchor and re-dates every
+//! start date. One pick writes the anchor and re-dates every
 //! stored grow day in the same transaction.
 
 use std::net::SocketAddr;

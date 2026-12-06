@@ -102,7 +102,7 @@ fn whole(value: f64) -> u64 {
 
 /// `/settings`: one card per group, one save for the whole page.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn SettingsPage() -> impl IntoView {
     let i18n = use_i18n();
     let page = Loader::new(i18n, move || get::<Value>(i18n, "api/settings"));
@@ -171,7 +171,7 @@ pub fn SettingsPage() -> impl IntoView {
 
 /// Language, time zone and the two size limits.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn GeneralCard(draft: RwSignal<Draft>) -> impl IntoView {
     let i18n = use_i18n();
     view! {
@@ -218,7 +218,7 @@ fn GeneralCard(draft: RwSignal<Draft>) -> impl IntoView {
 
 /// The two Home Assistant switches and the quiet window.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn AutomationCard(draft: RwSignal<Draft>) -> impl IntoView {
     let i18n = use_i18n();
     view! {

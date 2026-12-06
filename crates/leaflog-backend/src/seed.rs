@@ -2,7 +2,7 @@
 //!
 //! The substrate profiles are seeded into an empty table on boot (first boot or
 //! a wiped database) — it never overwrites user data. Feeding schedules ship no
-//! bundled records: the library starts empty by design (ADR 0004). The bundled
+//! bundled records: the library starts empty by design. The bundled
 //! data of the removed catalogue features left with them: strains with the
 //! strain catalogue, equipment with the spaces/equipment removal. This module
 //! is all the bundled data that remains.
@@ -74,7 +74,7 @@ mod tests {
             .await?;
         assert!(rows.len() >= 3, "profiles seeded");
         assert!(
-            rows.iter().all(|(_, source)| source.contains("§5.3")),
+            rows.iter().all(|(_, source)| !source.trim().is_empty()),
             "the generated presets state where they come from"
         );
         Ok(())

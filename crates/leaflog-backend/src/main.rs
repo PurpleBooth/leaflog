@@ -22,7 +22,7 @@
 #![allow(clippy::multiple_crate_versions)]
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Logging (D158): fmt subscriber to stdout — HA Supervisor captures
+    // Logging: fmt subscriber to stdout — HA Supervisor captures
     // the container's stdout. `RUST_LOG` overrides the info default.
     tracing_subscriber::fmt()
         .with_env_filter(

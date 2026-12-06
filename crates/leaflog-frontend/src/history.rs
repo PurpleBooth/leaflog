@@ -334,7 +334,7 @@ pub fn PlantViewPage() -> impl IntoView {
 /// The per-plant page: the plant as its heading, its yield facts,
 /// the entries and photos naming it, and the edit form.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn PlantView(plant_id: Signal<String>) -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();

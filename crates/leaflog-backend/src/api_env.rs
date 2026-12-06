@@ -60,7 +60,7 @@ pub struct EnvSnapshot {
 /// One bound entity's drift status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BindingStatus {
-    /// Binding role (`temperature`, `humidity`, ...).
+    /// Binding role (`temperature`, `humidity`,...).
     pub role: Role,
     /// The bound HA entity id.
     pub entity_id: String,
@@ -77,7 +77,7 @@ fn entity_available(entity: Option<&crate::ha::LiveEntity>) -> bool {
     entity.is_some_and(|live| !live.reading().is_dead())
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn grow_env(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -168,7 +168,7 @@ pub(crate) fn snapshot(
     })
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn grow_lamp(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -306,7 +306,7 @@ fn resolve_coach_light_on(
     .unwrap_or(true))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn grow_coach(
     State(state): State<AppState>,
     Path(id): Path<String>,

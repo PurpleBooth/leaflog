@@ -35,7 +35,7 @@ fn area() -> Option<web_sys::Storage> {
 }
 
 /// Reads the key's JSON document; a missing, unreadable or corrupt value
-/// yields `T::default()`.
+/// yields `T::default`.
 #[must_use]
 pub fn load<T: DeserializeOwned + Default>(key: StorageKey) -> T {
     area()

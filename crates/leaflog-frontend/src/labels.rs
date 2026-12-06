@@ -30,7 +30,7 @@ pub fn phase_label(locale: Locale, phase: Phase) -> String {
 }
 
 /// The short action caption for the given locale (same wording
-/// contract as the core `ActionType::display()` spellings).
+/// contract as the core `ActionType::display` spellings).
 #[must_use]
 pub fn action_label(locale: Locale, kind: ActionType) -> String {
     match kind {

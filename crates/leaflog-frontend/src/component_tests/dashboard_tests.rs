@@ -67,7 +67,7 @@ async fn coach_card_renders_every_tip_from_the_catalogue_by_its_code() {
     assert_eq!(
         tip_part(&mount, 0, "p"),
         None,
-        "the VPD tip has no why sentence (D137)"
+        "the VPD tip has no why sentence"
     );
     assert_eq!(
         tip_title(&mount, 1),
@@ -77,7 +77,7 @@ async fn coach_card_renders_every_tip_from_the_catalogue_by_its_code() {
     assert_eq!(
         tip_part(&mount, 1, "p"),
         None,
-        "the soil tip has no why sentence (D137)"
+        "the soil tip has no why sentence"
     );
     assert_eq!(
         tip_title(&mount, 2),

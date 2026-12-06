@@ -13,9 +13,9 @@
 /// HA's `applyThemesOnElement` does, exercising the live re-adoption
 /// path. The `--primary-color: var(--ha-color-primary-40)` indirection
 /// mirrors the default HA theme's structure: custom-property
-/// computed values substitute `var()` references, which is what the
+/// computed values substitute `var` references, which is what the
 /// frontend's computed-style read relies on.
-#[allow(clippy::unused_async)] // Axum handlers must be async fns; see docs/DECISIONS.md
+#[allow(clippy::unused_async)] // Axum handlers must be async fns
 pub async fn harness_page() -> axum::response::Html<&'static str> {
     axum::response::Html(HARNESS_HTML)
 }

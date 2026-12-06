@@ -1,5 +1,5 @@
 # Leaflog automation. Everything CI and development runs goes through
-# these recipes (no bash-only scripts, per the spec).
+# these recipes (no bash-only scripts).
 
 port := "8099"
 mock_port := "8098"
@@ -27,7 +27,7 @@ daisyui_sha_daisyui := "d69de07c7463bb1f41548e2688f88ee105cdadf9779fce5b3c47b3bf
 daisyui_sha_theme := "e48a35d8326d650181ca600560e8520cf6b44cf9242bbd9d45825607e641f251"
 
 # The ECharts npm project and its built bundle (npm + esbuild,
-# tree-shaken to the SVG renderer; D088). Build-time only — Node
+# tree-shaken to the SVG renderer). Build-time only — Node
 # never reaches the image.
 echarts_dir := frontend_dir / "charts"
 
@@ -45,7 +45,7 @@ tailwind-daisyui:
     mv "{{daisyui_dir}}/.daisyui-theme.mjs.tmp" "{{daisyui_dir}}/daisyui-theme.mjs"
     echo "daisyUI v{{daisyui_version}} bundles ready (sha256 verified)"
 
-# Bundle the tree-shaken ECharts build (SVG renderer, D088) and verify
+# Bundle the tree-shaken ECharts build (SVG renderer) and verify
 # it: composition, local-only loading, index.html wiring. npm ci from
 # the committed lockfile keeps the build reproducible.
 build-echarts:
@@ -84,7 +84,7 @@ dev: tailwind-daisyui build-echarts
     cargo run -p leaflog-backend --quiet --no-default-features
 
 # Install the e2e suite's node dependencies and Playwright's chromium
-# (test-time tooling only; Node never enters the shipped image, D069).
+# (test-time tooling only; Node never enters the shipped image).
 e2e-install:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -117,7 +117,7 @@ e2e: tailwind-daisyui build-echarts
         echo "e2e deps missing; run 'just e2e-install' first — skipping e2e"
         exit 0
     fi
-    # Pre-flight (D085): both ports must be free before any build time
+    # Pre-flight: both ports must be free before any build time
     # is spent. A listener here is a stale stack (just dev, an old e2e
     # run) that the run would only collide with after the builds.
     for probe_port in {{e2e_port}} {{e2e_mock_port}}; do
@@ -144,7 +144,7 @@ e2e: tailwind-daisyui build-echarts
     (cd {{frontend_dir}} && trunk build --release --dist "$work/dist")
     (cd {{frontend_dir}} && node charts/verify.mjs "$work/dist")
     # The e2e mock reports no language (MOCK_HA_LANGUAGE="" means
-    # "none" in the mock's config response), so the locale chain (D112)
+    # "none" in the mock's config response), so the locale chain
     # falls through to the browser locale — the step the German spec
     # forces and the default-English spec pins.
     MOCK_HA_PORT={{e2e_mock_port}} MOCK_HA_LANGUAGE="" ./target/debug/mock-ha &
@@ -186,44 +186,9 @@ e2e: tailwind-daisyui build-echarts
     }
     cd e2e && LEAFLOG_E2E_PORT={{e2e_port}} npx playwright test
 
-# Allow-register guard (AGENTS.md lint policy): every clippy allow in
-# the sources must be logged in docs/DECISIONS.md. Group names from the
-# mandated lint block (nursery, pedantic, …) are policy, not exceptions.
-# Catches an unregistered exception at CI speed instead of at review.
-allow-register:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    status=0
-    while IFS= read -r lint; do
-        if ! grep -q "$lint" docs/DECISIONS.md; then
-            echo "unregistered allow: $lint" >&2
-            grep -rn "$lint" crates --include='*.rs' | sed 's/^/  /' >&2
-            status=1
-        fi
-    done < <(grep -rhoE 'clippy::[a-z_]+' crates --include='*.rs' \
-        | grep -vE 'clippy::(nursery|cargo|complexity|correctness|perf|style|suspicious|pedantic)' \
-        | sort -u)
-    exit "$status"
-
-# Decision-id guard (D083): every `### D<3digits>:` heading in the
-# decision log must be unique. Parallel tickets numbered from
-# different bases claimed the same number twice (D012 and D013 each
-# headed two decisions), so the collision becomes a gate failure that
-# names the offenders instead of a review catch.
-decision-ids:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    status=0
-    while IFS= read -r id; do
-        echo "duplicate decision id: $id" >&2
-        grep -n "^${id%%:*}" docs/DECISIONS.md | sed 's/^/  /' >&2
-        status=1
-    done < <(grep -oE '^### D[0-9]{3}:' docs/DECISIONS.md | sort | uniq -d)
-    exit "$status"
-
 # Check conventional commits (cocogitto; skip if not installed).
 # Merge commits are skipped: git's default "Merge branch '…'" message
-# is not conventional and carries no changelog content (D068).
+# is not conventional and carries no changelog content.
 cog-check:
     #!/usr/bin/env bash
     if command -v cog &>/dev/null; then
@@ -232,8 +197,8 @@ cog-check:
         echo "cocogitto not installed; skipping conventional commit check"
     fi
 
-# Regenerate both changelogs from conventional commits (cocogitto; D042,
-# D062). Both files are generated output — never edit them by hand. They
+# Regenerate both changelogs from conventional commits (cocogitto).
+# Both files are generated output — never edit them by hand. They
 # range over the released tags only (root..latest tag), so an Unreleased
 # section never lands in a file; the release workflow regenerates and
 # commits the same bytes. Uses cocogitto's own header/footer constants.
@@ -279,7 +244,7 @@ gitleaks:
     fi
 
 # Dependency hygiene: RustSec advisories + licence allowlist (cargo-deny;
-# skip if not installed). Config lives in deny.toml (D046).
+# skip if not installed). Config lives in deny.toml.
 deny:
     #!/usr/bin/env bash
     if command -v cargo-deny &>/dev/null; then
@@ -290,9 +255,8 @@ deny:
 
 # Prose gate (vale; skip if not installed): markdown and Rust
 # comments must not contain LLM-sounding vocabulary or wall-of-text
-# sentences (D065). The former UI-string extractor left the gate in
-# D117 — locale text lives in the catalogs (D112). Changelogs and
-# the licence are not prose and are not linted.
+# sentences. Changelogs, the licence and the locale catalogs are not
+# prose and are not linted.
 lint-prose:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -342,8 +306,8 @@ lint-prose:
     exit "$status"
 
 # Everything CI checks: fmt, clippy (native + wasm), tests, WASM
-# build, commits, allow register, decision ids, secrets, deps, prose,
-# e2e. Self-serializes on a host lock (D084): two full gates at once
+# build, commits, secrets, deps, prose, e2e. Self-serializes on a host
+# lock: two full gates at once
 # OOM-killed the 14 Gi dev host, so a second concurrent gate waits.
 # CI's separate jobs call `just e2e` / `just lint-prose` directly and
 # are unaffected; a host without flock runs unlocked.
@@ -357,7 +321,7 @@ ci:
     exec just _ci-impl
 
 # The gate's implementation; run it through `ci` so the lock holds.
-_ci-impl: cog-check allow-register decision-ids fmt clippy clippy-wasm build-frontend test test-wasm gitleaks deny lint-prose e2e
+_ci-impl: cog-check fmt clippy clippy-wasm build-frontend test test-wasm gitleaks deny lint-prose e2e
 
 # Check formatting.
 fmt:
@@ -375,7 +339,7 @@ clippy-wasm:
 test:
     cargo test --workspace
 
-# Component-test tooling (D139): pinned wasm-bindgen CLI + Chrome for
+# Component-test tooling: pinned wasm-bindgen CLI + Chrome for
 # Testing with the matching ChromeDriver, downloaded on first use into
 # the gitignored wasm-test-tools/ with the same sha256-gate pattern as
 # the daisyUI bundles. Not vendored (working agreement): pinned
@@ -455,7 +419,7 @@ wasm-tools:
     # that search.
     ln -sfn "../chrome-${cft_arch}/chrome" "{{wasm_tools_dir}}/dl/chromedriver-${cft_arch}/chrome"
 
-# Browser-run component tests (D139): compile the frontend for
+# Browser-run component tests: compile the frontend for
 # wasm32 and run src/component_tests in headless Chrome via the
 # wasm-bindgen test runner. Skips with a notice when the pinned
 # tools cannot be fetched; CI runs the recipe unconditionally so

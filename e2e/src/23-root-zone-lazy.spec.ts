@@ -1,4 +1,4 @@
-// Root-zone lazy rendering and empty-window honesty (ticket 07):
+// Root-zone lazy rendering and empty-window honesty:
 // the Root zone charts mount only when the group scrolls into view
 // (IntersectionObserver, immediate render when the API is missing),
 // and one mount means one history fetch per role — never a loop on
@@ -124,7 +124,7 @@ test("root zone charts wait below the fold, then fetch exactly once", async ({
   for (const role of ["soil_moisture", "ph", "ec"]) {
     await expect(chartSvg(page, role)).toHaveCount(0);
   }
-  // No tile sparkline since D202: the grow page fetches nothing
+  // No tile sparkline: the grow page fetches nothing
   // for the Root zone until it scrolls into view.
   expect(fetches.soil(), "no soil fetch before the scroll").toBe(0);
   expect(fetches.ph(), "ph fetches before the scroll").toBe(0);

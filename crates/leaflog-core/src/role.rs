@@ -154,7 +154,7 @@ impl Role {
 
     /// The role's row of the table: what its chart reads and draws.
     #[must_use]
-    #[allow(clippy::too_many_lines)] // a role's row reads whole only as one match (D176)
+    #[allow(clippy::too_many_lines)] // a role's row reads whole only as one match
     pub const fn spec(self) -> RoleSpec {
         const AIR_MARKERS: &[ActionType] = &[
             ActionType::Lights,

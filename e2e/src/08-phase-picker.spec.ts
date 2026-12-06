@@ -1,4 +1,4 @@
-// The phase picker (D073, D148): picking a phase records the right
+// The phase picker: picking a phase records the right
 // transition event — a flip on a photoperiod flowering — shows on the
 // timeline, and survives a reload. The picker itself lives in the
 // quick-add dialog's Milestones group ("Set phase"): picking it opens
@@ -18,7 +18,7 @@ test.beforeAll(async ({ request }) => {
   await dismissOnboarding(request);
 });
 
-/** Opens the quick-add dialog ("More…", D167) and picks "Set phase" (D148). */
+/** Opens the quick-add dialog ("More…") and picks "Set phase". */
 async function openPhaseCard(page: import('@playwright/test').Page) {
   const trigger = page.getByRole('button', { name: 'More…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });

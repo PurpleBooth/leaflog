@@ -22,7 +22,7 @@ pub enum ActionType {
     Feed,
     /// Trim or defoliation.
     TrimDefoliate,
-    /// Training (LST, topping, ...).
+    /// Training (LST, topping,...).
     Train,
     /// Transplant to a bigger pot.
     Transplant,
@@ -34,11 +34,11 @@ pub enum ActionType {
     PhaseChange,
     /// Pest treatment / IPM.
     PestIpm,
-    /// Environment change (fan, humidity, temperature, ...).
+    /// Environment change (fan, humidity, temperature,...).
     EnvChange,
     /// Light height or dimmer change.
     LightChange,
-    /// A plant measurement (height, node count, ...).
+    /// A plant measurement (height, node count,...).
     Measurement,
     /// Photo-worthy moment (photos attach separately).
     Photo,
@@ -461,7 +461,7 @@ impl FactValue {
 // f64 -> i64 is the one unavoidable primitive cast; the saturating
 // cast plus the checked try_from turn out-of-range values into None
 // instead of a panic or a wrap.
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // see docs/DECISIONS.md
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 fn round_to<T: TryFrom<i64>>(value: f64) -> Option<T> {
     T::try_from(value.round() as i64).ok()
 }

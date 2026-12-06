@@ -171,14 +171,14 @@ themes — `leaflog` (light, default) and `leaflogdark` (dark, via
 `prefers-color-scheme`) — carry the same layout and the same component
 recipes; both must always work. Inside Home Assistant the bench sits in
 the host's own colours: the app adopts the parent theme's palette onto its
-semantic roles, live (D100/D101), so the system's identity is its
+semantic roles, live, so the system's identity is its
 structure — tonal steps, density, typography, the fact register — never
 one particular hue.
 
 The bench is worked at arm's length in a tent: phone-first, one-handed,
 with every small control growing to a 44px touch target on coarse
 pointers. Logging is the core loop, so the four everyday actions sit on a
-bar that is always one tap away (D167).
+bar that is always one tap away.
 
 **Key Characteristics:**
 
@@ -252,7 +252,7 @@ deliberate redesign decision (new-work), not drift.**
   daisyUI `alert-*`, `btn-error`, badge roles — semantic roles, not raw
   hex in markup. Warning is a fill colour: as text it measures 2.16:1, so
   the dead-binding mark `⚠` paints it mixed 52% toward the theme ink
-  (`.dead-mark`, D146/D150) — ≈5.3:1 light, ≈10.7:1 dark.
+  (`.dead-mark`) — ≈5.3:1 light, ≈10.7:1 dark.
 
 ### Named Rules
 **The Two-Theme Rule.** Every colour decision lands in both `leaflog` and
@@ -290,7 +290,7 @@ tabular (`tabular-nums`).
 - **Display** (700, 1.35rem, letter-spacing 0.025em): the brand word
   "Leaflog" in the header — the largest type in the app, deliberately
   modest. It is the only `h1`; pages open on an `h2`. The `h1` rule in
-  `tailwind.css` is unlayered on purpose (D150), so `text-*` utilities on
+  `tailwind.css` is unlayered on purpose, so `text-*` utilities on
   the wordmark do nothing — size it there.
 - **Headline** (600, 1.25rem): page `h2` section titles.
 - **Title** (600, 1.05rem): `h3` card and group titles, separated from
@@ -339,7 +339,7 @@ section links (Grows · Schedules · History · Settings, `gap-x-6`,
 `text-sm`) over a hairline rule; links carry 44px touch height and wrap
 as whole links when the bar is narrow; the active page is marked by a 2px
 underline offset 4px (`aria-current="page"`), never by colour alone. The
-grow page's quick-add bar (D167) is an outline `btn-sm` row in the header
+grow page's quick-add bar is an outline `btn-sm` row in the header
 at `lg`, and a sticky dock pinned to the bottom edge below `lg` — five
 equal segments on the card ground under a top hairline, padded by the
 safe-area inset, `z-20`, always within the thumb's reach. A single quiet
@@ -380,7 +380,7 @@ Marker Red line drawn over the track — depth cues come from geometry
 (gutter, label column, today overlay), not from shadow.
 
 The one overlay is the native modal (`<dialog class="modal">`, the
-quick-add picker, D122/D167): a scrim over the page and a box that lifts
+quick-add picker): a scrim over the page and a box that lifts
 on daisyUI's `0 25px 50px -12px oklch(0% 0 0/0.25)` shadow. It is the only
 place a shadow that size is allowed, and only because the element is
 detached from the bench. Everything else that needs attention — undo,
@@ -498,7 +498,7 @@ themes; all styling flows through semantic roles (`bg-base-100`,
   from the backend health payload, a live status dot, and the
   local-first privacy line. No footer navigation.
 
-### Quick-add bar / dock (D167) — signature navigation
+### Quick-add bar / dock — signature navigation
 The logging loop's first tap. Five segments in tap order — Water, Feed,
 Photo, Note, More…. In the grow header it is a row of outline `btn-sm`
 with icon and label inline; below `lg` it is a sticky dock across the
@@ -539,7 +539,7 @@ rows with a 6rem right-aligned uppercase label column, range bands
 band, so the label clears 4.5:1 in both themes), geometry computed in
 Rust and set inline; a 2px Marker Red today-line overlays the track with
 a haloed caption. The feed-fit chart is hand-rolled bars (2px radius,
-8rem tall). Environment time series render through ECharts (D088) with
+8rem tall). Environment time series render through ECharts with
 colours probed from the live theme — accent `text-primary`, compare
 `text-secondary`, text `text-base-content`, muted `text-base-content/50`
 — falling back to the literals `#2e7d4f`, `#4c5f4e`, `#1d2b1f`,

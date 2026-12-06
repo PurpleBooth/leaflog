@@ -1,8 +1,8 @@
-// Live values on the env strip (grow-page rework ticket 02): the
+// Live values on the env strip: the
 // overview renders no Live sensors section at all — no heading, no
 // "Loading…" status line — and the five environment tiles (Temp, RH,
 // VPD, CO₂, soil moisture; the RH window rides under RH as a band
-// footnote, D136) are the single live surface: one EventSource
+// footnote) are the single live surface: one EventSource
 // subscription on the existing SSE endpoint updates them as the mock
 // pushes state, with browser-native reconnect and quiet degradation
 // (last values or "—", never an alarm banner). The old 5-second poll
@@ -292,9 +292,9 @@ test('a dead binding marks its tile and points at the grow edit page', async ({
   await expect(mark).toHaveText('⚠');
   await expect(tile(page, 'RH').locator('xpath=following-sibling::a[1]')).toHaveCount(0);
 
-  // The mark's accessible name carries the "no data" truth (spec
-  // §4.1) and names the fix-it place: a working link to the grow
-  // edit page, where the Entity bindings now live (ticket 01).
+  // The mark's accessible name carries the "no data" truth and names
+  // the fix-it place: a working link to the grow edit page, where the
+  // Entity bindings now live.
   await expect(mark).toHaveAttribute(
     'aria-label',
     'No data: sensor.ghost — rebind it on the grow edit page',

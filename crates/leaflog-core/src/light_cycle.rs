@@ -345,8 +345,8 @@ pub struct HoursOnDefault {
 /// The preset hours-on per lit phase for a photoperiod type, keyed off the
 /// grow's photoperiod field.
 ///
-/// Photoperiod: 18/6 from germination through veg (spec has no seedling row;
-/// seedlings run the vegetative schedule), 12/12 in flower. Autoflower: long
+/// Photoperiod: 18/6 from germination through veg (seedlings run the
+/// vegetative schedule), 12/12 in flower. Autoflower: long
 /// days throughout at the low end of the 18–20 h range so the dark period stays
 /// bounded.
 ///
@@ -358,17 +358,17 @@ pub const fn default_hours_on(
 ) -> Option<HoursOnDefault> {
     let photoperiod_veg = HoursOnDefault {
         hours: 18,
-        source: "spec §5.1 18/6 veg; GrowWeedEasy light schedules — 18-6 is the \
+        source: "18/6 veg; GrowWeedEasy light schedules — 18-6 is the \
                  common indoor vegetative schedule, seedlings included",
     };
     let photoperiod_flower = HoursOnDefault {
         hours: 12,
-        source: "spec §5.1 12/12 flower; GrowWeedEasy light schedules — 12/12 \
+        source: "12/12 flower; GrowWeedEasy light schedules — 12/12 \
                  initiates and holds flowering",
     };
     let auto = HoursOnDefault {
         hours: 18,
-        source: "spec §5.1 autos commonly 18–20 h (low end kept so a dark \
+        source: "Autos commonly 18–20 h (low end kept so a dark \
                  period remains); research lights-off caveat C6",
     };
     match (phase, photoperiod) {
@@ -399,8 +399,7 @@ pub struct ObservedCycle {
 /// The observed reality served with the editable Light Cycle.
 ///
 /// The bound light entity plus the pattern learned from its history; the cycle
-/// is flattened so the JSON wire shape stays `{entity_id, lights_on, hours_on}`
-/// (ADR 0002).
+/// is flattened so the JSON wire shape stays `{entity_id, lights_on, hours_on}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObservedReality {
     /// The entity id the pattern was learned from.
@@ -414,7 +413,7 @@ pub struct ObservedReality {
 ///
 /// The stored editable cycle (all-`None` reads as the defaults) plus, when a
 /// light entity is bound and has history, the observed reality that overrides
-/// the defaults for display (ADR 0002).
+/// the defaults for display.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LightCycleResponse {
     /// The stored editable cycle.

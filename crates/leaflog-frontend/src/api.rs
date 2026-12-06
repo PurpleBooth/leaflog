@@ -6,7 +6,7 @@
 //! same definitions; only backend-only envelopes are declared here.
 
 // WASM is single-threaded; gloo-net response types are not `Send`, and
-// `spawn_local` does not require it (docs/DECISIONS.md).
+// `spawn_local` does not require it.
 #![allow(clippy::future_not_send)]
 
 use serde::Serialize;
@@ -116,7 +116,7 @@ pub fn failure_text(failure: &ApiFailure, locale: Locale) -> String {
         ),
         FailureKind::TransportOrParse => {
             // Raw detail goes to the browser console so diagnosis
-            // survives the substitution; it never enters the DOM (D121).
+            // survives the substitution; it never enters the DOM.
             #[cfg(target_arch = "wasm32")]
             web_sys::console::error_1(&wasm_bindgen::JsValue::from(format!(
                 "request failed (status {}): {}",

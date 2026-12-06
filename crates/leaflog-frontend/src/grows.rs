@@ -46,7 +46,7 @@ pub const PHASE_PICKER_ID: &str = "phase-picker";
 /// aggregates below. Creating a grow stays a header action; with no grows at
 /// all the page is the onboarding wizard.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn GrowsPage() -> impl IntoView {
     let i18n = use_i18n();
     let overview = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
@@ -360,7 +360,8 @@ struct Detail {
 }
 
 impl Detail {
-    #[allow(clippy::future_not_send)] // see docs/DECISIONS.md
+    // WASM is single-threaded; the request stack is not `Send`.
+    #[allow(clippy::future_not_send)]
     async fn fetch(id: String, i18n: leptos_i18n::I18nContext<Locale>) -> Result<Self, ApiFailure> {
         let base = format!("api/grows/{id}");
         Ok(Self {
@@ -378,7 +379,7 @@ impl Detail {
 /// quick-add Foto form). Configuration lives on the edit page, reached through
 /// the header's Edit control.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     let i18n = use_i18n();
     let detail = Loader::new(i18n, move || Detail::fetch(grow_id.get_untracked(), i18n));
@@ -408,7 +409,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     let entry = EntryDraft::new(timezone, selected_plants, error);
     let (pick, pick_phase_action) = pickers(entry);
 
-    // The phase picker (D073): the grow's photoperiod toggle decides
+    // The phase picker: the grow's photoperiod toggle decides
     // the Flowering mapping — a photoperiod grow records the flip, an
     // autoflower the generic Phase-change. Unset defaults to
     // photoperiod semantics.
@@ -658,7 +659,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
 /// photoperiod, substrate, start date, status and notes. Used by the grows page
 /// (create) and the grow edit page (edit, grow-page rework).
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
     let i18n = use_i18n();
     let library = Loader::new(i18n, move || {
@@ -859,7 +860,7 @@ pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
 /// The chip form: shared fields plus the ones relevant to the chosen
 /// action type.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 fn ActionForm(
     draft: RwSignal<ActionInput>,
     kind: RwSignal<Option<ActionType>>,
@@ -1057,7 +1058,7 @@ fn ActionForm(
 // f64 -> i64 is the one unavoidable primitive cast; the saturating
 // cast plus the checked try_from turn out-of-range values into None
 // instead of a panic or a wrap.
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // see docs/DECISIONS.md
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 fn clamp_int<T: TryFrom<i64>>(value: Option<f64>) -> Option<T> {
     value.and_then(|value| T::try_from(value.round() as i64).ok())
 }
@@ -1129,7 +1130,7 @@ fn fact_field(
 /// closure parameters cannot appear inside `view!` attributes, so
 /// the grow form's calls go through this shim (and the extra
 /// `min`/`max`/`placeholder` attributes the two tuning fields need).
-#[allow(clippy::too_many_arguments)] // one per attribute the wrapper forwards; see docs/DECISIONS.md
+#[allow(clippy::too_many_arguments)] // one per attribute the wrapper forwards
 fn grow_num_field(
     label: Signal<String>,
     step: &'static str,

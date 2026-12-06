@@ -45,7 +45,7 @@ async fn list_schedules(
     Ok(Json(summaries))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn create_schedule(
     State(state): State<AppState>,
     Json(schedule): Json<FeedSchedule>,
@@ -73,7 +73,7 @@ async fn create_schedule(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 /// The ids of the grows currently referencing a schedule: the edit
 /// page's refit loop walks this list after a schedule save so the
 /// frozen plans re-fit onto the new chart.
@@ -99,7 +99,7 @@ async fn get_schedule(
     Ok(Json(schedule))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn update_schedule(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -129,7 +129,7 @@ async fn update_schedule(
     Ok(Json(updated))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn delete_schedule(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -141,7 +141,7 @@ async fn delete_schedule(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn duplicate_schedule(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -153,7 +153,7 @@ async fn duplicate_schedule(
     Ok((StatusCode::CREATED, Json(copy)))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn get_plan(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -165,7 +165,7 @@ async fn get_plan(
     Ok(Json(plan))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn refit_feed(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -181,7 +181,7 @@ async fn refit_feed(
     Ok(Json(plan))
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn list_profiles(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<SubstrateProfile>>, ApiError> {

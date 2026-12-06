@@ -113,8 +113,7 @@ fn optional_field(hours: Option<u8>) -> String {
 
 /// The one-line reality caption for a bound light entity: names the entity and
 /// the pattern learned from it, so the defaults' override status is visible.
-/// Display only — the learned values never reach the editable fields (ADR
-/// 0002).
+/// Display only — the learned values never reach the editable fields.
 fn reality_caption(locale: Locale, observed: &ObservedReality) -> String {
     td_string!(
         locale,
@@ -132,7 +131,7 @@ fn reality_caption(locale: Locale, observed: &ObservedReality) -> String {
 /// pattern learned from its history; `bindings_epoch` bumps when the entity
 /// bindings save, so the caption re-derives without a page reload.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn LightCycleEditor(
     grow_id: Signal<String>,
     photoperiod: Signal<PhotoperiodType>,

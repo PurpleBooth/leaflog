@@ -107,7 +107,7 @@ async fn story(
         let day_number = (date - started).get_days().max(0);
         // Diary membership is calendar-correct: an entry the grower
         // dated within this day belongs here even while its wall clock
-        // is still ahead (phase picks stamp noon, D073). Only the
+        // is still ahead (phase picks stamp noon). Only the
         // environment summary is clipped to now, because sensors
         // cannot observe the future.
         let (actions, automatic) = day_actions(&local.actions, lo, hi);

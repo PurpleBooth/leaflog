@@ -1,4 +1,4 @@
-// Stepped Target Bands (ticket 07; env-section ticket 06): the VPD
+// Stepped Target Bands: the VPD
 // chart's shaded band steps between a day range and a night range
 // following the Light Cycle — or, when a light entity is bound, the
 // entity's real on/off history (timer overrides included). The
@@ -26,7 +26,7 @@ test.beforeAll(async ({ request }) => {
 const threeDaysAgo = () =>
   new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
 
-/** The germ-phase VPD range while lit (sourced preset, spec §5.2). */
+/** The germ-phase VPD range while lit (sourced preset). */
 const DAY_VPD = [0.4, 0.8];
 /** The germ-phase VPD range in the dark (sourced night preset). */
 const NIGHT_VPD = [0.5, 0.9];

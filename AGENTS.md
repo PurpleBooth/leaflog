@@ -1,6 +1,6 @@
 # Leaflog — Agent Instructions
 
-Self-hosted cannabis grow diary packaged as a **Home Assistant app** (sidebar tab via ingress). Backend and frontend are both **Rust**. Hosted on **GitHub** (CI via GitHub Actions). Licensed under the **Unlicense** (`UNLICENSE` file at root; SPDX `Unlicense` in Cargo.toml). Greenfield project; the full spec is the source of truth for features, seed data, and acceptance criteria.
+Self-hosted cannabis grow diary packaged as a **Home Assistant app** (sidebar tab via ingress). Backend and frontend are both **Rust**. Hosted on **GitHub** (CI via GitHub Actions). Licensed under the **Unlicense** (`UNLICENSE` file at root; SPDX `Unlicense` in Cargo.toml).
 
 ## Status
 
@@ -14,7 +14,7 @@ conventional commits, so it cannot drift).
 
 ## Architecture
 
-Record architectural decisions as ADRs in `docs/adr/`, referenced from `docs/ARCHITECTURE.md`; one-off choices go in `docs/DECISIONS.md`.
+Structure and crate graph: `docs/ARCHITECTURE.md`.
 
 ## Mandatory lint policy (never weaken)
 
@@ -42,8 +42,7 @@ Every crate root (`lib.rs`/`main.rs`) starts with its `//!` crate doc, then this
 ```
 
 - Macro-generated code (Leptos `#[component]`, serde/sqlx derives) gets a narrowly scoped
-  `#[allow(...)]` on that item with a one-line reason comment; log every exception in
-  `docs/DECISIONS.md`.
+  `#[allow(...)]` on that item with a one-line reason comment.
 
 ## Commands
 
@@ -78,12 +77,12 @@ Most important for architecture
 
 ### Issue tracker
 
-Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` / `git bug push`); reference tickets by shortId. Wayfinder maps stay local under `.scratch/`. See `docs/agents/issue-tracker.md`.
+Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` / `git bug push`); reference tickets by shortId. Wayfinder maps stay local under `.scratch/`.
 
 ### Triage labels
 
-Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), applied as git-bug labels. See `docs/agents/triage-labels.md`.
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), applied as git-bug labels.
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` (created lazily) + decisions in `docs/DECISIONS.md`. See `docs/agents/domain.md`.
+Single-context: root `GLOSSARY.md` (created lazily).

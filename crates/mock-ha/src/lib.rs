@@ -1,5 +1,5 @@
 //! Mock Home Assistant Supervisor (library): REST states + history and the
-//! WebSocket protocol with fake, slowly-changing sensor data (milestone).
+//! WebSocket protocol with fake, slowly-changing sensor data .
 
 #![warn(clippy::nursery)]
 #![deny(
@@ -111,7 +111,7 @@ impl FakeRoom {
             ),
             entity_state("switch.grow_panel", "on", "", "Grow panel switch"),
             // A light on a plug that kills its radio while off (the
-            // D159 stance's premise): it reads `unavailable` exactly
+            // flaky-light stance's premise): it reads `unavailable` exactly
             // while dark. Its history tells the same story — see
             // [`flaky_light_history`].
             entity_state("light.flaky_led", "unavailable", "", "Flaky plug light"),
@@ -183,7 +183,7 @@ fn entity_state(entity_id: &str, state: &str, unit: &str, name: &str) -> Value {
         attributes["unit_of_measurement"] = json!(unit);
     }
     // Real HA exposes the device class the sensor-item picker filters
-    // on (spec §4.1); the grow sensors carry theirs. CO₂ joins soil
+    // on; the grow sensors carry theirs. CO₂ joins soil
     // moisture in the exclusion: its real enum is carbon_dioxide, not
     // the entity-id suffix, and a wrong class would lie harder than
     // none.
@@ -265,11 +265,11 @@ async fn ping() -> Json<Value> {
     json!({ "message": "API running." }).into()
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn config(State(state): State<MockState>) -> Json<Value> {
-    // The documented config surface Leaflog reads (spec §2): the
+    // The documented config surface Leaflog reads: the
     // canonical timezone for display and grow-day numbering, and the
-    // user language (D112, default `en`, settable for tests). An
+    // user language (default `en`, settable for tests). An
     // empty `MOCK_HA_LANGUAGE` means "no language": HA reports none,
     // so the frontend locale chain falls through to the browser
     // locale — that is the step the e2e German case exercises.
@@ -286,19 +286,19 @@ async fn config(State(state): State<MockState>) -> Json<Value> {
     .into()
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn notify(State(state): State<MockState>, body: String) -> StatusCode {
     state.notifications.lock().await.push(body);
     StatusCode::OK
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn states(State(state): State<MockState>) -> Json<Value> {
     let room = state.room.lock().await;
     room.states().into()
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn history(State(state): State<MockState>, Query(query): Query<HistoryQuery>) -> Json<Value> {
     let entity = query
         .filter_entity_id
@@ -319,7 +319,7 @@ async fn history(State(state): State<MockState>, Query(query): Query<HistoryQuer
             room.co2,
         )
     };
-    // minimal_response shape: first full object, then {"s": ..., "lu": ...}.
+    // minimal_response shape: first full object, then {"s":..., "lu":...}.
     let full = base
         .as_array()
         .and_then(|all| {
@@ -408,7 +408,7 @@ fn flaky_light_history() -> Value {
     ])
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn websocket(State(state): State<MockState>, upgrade: WebSocketUpgrade) -> Response {
     upgrade.on_upgrade(move |socket| socket_loop(socket, state))
 }

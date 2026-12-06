@@ -1,7 +1,7 @@
 // The form regression suite. Every `<form>` in the frontend gets a
 // case here: fill it, submit, see the result without a page reload
-// (the D061 guard), then reload and see it persisted. New form in the
-// app? Add a case (docs/DECISIONS.md D069).
+// (the no-reload guard), then reload and see it persisted. New form
+// in the app? Add a case.
 
 import { test, expect } from '@playwright/test';
 import {
@@ -22,7 +22,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('strains: the page and its nav entry are gone', async ({ page }) => {
-  // Feature-strip (D075): the strain catalogue left the product — the
+  // Feature strip: the strain catalogue left the product — the
   // grow carries its strain label itself. No nav link, and the old
   // deep link renders nothing: no strain form anywhere.
   await page.goto(url('/'));
@@ -66,8 +66,8 @@ test('grow: edit from the detail page', async ({ page, request }) => {
   await page.goto(url(`/grows/${id}`));
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 
-  // The header Edit control navigates to the edit page (grow-page
-  // rework ticket 01); saving returns to the overview.
+  // The header Edit control navigates to the edit page; saving
+  // returns to the overview.
   await page.getByRole('link', { name: 'Edit grow' }).click();
   await expect(page).toHaveURL(url(`/grows/${id}/edit`));
   const renamed = uniqueName('E2E Grow v2');
@@ -161,8 +161,8 @@ test('grow header cluster: the strain label shows, left of the buttons', async (
   await expect(labelBadge).toBeVisible();
   await expect(page.locator('[aria-hidden="true"]', { hasText: '🪴' })).toBeVisible();
 
-  // The header's Edit control (a link since the grow-page rework,
-  // ticket 01) sits right of the cluster — loose geometry, like the
+  // The header's Edit control (a link since the grow-page rework)
+  // sits right of the cluster — loose geometry, like the
   // today-marker case: x position only, never pixel-exact.
   const editLink = page.getByRole('link', { name: 'Edit grow' });
   await expect(editLink).toBeVisible();
@@ -180,7 +180,7 @@ test('grow header cluster: an unlabelled grow shows no placeholder', async ({
   request,
 }) => {
   // A grow without a strain label renders nothing in the label slot:
-  // there is no catalogue left that could leak in as a badge (D075).
+  // there is no catalogue left that could leak in as a badge.
   const name = uniqueName('E2E Bare Grow');
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
@@ -219,8 +219,8 @@ test('quick add dialog: trigger, grouped actions, keyboard access', async ({
   await expect(dialog).toBeHidden();
 
   // Click opens: five labelled groups and seventeen action buttons
-  // in the grouped order, each with exactly one SVG icon (D122,
-  // D148 added Set phase to Milestones).
+  // in the grouped order, each with exactly one SVG icon; Set phase
+  // joined Milestones later.
   await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect(dialog).toBeVisible();
@@ -311,7 +311,7 @@ test('quick add recents: last picks resurface at the top', async ({ page, reques
   const name = uniqueName('E2E Recents Grow');
   const id = await createGrow(request, name);
   await page.goto(url(`/grows/${id}`));
-  // Fresh profile (D127): nothing remembered yet, so the recents
+  // Fresh profile: nothing remembered yet, so the recents
   // group is skipped entirely.
   await page.evaluate(() => window.localStorage.clear());
 
@@ -323,7 +323,7 @@ test('quick add recents: last picks resurface at the top', async ({ page, reques
   await expect(dialog.getByRole('heading', { name: 'Recent' })).toHaveCount(0);
 
   // Picking Water remembers it; the dialog closes with the form
-  // card focused, exactly like the taxonomy path (D069).
+  // card focused, exactly like the taxonomy path.
   await dialog.getByRole('button', { name: 'Water', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#quick-add-form')).toBeFocused();

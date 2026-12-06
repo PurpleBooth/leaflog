@@ -58,7 +58,7 @@ mod ui;
 #[cfg(all(test, target_arch = "wasm32"))]
 mod component_tests;
 
-// The compile-time i18n module (D112): `build.rs` generates it from
+// The compile-time i18n module: `build.rs` generates it from
 // `locales/{en,de}.json` into OUT_DIR and the include declares
 // `crate::i18n`. English is the default locale and the key source of
 // truth; the generated keys struct fails the build when a key is
@@ -67,8 +67,7 @@ mod component_tests;
 //
 // The generated code is macro output: it trips the crate's
 // pedantic/nursery denies (use_self, must_use_candidate, …) and omits
-// item docs, so this module is the one narrow allow for codegen
-// (logged in docs/DECISIONS.md).
+// item docs, so this module is the one narrow allow for codegen.
 #[allow(missing_docs, clippy::pedantic, clippy::nursery)]
 mod generated_i18n {
     include!(concat!(env!("OUT_DIR"), "/i18n/mod.rs"));
@@ -126,7 +125,7 @@ pub fn route_href(path: &str) -> String {
 /// Module entry: mounts the app (called by `wasm-bindgen` on load).
 #[wasm_bindgen(start)]
 pub fn start_app() {
-    // Logging (D158): tracing events to the browser devtools console,
+    // Logging: tracing events to the browser devtools console,
     // the wasm twin of the backend's stdout subscriber. INFO and up —
     // debug/trace stay out of the shipped bundle's console.
     let mut config = wasm_tracing::WasmLayerConfig::new();
@@ -148,7 +147,7 @@ pub(crate) fn non_empty(value: String) -> Option<String> {
 /// equipment module before the catalogue left; every data page imports it from
 /// the crate root now.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub(crate) fn ErrorIf(error: RwSignal<Option<String>>) -> impl IntoView {
     let i18n = use_i18n();
     move || {
@@ -229,7 +228,7 @@ pub(crate) fn presentation_units() -> Signal<leaflog_core::units::UnitSystem> {
 /// context has already resolved from the navigator; English stays the default
 /// when neither maps to a shipped catalog.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn LocaleChain() -> impl IntoView {
     let i18n = use_i18n();
     let units = expect_context::<RwSignal<leaflog_core::units::UnitSystem>>();
@@ -260,7 +259,7 @@ fn LocaleChain() -> impl IntoView {
 /// locale-chain priming, then the router wired to the runtime ingress
 /// base with the translated chrome.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub fn App() -> impl IntoView {
     provide_context(RwSignal::new(leaflog_core::units::UnitSystem::default()));
     view! {
@@ -283,7 +282,7 @@ pub fn App() -> impl IntoView {
 /// awkwardly on phones. The active page is marked by the aria-current underline
 /// (DESIGN.md Navigation), never by colour alone.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn AppShell() -> impl IntoView {
     let i18n = use_i18n();
     view! {
@@ -325,7 +324,7 @@ fn AppShell() -> impl IntoView {
 /// beyond that belong to the Home Assistant add-on page, not the
 /// diary. `aria-live` keeps the status honest when it lands late.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn AppFooter() -> impl IntoView {
     let i18n = use_i18n();
     let healthy = RwSignal::new(false);
@@ -417,7 +416,7 @@ fn routes() -> impl IntoView {
 /// runtime base (kept from the spike). Debug builds only.
 #[component]
 #[cfg(debug_assertions)]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 fn Spike() -> impl IntoView {
     let i18n = use_i18n();
     view! {

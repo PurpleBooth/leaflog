@@ -54,7 +54,7 @@ const fn transient(failure: &ApiFailure) -> bool {
 /// too.
 // WASM is single-threaded; the gloo timer type is not `Send` and
 // `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)] // see docs/DECISIONS.md
+#[allow(clippy::future_not_send)]
 pub async fn get<T: DeserializeOwned>(
     i18n: I18nContext<Locale>,
     path: &str,
@@ -322,7 +322,7 @@ impl fmt::Debug for BusyGuard {
 /// gloo-timers themselves are not).
 // WASM is single-threaded; the gloo timer/request types are not `Send`
 // and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)] // see docs/DECISIONS.md
+#[allow(clippy::future_not_send)]
 async fn retry_once_after_timeout<T, E, Attempt, Deadline, Pause>(
     mut attempt: impl FnMut() -> Attempt,
     mut deadline: impl FnMut() -> Deadline,
@@ -356,7 +356,7 @@ where
 /// lingers).
 // WASM is single-threaded; the gloo timer/request types are not `Send`
 // and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)] // see docs/DECISIONS.md
+#[allow(clippy::future_not_send)]
 async fn race_timeout<T, D>(task: impl Future<Output = T>, deadline: D) -> Option<T>
 where
     D: Future<Output = ()>,
@@ -509,7 +509,7 @@ mod timeout_retry_tests {
         assert_eq!(pauses.get(), 1);
     }
 
-    // The transient classes (D203): status 0 — the request never
+    // The transient classes: status 0 — the request never
     // completed — and the proxy's gateway statuses; anything else is
     // the backend's answer.
     #[test]
