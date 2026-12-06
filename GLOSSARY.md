@@ -93,7 +93,7 @@ The line on the harvest forecast chart at the grow's current day count. It must 
 _Avoid_: Progress line, cursor
 
 **Grow overview**:
-The page showing one grow's current state: environment tiles, day count, forecast, charts, and the event timeline. The app lands on the active grow's overview.
+The page showing one grow's current state: environment tiles, day count, forecast, charts, and the event timeline.
 _Avoid_: Dashboard, grow progress, home page
 
 **Phase pick**:
