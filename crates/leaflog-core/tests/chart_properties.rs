@@ -33,20 +33,10 @@ fn raw(at: &str, value: f64) -> RawPoint {
 /// A handful of timestamps spread around a base instant: some inside
 /// a two-hour window, some outside it, plus unparseable ones.
 fn scattered(base: i64) -> Vec<i64> {
-    [
-        -3 * 3600,
-        -7200,
-        -3600,
-        -60,
-        0,
-        60,
-        3600,
-        7200,
-        3 * 3600,
-    ]
-    .into_iter()
-    .map(|offset| base + offset)
-    .collect()
+    [-3 * 3600, -7200, -3600, -60, 0, 60, 3600, 7200, 3 * 3600]
+        .into_iter()
+        .map(|offset| base + offset)
+        .collect()
 }
 
 /// A log entry reduced to what `event_markers` reads.
@@ -280,7 +270,11 @@ proptest! {
             points: temp_points
                 .iter()
                 .map(|point| SeriesPoint {
-                    at: rfc3339(chart::parse_epoch(&point.at).unwrap_or(0) - 86_400),
+                    at: rfc3339(
+                        chart::parse_epoch(&point.at).unwrap_or(0)
+                            - VPD_PAIRING_TOLERANCE_SECS
+                            - 3600,
+                    ),
                     ..point.clone()
                 })
                 .collect(),

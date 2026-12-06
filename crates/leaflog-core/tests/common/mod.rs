@@ -1,6 +1,6 @@
 //! Shared helpers for the property-test crates.
 
-use proptest::prelude::*;
+use proptest::prelude::Strategy;
 use proptest::test_runner::{Config, RngSeed};
 
 /// The project's proptest configuration: deterministic seed, no
@@ -26,9 +26,4 @@ pub fn rfc3339(epoch: i64) -> String {
     jiff::Timestamp::from_second(epoch)
         .expect("range keeps timestamps valid")
         .to_string()
-}
-
-/// An arbitrary RFC 3339 UTC instant string.
-pub fn arb_instant() -> impl Strategy<Value = String> {
-    arb_epoch().prop_map(rfc3339)
 }
