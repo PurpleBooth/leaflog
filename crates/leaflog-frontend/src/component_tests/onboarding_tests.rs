@@ -48,7 +48,6 @@ async fn onboarding_hidden_when_dismissed_with_grows() {
     let _stub = stub_wizard(state_json(false, true, true));
     let mount = wizard();
     try_wait_for(&mut || !mount.text().is_empty()).await;
-    // No wizard section, no restart card.
     let t = mount.text();
     assert!(
         !t.contains("Welcome to Leaflog") && !t.contains("Run the setup wizard"),
@@ -83,7 +82,6 @@ async fn onboarding_shows_restart_card_then_the_wizard() {
     });
     let mount = wizard();
     wait_text(&mount, "Run the setup wizard").await;
-    // Restarting clears the dismissal and shows the wizard.
     let restart = mount.q_all("button").first().cloned().unwrap();
     click(&restart);
     wait_text(&mount, "Welcome to Leaflog").await;
@@ -102,7 +100,6 @@ async fn onboarding_step_one_lists_roles_and_advances() {
         7,
         "one picker per binding role (BINDING_ROLES)"
     );
-    // Skipping advances to the plants form.
     let next = mount
         .q_all("button")
         .iter()
@@ -164,8 +161,6 @@ async fn onboarding_finish_creates_grow_plants_and_bindings() {
         let t = mount.text();
         panic!("wizard absent; calls={:?}; text={t:?}", fetch_calls());
     }
-    // Step one: bind the temperature role (first select) once its
-    // entity option arrives.
     let select = mount
         .q_all("select.select")
         .first()
@@ -183,7 +178,6 @@ async fn onboarding_finish_creates_grow_plants_and_bindings() {
         .unwrap();
     click(&next);
     wait_text(&mount, "2. Plants").await;
-    // Name the grow and ask for three plants.
     let name = mount
         .q("input[type='text']")
         .expect("grow-name input")
@@ -259,7 +253,6 @@ async fn onboarding_dismiss_records_the_setting() {
     fresh_environment();
     let _stub = FetchStub::new(|method, url, body| {
         if method == "GET" && url.ends_with("/api/onboarding") {
-            // After the dismissal PUT the state flips to hidden.
             let dismissed = fetch_calls()
                 .iter()
                 .any(|c| c.method == "PUT" && c.url.ends_with("/api/settings"));

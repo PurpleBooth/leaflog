@@ -18,7 +18,6 @@ fn snapshot(conn: &rusqlite::Connection, grow_id: &str, at: &str, auto: bool) ->
         notes: auto.then(|| "auto: excursion".to_owned()),
         appearance_tags: Vec::new(),
     };
-    // Build the stored shape via the store's own from_input + create.
     let entry = actions::from_input(grow_id, &input, leaflog_core::Phase::Vegetative, 0);
     actions::create(conn, &entry).expect("entry");
     let snapshot_id = leaflog_backend::db::new_id();
@@ -69,9 +68,6 @@ async fn prune_thins_to_one_per_hour_keeping_day_edges_and_excursions() {
 
     db.with(move |conn| -> Result<(), StoreError> {
         let id = grow.id;
-        // Day 1: four snapshots across two hours plus a mid-hour
-        // duplicate; day 2: two snapshots in one hour, one of them an
-        // excursion; and one recent snapshot (inside the window).
         let d1_open = snapshot(conn, &id, "2026-01-01T08:00:00Z", false);
         let d1_dup = snapshot(conn, &id, "2026-01-01T08:20:00Z", false);
         let d1_late = snapshot(conn, &id, "2026-01-01T09:40:00Z", false);
@@ -100,12 +96,9 @@ async fn prune_thins_to_one_per_hour_keeping_day_edges_and_excursions() {
         );
         assert_eq!(survivors.len(), 6);
 
-        // Idempotent: a second run finds nothing to do, and the
-        // configured window is read from settings (default 24).
         assert_eq!(retention::prune(conn, "2026-02-01T00:00:00Z")?, 0);
         assert_eq!(retention::retention_months(conn)?, 24);
 
-        // A configured window overrides the default.
         put_setting(conn, "snapshot_retention_months", 6);
         assert_eq!(retention::retention_months(conn)?, 6);
         Ok(())

@@ -181,7 +181,6 @@ mod tests {
 
     #[test]
     fn chart_safe_color_accepts_exactly_the_renderers_grammar() {
-        // Computed styles arrive in these two shapes.
         assert!(chart_safe_color("rgb(124, 77, 255)"));
         assert!(chart_safe_color("rgba(29, 43, 31, 0.5)"));
         assert!(chart_safe_color("#6fcf97"));

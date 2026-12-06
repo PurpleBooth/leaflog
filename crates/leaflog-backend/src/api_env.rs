@@ -102,13 +102,10 @@ pub(crate) fn snapshot(
 ) -> Result<EnvSnapshot, ApiError> {
     let grow = store::grows::get(conn, id)?;
 
-    // The phase the grow is in today, from the re-anchored forecast (D073).
     let today =
         crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), tz).unwrap_or(0);
     let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
-    // Temperature and humidity from the bound sensors, with
-    // each binding's drift status beside them (spec §4.1).
     let bindings = store::sensors::list(conn, id)?;
     let references = store::sensors::list_references(conn, id)?;
     let temp_entity = bindings.get(Role::Temperature.label());
@@ -138,7 +135,6 @@ pub(crate) fn snapshot(
         .and_then(|e| live.entities.get(e))
         .and_then(|e| e.reading().number());
 
-    // VPD (needs both temp and RH).
     let vpd = match (temperature_c, humidity_pct) {
         (Some(t), Some(h)) => Some(vpd_kpa(t, h, leaflog_core::env::DEFAULT_LEAF_OFFSET_C)),
         _ => None,
@@ -151,8 +147,6 @@ pub(crate) fn snapshot(
         band,
     );
 
-    // Grow-shifted thresholds (D075): unset tolerances are
-    // Average, so a fresh grow needs no tuning.
     let thresholds = TempThresholds::default().shifted(grow.heat_tolerance, grow.cold_tolerance);
 
     let temp_ok = temperature_c.map(|t| t >= thresholds.floor_c && t <= thresholds.ceiling_c);
@@ -187,26 +181,16 @@ async fn grow_lamp(
         .with(move |conn| -> Result<LampAdvice, ApiError> {
             let grow = store::grows::get(conn, &id)?;
 
-            // Phase from the re-anchored forecast (D073).
             let today = crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), &tz)
                 .unwrap_or(0);
             let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
-            // Canopy temp from the bound temperature sensor.
             let bindings = store::sensors::list(conn, &id)?;
             let canopy_temp = bindings
                 .get(Role::Temperature.label())
                 .and_then(|e| live.entities.get(e))
                 .and_then(crate::ha::LiveEntity::temperature_c);
 
-            // The grow's own lamp facts (D075) advise the wattage
-            // class; unset watts fall back to the historical sensible
-            // default (docs/DECISIONS.md D044).
-
-            // Stretch/stress from recent appearance tags. The matchers
-            // live in core (leaflog_core::appearance) so the merged
-            // vocabulary and the old spellings in stored entries are
-            // treated alike.
             let recent = store::actions::list(conn, &id, None, 30)?;
             let stretch = recent.iter().any(|entry| {
                 entry
@@ -221,9 +205,6 @@ async fn grow_lamp(
                     .any(|t| leaflog_core::appearance::is_light_stress_tag(t))
             });
 
-            // The lamp's own dim level, from the bound light's
-            // brightness; unknown (no binding, or the light reports
-            // no brightness) means full.
             let dim_pct = bindings
                 .get(Role::Light.label())
                 .and_then(|e| live.entities.get(e))
@@ -315,8 +296,6 @@ fn resolve_coach_light_on(
         }
     }
     let windows = crate::timeline::windows(conn, grow)?;
-    // The grow's own photoperiod behaviour (D075) replaces the
-    // removed strain lookup.
     let photoperiod = grow.photoperiod;
     let now = crate::db::now_rfc3339();
     Ok(leaflog_core::light_timeline::schedule_light_on_at(
@@ -342,18 +321,14 @@ async fn grow_coach(
         .with(move |conn| -> Result<CoachResponse, ApiError> {
             let grow = store::grows::get(conn, &id)?;
 
-            // Phase from the re-anchored forecast (D073).
             let today = crate::timeline::grow_day(&grow.started_on, &crate::db::now_rfc3339(), &tz)
                 .unwrap_or(0);
             let phase = crate::timeline::phase_on_day(conn, &grow, today)?;
 
-            // The real light state at call time (spec §4.9, D096) —
-            // not the hardcoded lights-on assumption.
             let light_on = resolve_coach_light_on(conn, &ha, &grow, &tz)?;
 
             let tips = coach_tips(phase, &grow.substrate);
 
-            // Equipment suggestions matched to the phase.
             let equipment = match phase {
                 Phase::Seedling => vec![
                     "humidifier".to_owned(),

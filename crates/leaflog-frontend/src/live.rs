@@ -38,16 +38,11 @@ pub fn subscribe_live() -> RwSignal<Option<api::LiveData>> {
             let Some(text) = event.data().as_string() else {
                 return;
             };
-            // A malformed payload leaves the previous snapshot in
-            // place; the next event refreshes it.
             if let Ok(data) = serde_json::from_str::<api::LiveData>(&text) {
                 latest.set(Some(data));
             }
         });
     source.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-    // `on_cleanup` demands `Send + Sync`, which wasm handles are
-    // not: the pair lives in an owner-local stored value instead
-    // (the chart.rs pattern), and cleanup drops it exactly once.
     let subscription = StoredValue::new_local(Some((source, on_message)));
     on_cleanup(move || {
         subscription.update_value(|slot| {
@@ -293,7 +288,6 @@ mod tests {
 
     #[test]
     fn a_live_reference_reading_joins_the_strip_only_when_bound() {
-        // The live push carries the room sensor next to the tent's.
         let mut live = live_data("24.3", "58.0", "850", "31");
         live.entities.insert(
             "sensor.room_temperature".to_owned(),
@@ -309,10 +303,8 @@ mod tests {
             bound.humidity_reference_pct, None,
             "no humidity reference bound"
         );
-        // Unbound: the same push yields nothing — no placeholder.
         let unbound = strip_values(&healthy_snapshot(), Some(&live));
         assert_eq!(unbound.temperature_reference_c, None);
-        // Bound but offline: nothing either.
         let offline = strip_values(&snapshot_with_room_reference(), None);
         assert_eq!(offline.temperature_reference_c, None);
     }
@@ -343,27 +335,19 @@ mod tests {
     #[test]
     fn live_state_overrides_the_snapshot_and_recomputes_derived_tiles() {
         let env = healthy_snapshot();
-        // The SSE push runs hot: 30.5 °C is above the 29 °C ceiling the
-        // snapshot's own (healthy) flags still claim.
         let live = live_data("30.5", "60.0", "850", "31");
         let values = strip_values(&env, Some(&live));
 
         assert_eq!(values.temperature_c, Some(30.5));
         assert_eq!(values.humidity_pct, Some(60.0));
-        // The colours never lie: the recomputed flag flips against the
-        // snapshot's stale true.
         assert_eq!(values.temp_ok, Some(false));
-        // VPD rises with temperature at constant humidity, so the
-        // recomputed reading must beat the snapshot's 1.00 kPa.
         let vpd = values.vpd_kpa.expect("vpd from merged readings");
         assert!(vpd > 1.0, "recomputed vpd {vpd} beats the snapshot's 1.0");
-        // The RH window follows the merged temperature upward.
         assert!(
             values.rh_window.0 > 45.0,
             "rh window {:?} follows the hotter reading",
             values.rh_window,
         );
-        // The flag follows the recomputed window, not the snapshot's.
         assert_eq!(values.humidity_ok, Some(true));
         let dry = live_data("30.5", "40.0", "850", "31");
         assert_eq!(strip_values(&env, Some(&dry)).humidity_ok, Some(false));
@@ -403,7 +387,6 @@ mod tests {
         assert_eq!(values.temp_ok, Some(true));
         assert_eq!(values.humidity_ok, Some(true));
         assert_eq!(values.vpd_ok, Some(true));
-        // No backend fallback exists for the live-only readings.
         assert_eq!(values.co2_ppm, None);
         assert_eq!(values.soil_moisture_pct, None);
     }
@@ -411,11 +394,8 @@ mod tests {
     #[test]
     fn stale_snapshot_flags_correct_themselves_from_live_readings() {
         let mut env = healthy_snapshot();
-        // The snapshot's own flags lag its (healthy) readings.
         env.temp_ok = Some(false);
         env.vpd_ok = Some(false);
-        // The live stream carries readings equal to the snapshot's —
-        // recomputation, not the stale flags, must drive the tiles.
         let live = live_data("24.3", "58.0", "850", "31");
         let values = strip_values(&env, Some(&live));
         assert_eq!(values.temp_ok, Some(true));
@@ -425,8 +405,6 @@ mod tests {
     #[test]
     fn an_outage_cleared_live_map_falls_back_to_the_snapshot() {
         let env = healthy_snapshot();
-        // The backend clears its live map on an HA outage, so the SSE
-        // stream pushes a connected: false, entities: {} snapshot.
         let outage = LiveData {
             connected: false,
             entities: BTreeMap::new(),
@@ -434,8 +412,6 @@ mod tests {
         let values = strip_values(&env, Some(&outage));
         assert_eq!(values.temperature_c, Some(24.3));
         assert_eq!(values.vpd_kpa, Some(1.0));
-        // The snapshot's own ok flags stand too (the tile colours fall
-        // back with the values).
         assert_eq!(values.temp_ok, Some(true));
         assert_eq!(values.vpd_ok, Some(true));
         assert_eq!(values.co2_ppm, None);

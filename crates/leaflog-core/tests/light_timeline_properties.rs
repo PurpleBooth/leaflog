@@ -86,8 +86,6 @@ proptest! {
         );
         prop_assert!(!schedule.is_empty(), "a lit phase yields a schedule");
 
-        // Tiling: starts ascend, no empty intervals, edge to edge,
-        // adjacent states alternate.
         prop_assert_eq!(epoch_of(&schedule[0].start), epoch_of(&from));
         prop_assert_eq!(epoch_of(&schedule[schedule.len() - 1].end), epoch_of(&to));
         for (index, interval) in schedule.iter().enumerate() {
@@ -98,13 +96,9 @@ proptest! {
                 prop_assert_eq!(epoch_of(&previous.end), start, "intervals stay adjacent");
                 prop_assert!(previous.on != interval.on, "states alternate");
             }
-            // Every interior on-block lasts exactly its hours in
-            // absolute time; edge blocks are clipped by the window.
             if interval.on && start > epoch_of(&from) && end < epoch_of(&to) {
                 prop_assert_eq!(end - start, i64::from(hours) * 3_600);
             }
-            // The point lookup agrees mid-interval and at the edge:
-            // a lights-off instant already reads dark (end exclusive).
             let mid = jiff::Timestamp::from_second((start + end) / 2)
                 .expect("midpoints are valid")
                 .to_string();
@@ -183,9 +177,7 @@ proptest! {
         }
         prop_assert_eq!(epoch_of(&resolved[0].start), epoch_of(&from));
 
-        // An empty sensor defers to the schedule verbatim.
         prop_assert_eq!(resolve_light_periods(&from, &schedule, &[]), Some(schedule));
-        // Nothing anywhere resolves to nothing.
         prop_assert_eq!(resolve_light_periods(&from, &[], &[]), None);
     }
 

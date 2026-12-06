@@ -1,7 +1,3 @@
-// Component tests for the Grows page's history parts (D133, D202):
-// the band, the accuracy facts and the yield aggregates with and
-// without data, the start-next-run action, and the page's load cycle
-// covering both requests — a failed report keeps the cards.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen_test::*;
@@ -52,8 +48,6 @@ async fn grows_page_without_grows_hides_the_history() {
     let _stub = stub(NO_GROWS.to_owned(), Ok(EMPTY_REPORT.to_owned()));
     let mount = page();
     wait_text(&mount, "No grows yet").await;
-    // The band and the aggregates speak about grows; with none the
-    // page is the wizard and the empty line, not zeros.
     assert!(
         mount.q("[data-testid='history-summary']").is_none(),
         "no band without grows: {}",
@@ -101,7 +95,6 @@ async fn grows_page_report_with_data() {
         text.contains("Northern Lights") && mount.has("table"),
         "label aggregate table"
     );
-    // The two empty aggregates still show their fallback.
     assert_eq!(
         mount.text().matches("Nothing weighed yet").count(),
         2,
@@ -142,17 +135,12 @@ async fn grows_page_next_run_posts() {
     })
     .await;
     assert!(posted, "next-run POST recorded");
-    // The refresh re-issues both GETs of the page's load cycle.
     let _ = try_wait_for(&mut || fetch_calls().len() > before + 2).await;
 }
 
 #[wasm_bindgen_test]
 async fn grows_page_history_error_keeps_the_cards_and_retry_heals() {
     fresh_environment();
-    // The list answers; the report fails once. The cards are the
-    // list's, so they render beside the banner while the band and the
-    // aggregates wait (D202); the in-place Retry re-issues the pair
-    // under one new revision (D193).
     let report_down = std::rc::Rc::new(std::cell::Cell::new(true));
     let flag = std::rc::Rc::clone(&report_down);
     let grows = grows_json();
@@ -230,7 +218,6 @@ async fn plant_page_names_the_plant_as_its_heading() {
         Some("NL-1"),
         "the plant is the page's h2"
     );
-    // Entries read as labelled rows, never as the stored key.
     assert!(!mount.text().contains("phase_change"), "{}", mount.text());
     assert!(mount.text().contains("Phase change"), "{}", mount.text());
 }
@@ -245,9 +232,6 @@ async fn history_grow_card_carries_no_run_chart() {
         "grow card text: {}",
         mount.text()
     );
-    // The card's charts are the day sparklines alone (D204): the
-    // whole-run chart and its role chips are gone, and the card never
-    // asks for the run window.
     wait_for(|| {
         fetch_calls()
             .iter()

@@ -1,8 +1,3 @@
-// Component tests for the day sparkline (D199, on the Grows page's
-// running-grow cards since D202): a sparkline whose day history carries
-// a mean mounts one chart through the shared path, labelled by the
-// role and captioned; a sparkline whose history is empty or fails
-// renders nothing at all — caption included — and no message.
 use super::support::*;
 use js_sys::{Array, Reflect};
 use leaflog_core::role::Role;
@@ -104,10 +99,6 @@ async fn a_sparkline_holds_its_tile_while_its_history_is_in_flight() {
         (404, String::new())
     });
     let mount = sparkline(Role::Temperature);
-    // The stub answers in a later task: until then the tile is a
-    // blank box of the mounted height (a 1rem caption line over the
-    // 2.5rem picture), so a row of sparklines keeps its place on the
-    // card.
     let in_flight = mount.q_all("div");
     assert_eq!(in_flight.len(), 1, "a blank tile while in flight");
     assert_eq!(

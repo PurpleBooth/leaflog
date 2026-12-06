@@ -96,8 +96,6 @@ pub fn list_schedules(conn: &Connection) -> Result<Vec<ScheduleSummary>, StoreEr
             let mut stmt = conn.prepare(
                 "SELECT DISTINCT unit FROM feed_schedule_product WHERE schedule_id = ?1",
             )?;
-            // The product row stores the unit as serialized JSON
-            // (`"ml_per_l"` with quotes); the list wants the label.
             for unit in stmt.query_map(params![&id], |r| r.get::<_, String>(0))? {
                 let unit = stored_unit(&unit?).label().to_owned();
                 if !units.contains(&unit) {
@@ -323,8 +321,6 @@ pub fn fit_and_store(
         days: result.days,
     };
 
-    // A failed INSERT must take the DELETE down with it, so the grow
-    // keeps its previously stored plan (D172).
     tx.execute(
         "DELETE FROM feed_plan_day WHERE grow_id = ?1",
         params![grow_id],

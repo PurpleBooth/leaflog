@@ -117,8 +117,6 @@ async fn fresh_grow_answers_the_empty_cycle() {
     assert_eq!(cycle, empty_cycle());
 }
 
-// --- Observed reality (grow-page rework, ticket 03) ---------------------
-
 /// Spawns the mock Supervisor and the API against it (the staircase
 /// fixture entities light.grow_led / switch.grow_panel), ready for
 /// the bridge to connect.
@@ -199,11 +197,6 @@ fn minute_of(text: &str) -> i64 {
 
 #[tokio::test]
 async fn the_dead_light_stance_reads_unavailable_as_dark_hours() {
-    // The flaky plug light (D159's premise): its radio dies with the
-    // light off, so HA records `unavailable` exactly across the dark
-    // stretch. Without the stance, the last lit reading holds through
-    // the gap — 28 learned lit h ≈ 22 daily hours; with it, the dead
-    // hours are dark — 4 lit h ≈ 3 daily hours.
     let (base, bridge) = spawn_mock_api().await;
     wait_connected(&bridge).await;
     let client = reqwest::Client::new();
@@ -214,9 +207,6 @@ async fn the_dead_light_stance_reads_unavailable_as_dark_hours() {
     assert_eq!(before["observed"]["entity_id"], "light.flaky_led");
     assert_eq!(before["observed"]["hours_on"], 22, "cycle: {before}");
 
-    // Take the stance through the bindings endpoint (the toggle's
-    // save): the same history now reads dead-as-dark, and the cached
-    // derivation must not survive the flip.
     let _: Value = client
         .put(format!("{base}/api/grows/{id}/bindings"))
         .json(&json!({
@@ -245,12 +235,7 @@ async fn bound_light_serves_the_observed_block_from_the_staircase() {
     let cycle = get_cycle(&client, &base, &id).await;
     let observed = &cycle["observed"];
     assert_eq!(observed["entity_id"], "light.grow_led", "cycle: {cycle}");
-    // The staircase is off -> on (now - 20 h) -> off (now - 18 h):
-    // two lit hours across the roughly 23 h span.
     assert_eq!(observed["hours_on"], 2);
-    // The learned on-time is that on-transition's local wall time in
-    // the mock's Europe/Berlin zone. Mock and test each take their
-    // own "now", so allow a minute of skew across a roll-over.
     let learned = observed["lights_on"].as_str().unwrap().to_owned();
     let local = (jiff::Timestamp::now() - jiff::Span::new().hours(20))
         .to_zoned_datetime(jiff::tz::TimeZone::get("Europe/Berlin").unwrap());
@@ -271,7 +256,6 @@ async fn unbinding_drops_the_observed_block() {
     let bound = get_cycle(&client, &base, &id).await;
     assert!(bound.get("observed").is_some_and(Value::is_object));
 
-    // An empty bindings map unbinds every role.
     let _: Value = client
         .put(format!("{base}/api/grows/{id}/bindings"))
         .json(&json!({ "bindings": {} }))
@@ -293,12 +277,9 @@ async fn rebinding_serves_the_new_entity_immediately() {
     let id = create_grow(&base).await;
     bind_light(&client, &base, &id, "light.grow_led").await;
 
-    // First GET fills the cache for the first entity.
     let first = get_cycle(&client, &base, &id).await;
     assert_eq!(first["observed"]["entity_id"], "light.grow_led");
 
-    // The very next GET after rebinding must answer for the new
-    // entity: a binding change invalidates any cached derivation.
     bind_light(&client, &base, &id, "switch.grow_panel").await;
     let second = get_cycle(&client, &base, &id).await;
     assert_eq!(second["observed"]["entity_id"], "switch.grow_panel");
@@ -307,8 +288,6 @@ async fn rebinding_serves_the_new_entity_immediately() {
 
 #[tokio::test]
 async fn observed_block_fails_closed_when_ha_is_unreachable() {
-    // spawn_memory points the bridge at a dead port: bound but no
-    // answer, so the GET keeps serving the plain editable cycle.
     let base = spawn_memory().await;
     let client = reqwest::Client::new();
     let id = create_grow(&base).await;
@@ -338,11 +317,8 @@ async fn put_stores_the_cycle_and_grow_payload_carries_it() {
         .unwrap();
     assert_eq!(stored["lights_on"], "07:30");
     assert_eq!(stored["hours_on"]["vegetative"], 20);
-    // Unset phases stay null (they keep their preset defaults).
     assert_eq!(stored["hours_on"]["flower"], Value::Null);
 
-    // The grow payload itself carries the cycle for readers that
-    // already hold a grow.
     let grow: Value = client
         .get(format!("{base}/api/grows/{id}"))
         .send()
@@ -353,8 +329,6 @@ async fn put_stores_the_cycle_and_grow_payload_carries_it() {
         .unwrap();
     assert_eq!(grow["light_cycle"]["lights_on"], "07:30");
 
-    // Editing the grow must not drop the cycle: update() rewrites the
-    // row, so the column has to survive.
     let mut edited = grow.clone();
     edited["name"] = json!("Renamed");
     let _: Value = client
@@ -436,8 +410,6 @@ async fn light_cycle_persists_across_a_restart() {
         .unwrap();
     assert_eq!(stored["lights_on"], "05:45");
 
-    // Drop the app and reopen the same database file: what a fresh
-    // backend process would read off disk.
     let reopened = Db::open(&db_path).unwrap();
     let grow_id = id.clone();
     let grow = reopened
@@ -501,7 +473,6 @@ async fn put_rejects_out_of_range_hours_with_a_clear_error() {
         );
     }
 
-    // A missing grow is still a 404, not a validation error.
     let missing = client
         .put(format!("{base}/api/grows/nope/light-cycle"))
         .json(&json!({ "lights_on": "06:00", "hours_on": {} }))
@@ -518,8 +489,6 @@ async fn reject(client: &reqwest::Client, url: &str, body: &Value) -> (u16, Valu
     let status = response.status().as_u16();
     (status, response.json().await.unwrap_or(Value::Null))
 }
-
-// --- Coach light state (ticket 08) ---
 
 /// The light state the coach evaluated the tips for (the VPD wording
 /// is the frontend's, D195).
@@ -569,7 +538,6 @@ async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
         "an on-period covering now must read as lit"
     );
 
-    // Same grow, cycle wound back two hours: dark for the last hour.
     client
         .put(format!("{base}/api/grows/{grow_id}/light-cycle"))
         .json(&json!({
@@ -613,7 +581,6 @@ async fn coach_reads_the_newest_snapshot_when_the_live_map_is_empty() {
         .send()
         .await
         .unwrap();
-    // The cycle would keep the lights on all day — the snapshot wins.
     client
         .put(format!("{base}/api/grows/{grow_id}/light-cycle"))
         .json(&json!({
@@ -624,7 +591,6 @@ async fn coach_reads_the_newest_snapshot_when_the_live_map_is_empty() {
         .await
         .unwrap();
 
-    // An action to hang the snapshot off, then the snapshot itself.
     let action: Value = client
         .post(format!("{base}/api/grows/{grow_id}/actions"))
         .json(&json!({

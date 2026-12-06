@@ -72,9 +72,6 @@ async fn history(State(state): State<AppState>) -> Result<Json<HistoryReport>, A
             let mut by_substrate: Vec<(String, YieldSummary)> = Vec::new();
             let mut by_schedule: Vec<(String, YieldSummary)> = Vec::new();
             for grow in &grows {
-                // The strain label is display only (D075: never a
-                // recommendation input); yields group by it across
-                // grows, unlabelled grows together.
                 let label = (!grow.strain_label.is_empty()).then(|| grow.strain_label.clone());
                 let flip =
                     store::actions::first_event_day(conn, &grow.id, ActionType::Flip, u16::MAX)?;
@@ -191,9 +188,6 @@ async fn next_run(
                 name: format!("{} (next run)", previous.name),
                 feed_schedule_id: previous.feed_schedule_id.clone(),
                 planned_veg_weeks: previous.planned_veg_weeks,
-                // The grow-carried facts (D075) travel with the rerun:
-                // label and photoperiod verbatim, like substrate and
-                // the feed schedule already do.
                 strain_label: previous.strain_label.clone(),
                 photoperiod: previous.photoperiod,
                 heat_tolerance: previous.heat_tolerance,

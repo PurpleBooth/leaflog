@@ -266,10 +266,6 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                                             }
                                         })}
                                     </div>
-                                    // Prototype metrics (.scratch/feed-schedules
-                                    // styles.css .thisweek): 1.5rem column gap
-                                    // and a dashed rule per product row, so a
-                                    // dose reads inside its own cell (D143).
                                     <ol class="list-none m-0 mt-2 p-0 grid gap-x-6 gap-y-1.5 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
                                         {doses.iter().enumerate().map(|(index, dose)| {
                                             let name = dose.name.clone();
@@ -304,19 +300,12 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                                         count = fitted.days.len()).into_owned()}
                                 </Chip>
                             </div>
-                            // min-w-0: as a flex item of the daisyUI
-                            // card column the wrapper's automatic minimum
-                            // would floor at the table's content width and
-                            // defeat the scroll (D143).
                             <div class="mt-2 min-w-0 overflow-x-auto">
                                 <table class="table table-sm"
                                     aria-label={t_string!(i18n, schedules.grid_aria).into_owned()}
                                 >
                                     <thead>
                                         <tr>
-                                            // Sticky product column: the row
-                                            // stays identifiable while the
-                                            // dose columns scroll (D143).
                                             <th class="sticky left-0 min-w-40 bg-base-100">{t_string!(i18n, schedules.col_product)}</th>
                                             <th class="text-center">{t_string!(i18n, schedules.col_propagation)}</th>
                                             <th class="text-center">{t_string!(i18n, schedules.col_veg)}</th>
@@ -542,7 +531,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Root", "Bloom"]
         );
-        // Column slots: propagation, veg, WK 1, water.
         assert_eq!(grid.cell_count(), 4);
     }
 
@@ -569,7 +557,7 @@ mod tests {
         let grid = grid_from_plan(&plan(vec![day_one, day_two]));
         assert_eq!(grid.rows.len(), 1);
         let cells = &grid.rows[0].cells;
-        assert_eq!(cells.len(), 4); // propagation + veg slots stay empty
+        assert_eq!(cells.len(), 4);
         assert_eq!(
             cells[2],
             Some(Dose {
@@ -675,7 +663,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Grow", "Bloom"]
         );
-        // The Grow row keeps its veg dose and gains the WK 1 cell.
         assert_eq!(
             grid.rows[0].cells[1],
             Some(Dose {

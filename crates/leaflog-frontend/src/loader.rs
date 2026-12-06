@@ -344,19 +344,12 @@ where
         }
         match race_timeout(attempt(), deadline()).await {
             Some(Ok(value)) => return Ok(value),
-            // The backend answered, or this was the last attempt: the
-            // failure stands.
             Some(Err(failure)) if attempt_number == ATTEMPTS || !transient(&failure) => {
                 return Err(failure);
             }
-            // A transient failure on the first attempt, or a stall (the
-            // deadline lapsed with the request still in flight): the
-            // retry gets one more chance.
             Some(Err(_)) | None => {}
         }
     }
-    // Only a stall on the last attempt reaches this far; a failed
-    // attempt returned its own failure above.
     Err(give_up())
 }
 
@@ -403,9 +396,6 @@ mod timeout_retry_tests {
         })
     }
 
-    // The ticket-02 recovery: a stalled request is retried by itself,
-    // and the page takes the retry's answer — a fresh attempt, not
-    // the future that never answered.
     #[test]
     fn stalled_first_attempt_is_retried_and_the_retry_lands() {
         let attempts = Cell::new(0_u32);
@@ -414,9 +404,9 @@ mod timeout_retry_tests {
                 let stalled = attempts.get() == 0;
                 attempts.set(attempts.get() + 1);
                 if stalled {
-                    Box::pin(pending()) // the stalled request never answers
+                    Box::pin(pending())
                 } else {
-                    Box::pin(ready(Ok("landed"))) // the retry answers
+                    Box::pin(ready(Ok("landed")))
                 }
             },
             || native_deadline(1),
@@ -428,15 +418,13 @@ mod timeout_retry_tests {
         assert_eq!(attempts.get(), 2);
     }
 
-    // A request that keeps timing out gives up: two attempts total,
-    // then the give-up error — never a page pinned forever.
     #[test]
     fn kept_stalling_gives_up_after_one_retry() {
         let attempts = Cell::new(0_u32);
         let outcome = futures::executor::block_on(retry_once_after_timeout(
             || -> Outcome {
                 attempts.set(attempts.get() + 1);
-                Box::pin(pending()) // every attempt stalls
+                Box::pin(pending())
             },
             || native_deadline(1),
             || native_deadline(1),
@@ -447,8 +435,6 @@ mod timeout_retry_tests {
         assert_eq!(attempts.get(), 2);
     }
 
-    // A transient failure — a dropped connection, the proxy's 502 —
-    // gets the retry too, after exactly one pause (D203).
     #[test]
     fn transient_failure_is_retried_after_one_pause() {
         let attempts = Cell::new(0_u32);
@@ -476,8 +462,6 @@ mod timeout_retry_tests {
         assert_eq!(pauses.get(), 1);
     }
 
-    // The backend's own answer — a 404, a 500 — is final: a retry
-    // would only repeat it, so there is no pause and no second attempt.
     #[test]
     fn a_final_failure_is_not_retried() {
         let attempts = Cell::new(0_u32);
@@ -500,8 +484,6 @@ mod timeout_retry_tests {
         assert_eq!(pauses.get(), 0);
     }
 
-    // A transient failure followed by a stall gives up with the
-    // timeout text: the retry's stall is the page's answer.
     #[test]
     fn transient_failure_then_a_stall_gives_up() {
         let attempts = Cell::new(0_u32);

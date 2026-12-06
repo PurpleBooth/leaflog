@@ -138,16 +138,10 @@ mod tests {
 
     #[test]
     fn spring_forward_counts_local_calendar_days() {
-        // Europe/Berlin springs forward 2026-03-29 at 02:00 local
-        // (01:00Z): the local day 03-29 is 23 hours long. A grow
-        // started Saturday 2026-03-28 with an event Monday
-        // 2026-03-30T23:30Z is 01:30 CEST on Tuesday 03-31 local —
-        // day 3 — where naive UTC-date math would say 2.
         assert_eq!(
             day_number_local("2026-03-28", "2026-03-30T23:30:00Z", "Europe/Berlin"),
             Some(3)
         );
-        // Late on the jump day itself the local date is still 03-29.
         assert_eq!(
             day_number_local("2026-03-28", "2026-03-29T21:30:00Z", "Europe/Berlin"),
             Some(1)
@@ -156,9 +150,6 @@ mod tests {
 
     #[test]
     fn fall_back_also_counts_local_days() {
-        // Europe/Berlin falls back 2026-10-25 at 03:00 local (01:00Z).
-        // Just before the jump Berlin is CEST (UTC+2): 2026-10-24T23:30Z
-        // is 01:30 local on 10-25 — day 5, not the naive UTC day 4.
         assert_eq!(
             day_number_local("2026-10-20", "2026-10-24T23:30:00Z", "Europe/Berlin"),
             Some(5),
@@ -217,12 +208,10 @@ mod tests {
             local_date("2026-11-08T10:20:30Z", UTC).as_deref(),
             Some("2026-11-08")
         );
-        // 23:30 UTC is already the next day in Berlin (CET, UTC+1).
         assert_eq!(
             local_date("2026-11-08T23:30:00Z", "Europe/Berlin").as_deref(),
             Some("2026-11-09")
         );
-        // An explicit offset also resolves through the same instant.
         assert_eq!(
             local_date("2026-11-09T01:30:00+02:00", "Europe/Berlin").as_deref(),
             Some("2026-11-09")

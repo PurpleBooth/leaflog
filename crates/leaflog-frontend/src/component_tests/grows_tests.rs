@@ -1,7 +1,3 @@
-// Component tests for the grows surfaces (D139): the overview page's
-// empty/list/error states (its load cycle also covers the history
-// report since D202), a timeline card with and without facts, and
-// GrowForm's schedule select with and without schedules.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -112,9 +108,6 @@ async fn grows_page_lists_grows_with_data() {
 #[wasm_bindgen_test]
 async fn grows_page_error_banner_and_retry() {
     fresh_environment();
-    // Both requests of the cycle are issued together (D202), so the
-    // report answers and the list's failure is the page's alone
-    // (history_tests covers the report's own failure).
     let _stub = FetchStub::new(|method, url, _body| {
         if method == "GET" && url.ends_with("/api/grows") {
             return (500, "boom".to_string());
@@ -132,13 +125,10 @@ async fn grows_page_error_banner_and_retry() {
         })
     });
     wait_text(&mount, "status 500").await;
-    // The retry button is present (clicking it reloads the page, so
-    // the click path belongs to e2e, not a component test).
     assert!(
         mount.q("button[aria-label='Retry']").is_some(),
         "retry button rendered"
     );
-    // Dismiss clears the banner without touching the list state.
     click(&mount.q("button[aria-label='Dismiss']").expect("dismiss"));
     let gone = try_wait_for(&mut || !mount.text().contains("status 500")).await;
     assert!(gone, "dismiss hides the banner");
@@ -219,8 +209,6 @@ async fn timeline_entry_renders_facts_and_notes() {
     });
     let text = mount.text();
     assert!(text.contains("Water"), "action label: {text:?}");
-    // The day badge is deliberately lowercase ("day 12", e2e 17 pins
-    // the phase-day split wording).
     assert!(text.contains("day 12"), "day badge: {text:?}");
     assert!(text.contains("Vegetative"), "phase badge: {text:?}");
     assert!(mount.has("dl"), "facts list present");
@@ -231,7 +219,6 @@ async fn timeline_entry_renders_facts_and_notes() {
     );
     assert!(text.contains("Looking good"), "notes: {text:?}");
     assert!(text.contains("Healthy"), "appearance tag: {text:?}");
-    // The delete button replays the whole entry through the callback.
     let button = mount
         .q_all("button")
         .into_iter()
@@ -305,7 +292,6 @@ async fn timeline_entry_minimal_without_data() {
     let text = mount.text();
     assert!(!text.contains("Looking good"), "no notes paragraph");
     assert!(text.contains("day 3"), "day badge: {text:?}");
-    // Only the local stamp remains besides header and label.
     assert!(text.contains("2026"), "stamp line: {text:?}");
 }
 
@@ -343,7 +329,6 @@ async fn grow_form_without_schedules_offers_none() {
         text.contains("Advanced settings"),
         "advanced summary present"
     );
-    // Two-way binding: typing feeds the draft.
     let name = mount
         .q("input[type='text']")
         .expect("name input")
@@ -354,7 +339,6 @@ async fn grow_form_without_schedules_offers_none() {
         "Spring grow",
         "name binding writes the draft"
     );
-    // The photoperiod select defaults to photoperiodic.
     assert_eq!(
         draft.get_untracked().photoperiod,
         PhotoperiodType::Photoperiod,
@@ -377,8 +361,6 @@ async fn grow_form_lists_schedules_when_available() {
     });
     let (mount, draft) = form();
     wait_text(&mount, "Planned vegetative weeks").await;
-    // The schedule select gains the stubbed option (identify it by
-    // its none-option, not by length: photoperiod also has two).
     let select = mount
         .q_all("select.select")
         .into_iter()
@@ -410,7 +392,6 @@ async fn grow_form_lists_schedules_when_available() {
     );
 }
 
-// The status select keeps its two options in sync with the draft.
 #[wasm_bindgen_test]
 async fn grow_form_status_select_updates_draft() {
     fresh_environment();

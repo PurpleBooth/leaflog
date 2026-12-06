@@ -192,7 +192,6 @@ fn yield_edges_stay_unweighed_and_ratio_gates() {
     assert_eq!(weighed.total_trimmed_g, Some(15.0));
     assert_eq!(weighed.wet_to_dry_ratio, Some(2.4));
 
-    // A zero or negative dry weight has no meaningful ratio.
     let zero_dry = YieldSummary::of("g1", vec![plant(Some(100.0), Some(0.0), None)]);
     assert_eq!(zero_dry.wet_to_dry_ratio, None);
     let negative_dry = YieldSummary::of("g1", vec![plant(Some(100.0), Some(-5.0), None)]);

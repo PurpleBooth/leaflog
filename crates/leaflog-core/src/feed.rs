@@ -113,7 +113,6 @@ pub fn parse_dose_text(text: &str, unit: DoseUnit) -> Option<Dose> {
     if !min.is_finite() || !max.is_finite() || min < 0.0 {
         return None;
     }
-    // Swapped chart cells ("3–1") normalize to ascending.
     let (min, max) = if max < min { (max, min) } else { (min, max) };
     scale_to_si(min, max, unit)
 }
@@ -555,7 +554,6 @@ pub fn fit_schedule(schedule: &FeedSchedule, actual: &ActualTimeline) -> FitResu
             .collect()
     };
 
-    // PROPAGATION on the seedling segment.
     push_segment(
         actual.seedling_days,
         FittedPhase::Propagation,
@@ -564,7 +562,6 @@ pub fn fit_schedule(schedule: &FeedSchedule, actual: &ActualTimeline) -> FitResu
         &mut days,
         &mut cursor,
     );
-    // VEG, one dose repeated across the whole segment.
     push_segment(
         actual.veg_days,
         FittedPhase::Veg,
@@ -573,7 +570,6 @@ pub fn fit_schedule(schedule: &FeedSchedule, actual: &ActualTimeline) -> FitResu
         &mut days,
         &mut cursor,
     );
-    // Flowering: the chart weeks warp onto the real days.
     let flower_weeks = u32::from(schedule.flower_weeks);
     if actual.flower_days > 0 && flower_weeks > 0 {
         let flower_days = u32::from(actual.flower_days);
@@ -594,7 +590,6 @@ pub fn fit_schedule(schedule: &FeedSchedule, actual: &ActualTimeline) -> FitResu
         }
         cursor += flower_days;
     }
-    // WATER tail: pinned to the flush, never dropped.
     push_segment(
         actual.flush_days,
         FittedPhase::Water,
@@ -914,8 +909,6 @@ mod tests {
 
     #[test]
     fn flower_weeks_warp_onto_real_days() {
-        // An 8-week chart over 56 real flower days: exactly 8 weeks,
-        // 7 days each, in order.
         let schedule = two_product_schedule(8);
         let result = fit_schedule(&schedule, &timeline(7, 21, 56, 7));
         let flower: Vec<&FeedPlanDay> = result
@@ -944,8 +937,6 @@ mod tests {
 
     #[test]
     fn compressed_and_stretched_flowers_both_cover_every_week() {
-        // A 9-week chart squeezed into 42 days and stretched across
-        // 77: every chart week lands at least once.
         let mut schedule = two_product_schedule(9);
         schedule.products[0].doses.flower = (0_u32..9)
             .map(|week| Some(Dose::symmetric(week + 1)))
@@ -997,7 +988,6 @@ mod tests {
             .filter(|day| day.phase == FittedPhase::Veg)
             .collect();
         assert_eq!(veg.len(), 42);
-        // MICROBES carries the veg dose on every veg day.
         for day in veg {
             assert!(
                 day.doses
@@ -1027,9 +1017,6 @@ mod tests {
 
     #[test]
     fn doses_follow_the_chart_cells() {
-        // BIO·BLOOM: 2 ml/L in WK 1, 4 ml/L in WK 4 — the 4-week
-        // chart compressed to 16 days gives each week 4 days: WK 1 is
-        // days 0–3 and WK 4 days 12–15 of the flower segment.
         let schedule = two_product_schedule(4);
         let result = fit_schedule(&schedule, &timeline(0, 0, 16, 0));
         let week1 = &result.days[0];
@@ -1044,7 +1031,6 @@ mod tests {
         assert_eq!(dose_of(week1, "BIO·BLOOM"), Some(2));
         assert_eq!(week4.week, Some(4));
         assert_eq!(dose_of(week4, "BIO·BLOOM"), Some(4));
-        // MICROBES: 0.4 g/L weekly except every fourth WK (0.2).
         assert_eq!(dose_of(&result.days[3], "MICROBES"), Some(400));
         assert_eq!(dose_of(&result.days[4], "MICROBES"), Some(400));
         assert_eq!(dose_of(&result.days[12], "MICROBES"), Some(200));
@@ -1054,8 +1040,6 @@ mod tests {
     fn this_week_reports_position_doses_and_flush_countdown() {
         let schedule = two_product_schedule(4);
         let plan = fit_schedule(&schedule, &timeline(7, 21, 28, 7));
-        // Grow day 30 is flower day 2 — chart WK 1 of 4; the flush
-        // starts at day 56, 26 days out.
         let week = this_week(&plan.days, 30).expect("day 30 is on the plan");
         assert_eq!(week.phase, FittedPhase::Flower);
         assert_eq!(week.week, Some(1));
@@ -1069,12 +1053,10 @@ mod tests {
         assert_eq!(week.flush_start_day, Some(56));
         assert_eq!(week.days_until_flush, Some(26));
 
-        // Inside the flush: today is water, no countdown left.
         let flush_week = this_week(&plan.days, 58).expect("day 58 is on the plan");
         assert_eq!(flush_week.phase, FittedPhase::Water);
         assert_eq!(flush_week.days_until_flush, None);
 
-        // Off-plan days read as None.
         assert_eq!(this_week(&plan.days, 999), None);
         assert_eq!(this_week(&[], 0), None);
     }
@@ -1149,8 +1131,6 @@ mod tests {
             Err(ScheduleValidationError::ProductName)
         );
 
-        // Normalization drops the blank row, pads the cells to the
-        // week count and trims the texts.
         let normalized = schedule.normalized();
         assert_eq!(normalized.validate(), Ok(()));
         assert_eq!(normalized.products.len(), 2);
@@ -1248,7 +1228,6 @@ fn substrate_presets_differ_in_ph_ec_flush() {
     let coco = presets.iter().find(|p| p.label == "coco").unwrap();
     let hydro = presets.iter().find(|p| p.label == "hydro").unwrap();
 
-    // pH targets differ.
     assert!(
         soil.ph_min > coco.ph_min,
         "soil pH should be higher than coco"
@@ -1258,19 +1237,14 @@ fn substrate_presets_differ_in_ph_ec_flush() {
         "coco pH should be higher than hydro"
     );
 
-    // Flush lengths differ.
     assert!(soil.flush_days_min > coco.flush_days_min);
     assert!(coco.flush_days_min > hydro.flush_days_min);
 
-    // EC bands differ.
     assert_ne!(soil.ec_bands.peak_flower, coco.ec_bands.peak_flower);
     assert_ne!(coco.ec_bands.peak_flower, hydro.ec_bands.peak_flower);
 
-    // Watering styles differ.
     assert_ne!(soil.watering_style, coco.watering_style);
 }
-
-// --- TDS/EC round-trip (spec §13) ---
 
 #[test]
 fn tds_ec_round_trip_all_three_scales() {
@@ -1278,7 +1252,6 @@ fn tds_ec_round_trip_all_three_scales() {
         for ec in [0_u32, 50, 100, 350, 500, 700, 1000, 1200, 1400, 1600] {
             let ppm = scale.ec_to_ppm(ec);
             let back = scale.ppm_to_ec(ppm);
-            // Round-trip within 1 µS/cm (rounding on both ends).
             assert!(
                 back.abs_diff(ec) <= 1,
                 "scale {scale:?}: ec {ec} → ppm {ppm} → ec {back}"

@@ -101,12 +101,9 @@ impl SocketAdapter {
         let mut tracked: Vec<String> = Vec::new();
         let mut attempt = 0_u32;
         loop {
-            // Pick up binding changes while disconnected.
             while let Ok(Update::Entities(entities)) = self.end.updates.try_recv() {
                 tracked = entities;
             }
-            // Refresh the zone, language and units on every reconnect.
-            // If HA is unreachable, keep the last known values.
             self.config.refresh().await;
             let outcome = tokio::select! {
                 outcome = self.end.run(&url, &tracked) => outcome,
@@ -120,8 +117,6 @@ impl SocketAdapter {
                 }
                 SocketOutcome::Resubscribe(next_tracked) => {
                     tracked = next_tracked;
-                    // The connection authenticated and streamed — HA is
-                    // reachable, so the failure backoff starts over.
                     attempt = 0;
                 }
             }
@@ -141,11 +136,8 @@ impl SocketEnd {
             return SocketOutcome::Retry(tracked);
         };
 
-        // A socket that goes quiet anywhere before or during the stream
-        // loop is dropped after the same idle limit.
         let idle_after = self.heartbeat.saturating_mul(5) / 2;
 
-        // Expect auth_required, send the token, expect auth_ok.
         if !auth_handshake(&mut socket, &self.token, idle_after).await {
             return SocketOutcome::Retry(tracked);
         }
@@ -166,7 +158,7 @@ impl SocketEnd {
 
         let mut heartbeat = tokio::time::interval(self.heartbeat);
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        heartbeat.tick().await; // first tick is immediate
+        heartbeat.tick().await;
         let mut last_seen = tokio::time::Instant::now();
 
         loop {
@@ -193,10 +185,6 @@ impl SocketEnd {
                         let changed = entities != tracked;
                         tracked = entities;
                         if changed {
-                            // Cleanest resubscribe: a fresh connection.
-                            // HA is healthy — this is not a failure, so
-                            // the reconnect skips the backoff and the
-                            // failure counter resets.
                             outcome = SocketOutcome::Resubscribe(tracked.clone());
                             break;
                         }
@@ -271,8 +259,6 @@ impl ConfigRefresh {
         }
         if let Some(language) = config["language"].as_str() {
             let _ = self.watches.language.send(Some(language.to_owned()));
-            // The API error wrappers read the language from the catalog's
-            // process-global (D113) — published alongside the watch.
             crate::catalog::publish_language(Some(language));
         }
     }
@@ -433,7 +419,6 @@ fn apply_event(text: &str, live_tx: &watch::Sender<LiveData>) -> Vec<StateChange
             }
         }
 
-        // Removals: entity ids dropped from the state machine.
         let removed = value.pointer("/event/r").and_then(Value::as_array);
         for entity_id in removed.into_iter().flatten() {
             if let Some(id) = entity_id.as_str() {

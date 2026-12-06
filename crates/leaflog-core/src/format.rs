@@ -89,10 +89,8 @@ mod tests {
             format_decimal(1_234_567.891, 2, DecimalStyle::Comma),
             "1.234.567,89"
         );
-        // Below the first thousand there is no grouping.
         assert_eq!(format_decimal(999.9, 1, DecimalStyle::Dot), "999.9");
         assert_eq!(format_decimal(999.9, 1, DecimalStyle::Comma), "999,9");
-        // Exactly 1000 groups once, 1000 000 twice.
         assert_eq!(format_decimal(1000.0, 0, DecimalStyle::Comma), "1.000");
         assert_eq!(
             format_decimal(1_234_567.0, 0, DecimalStyle::Comma),
@@ -102,7 +100,6 @@ mod tests {
 
     #[test]
     fn rounded_carry_regroups() {
-        // 999.995 rounds up into the integer part at one decimal.
         assert_eq!(format_decimal(999.995, 1, DecimalStyle::Dot), "1,000.0");
         assert_eq!(format_decimal(999.995, 1, DecimalStyle::Comma), "1.000,0");
         assert_eq!(
@@ -127,11 +124,9 @@ mod tests {
 
     #[test]
     fn rounding_follows_rust_format_precision() {
-        // Exactly representable ties round half-to-even.
         assert_eq!(format_decimal(2.5, 0, DecimalStyle::Dot), "2");
         assert_eq!(format_decimal(3.5, 0, DecimalStyle::Dot), "4");
         assert_eq!(format_decimal(0.125, 2, DecimalStyle::Comma), "0,12");
-        // Ordinary rounding rounds half away per the binary value.
         assert_eq!(format_decimal(1234.456, 2, DecimalStyle::Comma), "1.234,46");
         assert_eq!(format_decimal(1234.454, 2, DecimalStyle::Comma), "1.234,45");
     }

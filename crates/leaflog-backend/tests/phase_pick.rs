@@ -150,8 +150,6 @@ async fn non_germination_picks_and_plain_actions_leave_the_start_date_alone() {
             .unwrap();
     }
 
-    // Only the Germination pick owns the anchor; every other pick
-    // and plain action leaves started_on untouched.
     assert_eq!(started_on(&base, &id).await, "2026-10-01");
     let days = action_days(&base, &id).await;
     let pick_day = days
@@ -195,8 +193,6 @@ async fn germination_pick_rolls_back_whole_when_a_redate_step_fails() {
         .await
         .unwrap();
 
-    // The photo re-dating step aborts: the pick must fail and leave
-    // anchor, entries and photos exactly as they were.
     db.with(|conn| -> Result<(), leaflog_backend::db::StoreError> {
         conn.execute_batch(
             "CREATE TRIGGER abort_photo_redate BEFORE UPDATE ON photo
@@ -256,9 +252,6 @@ async fn backdated_germination_pick_reanchors_the_forecast_and_today_marker() {
         "day count from Oct 1"
     );
 
-    // The pick lands today (backdated to this morning): the anchor
-    // moves, so the today marker restarts and the forecast pins the
-    // germination window from the pick.
     let pick: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&pick_payload("germination", &format!("{today}T08:00:00Z")))
@@ -368,8 +361,6 @@ async fn germination_pick_sets_the_start_date_and_redays_the_grow() {
         .unwrap();
     assert_eq!(photo["grow_day"], 19, "day 19 under the Oct 1 anchor");
 
-    // The pick is backdated to Oct 3: the anchor moves and every
-    // stored grow day is recomputed from its timestamp.
     let pick: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&pick_payload("germination", "2026-10-03T08:00:00Z"))

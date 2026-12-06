@@ -71,15 +71,11 @@ async fn story(
                     )?,
                 ],
             };
-            // The photo calendar spans the whole grow, independent of
-            // the requested window.
             let all_photos = store::photos::list(conn, &id)?;
             Ok((grow, windows, local, all_photos))
         })
         .await?;
     let started: Date = grow.started_on.parse().map_err(invalid_date)?;
-    // Backdated records can predate the grow anchor. Include their
-    // calendar days, but keep the first displayed grow day at zero.
     let earliest = local
         .actions
         .iter()
@@ -94,7 +90,6 @@ async fn story(
         .map_or(started, |date| date.min(started))
         .min(earliest.unwrap_or(started));
     let from_ha = from.max(midnight(started, &zone)?);
-    // The dead-light stance (D159) rides along: set, a dead light is off.
     let history = fetch_window(
         &state,
         &local,
@@ -122,7 +117,6 @@ async fn story(
             .filter(|photo| in_day(&photo.captured_at, lo, hi))
             .cloned()
             .collect();
-        // Sensor weighting remains second-based; calendar membership does not.
         let summary = history.summary(lo.as_second(), hi.min(now).as_second());
         if actions.is_empty() && photos.is_empty() && !automatic && !summary.has_observations {
             continue;
@@ -142,9 +136,6 @@ async fn story(
             periods: summary.periods,
         });
     }
-    // Window-independent jump targets for the story page: every
-    // photo date across the grow, newest first, so the Photos (n)
-    // button can keep loading older days until its target appears.
     Ok(Json(StoryPage {
         timezone: timezone.clone(),
         days,
@@ -195,8 +186,6 @@ async fn earliest_record(
     state
         .db
         .with(move |conn| -> Result<Option<Date>, ApiError> {
-            // A seven-day page must know about older records; the
-            // aggregates walk the grow's time indexes, not every row.
             let action = store::actions::earliest_timestamp(conn, &query_id)?
                 .and_then(|at| local_date(&at, &query_timezone));
             let photo = store::photos::earliest_timestamp(conn, &query_id)?
@@ -438,8 +427,6 @@ impl History {
         let mut weights = [[0; 3]; 2];
         let mut sums = [[0.0; 3]; 2];
         let mut has_observations = false;
-        // Seconds each device observed; whether it reported inside
-        // the span at all is `self.reported_in`.
         let mut covered = [0; 3];
         for pair in cuts.windows(2) {
             let at = pair[0];
@@ -587,12 +574,10 @@ mod tests {
                 point("1970-01-01T02:00:00Z", Reading::Unavailable, None),
             ]
         };
-        // Stance off (D159's default): a dead state is unknown.
         let off = samples(Role::Light, history(), false);
         assert_eq!(off[0].value, Some(1.0));
         assert_eq!(off[1].value, None);
         assert_eq!(off[2].value, None);
-        // Stance on: dead hours read as off, like the charts do.
         let stance = samples(Role::Light, history(), true);
         assert_eq!(stance[1].value, Some(0.0));
         assert_eq!(stance[2].value, Some(0.0));
@@ -701,7 +686,6 @@ mod tests {
         assert_eq!(summary.periods[0].humidity, None);
         assert_eq!(summary.light_hours, Some(1.0));
         assert!(summary.has_observations);
-        // Nothing reported inside the day, so no device gets a figure.
         assert_eq!(summary.unavailable_hours, [None, None, None]);
     }
 
@@ -724,7 +708,6 @@ mod tests {
         let summary = history.summary(0, 3600);
         assert_eq!(summary.periods[0].temperature, Some(20.0));
         assert!(summary.periods[1].temperature.is_none());
-        // The light went dead at half past; the sensors never reported.
         assert_eq!(summary.unavailable_hours, [None, None, Some(0.5)]);
     }
 
@@ -744,16 +727,11 @@ mod tests {
         let summary = history.summary(0, 3600);
         assert!(summary.has_observations);
         assert_eq!(summary.periods[0].temperature, None);
-        // A light that only ever reported `unavailable` was dark
-        // knowledge for the whole day: one hour unknown.
         assert_eq!(summary.unavailable_hours, [None, None, Some(1.0)]);
     }
 
     #[test]
     fn each_device_totals_its_own_gaps() {
-        // Five-minute readings over a day; the temperature sensor is
-        // unavailable for 7.5 h after the first hour, the light goes
-        // dead for 2 h after the same hour and turns off at 18:00.
         let every = |from: i64, to: i64, value: f64| {
             (from..to)
                 .map(move |i| at(i * 300, value))
@@ -786,7 +764,6 @@ mod tests {
 
     #[test]
     fn gaps_below_the_display_resolution_are_not_reported() {
-        // Two minutes without a temperature reading.
         let history = History {
             recorded: [
                 vec![at(0, 20.0), at(120, 21.0)],

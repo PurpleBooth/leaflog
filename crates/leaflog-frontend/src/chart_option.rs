@@ -164,8 +164,6 @@ pub fn history_option(
                 "bottom": GRID_BOTTOM_PX,
             },
             {
-                // The strip's own grid under the time axis: same x
-                // extent, a 0..1 value range the blocks span.
                 "left": CONNECT_LABEL_WIDTH + 14.0,
                 "right": 16.0,
                 "height": STRIP_HEIGHT_PX,
@@ -175,9 +173,6 @@ pub fn history_option(
         "tooltip": {
             "trigger": "axis",
             "confine": true,
-            // The line crosshair is the connect group's shared
-            // pointer: the section's charts all draw it at the same
-            // timestamp.
             "axisPointer": { "type": "line" },
         },
         "xAxis": [
@@ -193,7 +188,6 @@ pub fn history_option(
                 "axisLine": { "lineStyle": { "color": look.muted } },
             },
             {
-                // The strip's axis: the same window, drawn by nothing.
                 "type": "time",
                 "gridIndex": 1,
                 "min": x_min,
@@ -214,16 +208,11 @@ pub fn history_option(
                     "show": !bare_axis,
                     "hideOverlap": true,
                     "color": look.ink,
-                    // Labels sit inside the fixed grid gutter; the box
-                    // width (with truncation overflow) keeps a wider
-                    // role label from spilling over the plot area.
                     "width": CONNECT_LABEL_WIDTH,
                     "overflow": "truncate",
                 },
             },
             {
-                // The strip's value range: the blocks are rectangles
-                // spanning 0..1 on this axis.
                 "type": "value",
                 "gridIndex": 1,
                 "min": 0,
@@ -392,8 +381,6 @@ pub fn series_is_empty(chart: &GrowHistory) -> bool {
 fn step_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
     let raw = points_ms_data(&chart.series);
     let mut series = main_series(SeriesName::Readings, look, &raw);
-    // "end": from each reading the line holds that value until the
-    // next reading's x, then steps — the old staircase semantics.
     series["step"] = serde_json::json!("end");
     series
 }
@@ -436,7 +423,6 @@ fn sensor_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<s
     let mut series = vec![raw_series(SeriesName::ReadingsRaw, look, &raw)];
     let mean = points_ms_data(&chart.mean);
     if mean.is_empty() {
-        // No mean to draw: the raw line carries the band wash alone.
         series[0]["markArea"] = band_mark_area(chart, &look.primary);
     } else {
         series.push(main_series(SeriesName::Readings, look, &mean));
@@ -830,7 +816,6 @@ pub fn strip_series(
     let label_px = plot_width
         .filter(|width| width.is_finite() && *width > 0.0)
         .map(|width| {
-            // Window spans sit far below f64's exact-integer range.
             let span = window_ms(&chart.series.to)
                 .zip(window_ms(&chart.series.from))
                 .map_or(1, |(to, from)| (to - from).max(1)) as f64;
@@ -840,7 +825,6 @@ pub fn strip_series(
         .iter()
         .map(|piece| {
             let labelled = label_px.is_some_and(|px_per_ms| {
-                // Block widths sit far below f64's exact-integer range.
                 (piece.end - piece.start) as f64 * px_per_ms >= STRIP_LABEL_MIN_PX
             });
             [
@@ -1052,16 +1036,6 @@ mod tests {
 
     #[test]
     fn connected_charts_share_one_plot_geometry_and_a_line_crosshair() {
-        // The section's charts join one `ECharts` connect group, and a
-        // connected hover is broadcast in pixels. Every role's chart
-        // must therefore draw the same plot rectangle: a fixed left
-        // gutter for the value-axis labels pins the plot origin at
-        // the same x on every card. `containLabel` would instead
-        // measure each role's own label text and drift the origins
-        // apart (measured: 61 px between the temperature and humidity
-        // cards), so the same pixels would land on different
-        // timestamps chart-to-chart. The axis pointer is pinned to
-        // the line crosshair the group contract names.
         for role in [Role::Temperature, Role::Humidity, Role::Ph] {
             let option = history_option(
                 &sample_for_role(role),
@@ -1209,7 +1183,6 @@ mod tests {
             option["yAxis"][0]["axisLabel"]["show"], false,
             "the degenerate tick labels hide on an empty window"
         );
-        // Any drawable content — even bands alone — restores the axis.
         empty.bands = vec![BandSegment {
             start: "2026-11-16T00:00:00+00:00".to_owned(),
             end: "2026-11-16T01:00:00+00:00".to_owned(),
@@ -1232,10 +1205,6 @@ mod tests {
 
     #[test]
     fn bands_alone_do_not_make_a_window_with_readings() {
-        // Target Bands ride every temperature, humidity, VPD and
-        // soil window, so "nothing drawable" and "no readings yet"
-        // are different questions (ticket 07): the quiet axis keys
-        // on the drawable, the card's hint on the readings.
         let mut banded = sample_history();
         banded.series.points = Vec::new();
         banded.bands = vec![BandSegment {
@@ -1252,8 +1221,6 @@ mod tests {
 
     #[test]
     fn readings_on_either_series_answer_the_hint() {
-        // A pair chart (input beside runoff) is only empty when both
-        // sides are quiet; one point on either side is a reading.
         let mut paired = sample_for_role(Role::Ph);
         paired.series.points = Vec::new();
         assert!(series_is_empty(&paired), "both sides quiet");
@@ -1312,7 +1279,6 @@ mod tests {
     fn band_segments_outside_the_window_drop_out() {
         let mut banded = sample_history();
         banded.bands = vec![
-            // Fully before the window start.
             BandSegment {
                 start: "2026-11-15T00:00:00+00:00".to_owned(),
                 end: "2026-11-15T12:00:00+00:00".to_owned(),
@@ -1321,7 +1287,6 @@ mod tests {
                 phase: Phase::Vegetative,
                 light_on: None,
             },
-            // Half in: must clip to the window edge.
             BandSegment {
                 start: "2026-11-15T12:30:00+00:00".to_owned(),
                 end: "2026-11-16T00:20:00+00:00".to_owned(),
@@ -1732,9 +1697,6 @@ mod tests {
 
     #[test]
     fn a_co2_style_chart_without_bands_renders_a_clean_frame() {
-        // CO₂ stays bare (env-section ticket 06): the backend emits no
-        // Target Band, so empty bands must leave no markArea regions
-        // and still yield a sane axis.
         let mut co2 = sample_for_role(Role::Co2);
         co2.bands = Vec::new();
         let option = history_option(
@@ -1778,8 +1740,6 @@ mod tests {
         assert_eq!(region[1]["yAxis"].as_f64(), Some(25.0), "band bottom");
     }
 
-    // --- Stepped day/night bands (Light Cycle spec, ticket 07) ---
-
     /// A night segment and a day segment with the germ-phase VPD
     /// ranges the backend emits (env-section ticket 06): different
     /// ranges, stepping at the boundary.
@@ -1819,7 +1779,6 @@ mod tests {
             .as_array()
             .expect("mark area data");
         assert_eq!(regions.len(), 2, "one region per stepped segment");
-        // Night first: its ceiling (0.9) sits above the day's (0.8).
         assert_eq!(regions[0][0]["yAxis"].as_f64(), Some(0.9));
         assert_eq!(regions[0][1]["yAxis"].as_f64(), Some(0.5));
         assert_eq!(
@@ -1844,13 +1803,9 @@ mod tests {
     #[test]
     #[allow(clippy::float_cmp)] // literal band edges compared for inequality, on purpose
     fn many_varying_segments_all_reach_the_renderer() {
-        // A month window makes the backend emit dozens of alternating
-        // segments; none may collapse into another or drop out.
         let mut stepped = sample_for_role(Role::Vpd);
         stepped.series.from = "2026-11-16T00:00:00+00:00".to_owned();
         stepped.series.to = "2026-11-20T00:00:00+00:00".to_owned();
-        // Four days of 12 h day/night alternation: 8 contiguous
-        // segments of varying heights.
         stepped.bands = (0..8)
             .map(|step| BandSegment {
                 start: format!(
@@ -1890,14 +1845,8 @@ mod tests {
         );
     }
 
-    // --- Temperature Target Band (env-section ticket 06) ---
-
     #[test]
     fn the_flat_temperature_band_tints_with_the_look_in_both_themes() {
-        // The tolerance band is flat (no light state) and carries the
-        // resolved accent at the fixed band opacity in either theme:
-        // a light look and a dark look both tint the region with
-        // their own accent.
         let mut banded = sample_history();
         banded.bands = vec![BandSegment {
             start: "2026-11-16T00:00:00+00:00".to_owned(),
@@ -1930,8 +1879,6 @@ mod tests {
             assert_eq!(regions.len(), 1, "one region for the flat band");
         }
     }
-
-    // ── Log-event markers (ticket 04) ───────────────────────────
 
     /// A chart carrying two log-event markers inside its window.
     fn history_with_markers(role: Role) -> GrowHistory {
@@ -1993,7 +1940,6 @@ mod tests {
             Some(600.0),
         );
         assert_eq!(plain["series"].as_array().expect("series").len(), 1);
-        // A hidden marker set is stripped before the builder sees it.
         let mut hidden = history_with_markers(Role::Temperature);
         hidden.markers.clear();
         let stripped = history_option(
@@ -2085,8 +2031,6 @@ mod tests {
         assert_eq!(action_label_for_kind(Locale::en, "mystery"), "mystery");
     }
 
-    // ── Smoothed main line (D197) ─────────────────────────────
-
     fn sensor_history(role: Role) -> GrowHistory {
         let mut chart = sample_for_role(role);
         chart.mean = smoothed_points();
@@ -2133,7 +2077,6 @@ mod tests {
             main["data"][0],
             serde_json::json!([1_794_787_800_000_i64, 21.7])
         );
-        // The band wash rides the main line, as it rode the one line before.
         assert_eq!(main["markArea"]["silent"], true);
     }
 
@@ -2206,7 +2149,6 @@ mod tests {
             "the secondary colour"
         );
         assert_eq!(reference["lineStyle"]["opacity"], RAW_LINE_OPACITY);
-        // The reference reading sits on the tent axis: the range takes it in.
         assert!(option["yAxis"][0]["min"].as_f64().expect("min") < 17.9);
 
         chart.reference.as_mut().expect("reference").mean = ChartSeries {
@@ -2237,7 +2179,6 @@ mod tests {
         assert_eq!(series[3]["lineStyle"]["width"], 2);
         assert!(series[3]["lineStyle"].get("opacity").is_none());
 
-        // Empty reference points: nothing, no empty slot.
         chart
             .reference
             .as_mut()
@@ -2293,8 +2234,6 @@ mod tests {
             "the hint still speaks of the tent readings"
         );
     }
-
-    // ── Day/Night strip (D198) ─────────────────────────────────
 
     fn light(start: &str, end: &str, on: bool) -> LightInterval {
         LightInterval {
@@ -2373,8 +2312,6 @@ mod tests {
             strip["itemStyle"]["color"], "#dbe5da",
             "Night wears base-300"
         );
-        // 600 px over an hour: 20 minutes = 200 px, every block wide
-        // enough for its word. Row = [start, end, on, labelled].
         assert_eq!(
             strip["data"],
             serde_json::json!([
@@ -2387,8 +2324,6 @@ mod tests {
 
     #[test]
     fn narrow_blocks_and_unknown_widths_draw_without_their_word() {
-        // 100 px over an hour: a 20-minute block is 33 px, under the
-        // 36 px a word needs — the blocks draw, unlabelled.
         let narrow = history_option(
             &history_with_light(),
             &ChartLook::fallback(),
@@ -2402,7 +2337,6 @@ mod tests {
             data.iter().all(|row| row[3] == 0),
             "no block wide enough: {data:?}"
         );
-        // A wide plot labels the same blocks.
         let wide = history_option(
             &history_with_light(),
             &ChartLook::fallback(),
@@ -2415,7 +2349,6 @@ mod tests {
             data.iter().all(|row| row[3] == 1),
             "every block wide enough: {data:?}"
         );
-        // No laid-out width (before mount): words stay off.
         let unknown = history_option(
             &history_with_light(),
             &ChartLook::fallback(),
@@ -2431,25 +2364,21 @@ mod tests {
     fn strip_blocks_clip_to_the_window_and_drop_what_fell_out() {
         let mut chart = sample_for_role(Role::Temperature);
         chart.light = vec![
-            // A whole day before the window: nothing to draw.
             light(
                 "2026-11-15T12:00:00+00:00",
                 "2026-11-15T13:00:00+00:00",
                 false,
             ),
-            // Overhangs the window start: clamps to the edge.
             light(
                 "2026-11-15T23:30:00+00:00",
                 "2026-11-16T00:10:00+00:00",
                 true,
             ),
-            // Unparseable bound: drops out, never panics.
             LightInterval {
                 start: "not-a-timestamp".to_owned(),
                 end: "2026-11-16T00:50:00+00:00".to_owned(),
                 on: true,
             },
-            // Overhangs the window end: clamps.
             dark("2026-11-16T00:50:00+00:00", "2026-11-16T02:00:00+00:00"),
         ];
         assert_eq!(
@@ -2536,10 +2465,6 @@ mod tests {
 
     #[test]
     fn the_strip_alone_keeps_the_empty_window_honest() {
-        // Only a light timeline, no readings and no bands: the value
-        // axis stays quiet (the strip is context, not data — the hint
-        // line keeps telling the truth), the blocks still draw, and the
-        // y range keeps its degenerate-window fallback.
         let mut chart = sample_for_role(Role::Temperature);
         chart.series.points.clear();
         chart.bands.clear();

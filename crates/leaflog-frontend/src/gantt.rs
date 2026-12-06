@@ -105,10 +105,6 @@ pub fn GanttTimeline(grow_id: String) -> impl IntoView {
                         td_string!(i18n.get_locale(), gantt.loading)
                     }</p> }.into_any();
                 };
-                // An open-ended photoperiod veg (no flip pin, no plan)
-                // projects no flower, drying or curing window: there is
-                // no total to count towards, so the chart horizon runs
-                // through today and the caption shows only the count.
                 let locale = i18n.get_locale();
                 let open = is_open_ended(&data.windows);
                 let total_days = forecast_horizon(&data);
@@ -134,10 +130,6 @@ pub fn GanttTimeline(grow_id: String) -> impl IntoView {
                         <div class="gantt-rows">
                             {rows}
                         </div>
-                        // The overlay spans exactly the track columns, so
-                        // the marker's inline percentage below resolves
-                        // against the track width, past the label gutter
-                        // (see `.gantt-today-area` in tailwind.css).
                         <div class="gantt-today-area">
                             <div class="gantt-today" style=format!("left: {today_pct:.1}%")
                                 title=td_string!(locale, gantt.today_title,
@@ -244,8 +236,6 @@ mod open_ended_forecast_tests {
         }
     }
 
-    // The open-ended shape the backend now sends for an un-flipped
-    // photoperiod: the chain stops at a point window for the veg.
     fn open_windows() -> Vec<PhaseWindow> {
         vec![
             window(Phase::Germination, 0, 6, 10),
@@ -257,7 +247,6 @@ mod open_ended_forecast_tests {
     #[test]
     fn caption_is_the_bare_day_count() {
         assert_eq!(forecast_caption(65, " / 141"), "65 / 141");
-        // Open-ended: no suffix, no total.
         assert_eq!(forecast_caption(65, ""), "65");
     }
 
@@ -272,7 +261,6 @@ mod open_ended_forecast_tests {
         ]
     }
 
-    // Percentages go through f64; compare with slack, not equality.
     fn close(actual: f64, expected: f64) -> bool {
         (actual - expected).abs() < 1e-9
     }

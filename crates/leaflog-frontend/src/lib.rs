@@ -56,9 +56,6 @@ mod theme;
 mod theme_look;
 mod ui;
 
-// Browser-run component tests (D139): compiled only for the wasm
-// target under `cargo test`, executed by wasm-bindgen-test-runner in
-// headless Chrome via `just test-wasm`.
 #[cfg(all(test, target_arch = "wasm32"))]
 mod component_tests;
 
@@ -135,7 +132,6 @@ pub fn start_app() {
     // debug/trace stay out of the shipped bundle's console.
     let mut config = wasm_tracing::WasmLayerConfig::new();
     config.set_max_level(tracing::Level::INFO);
-    // Err only if a global default already exists; start_app runs first.
     let _ = wasm_tracing::set_as_global_default_with_config(config);
     theme::init_parent_theme_match();
     mount_to_body(App);
@@ -240,8 +236,6 @@ pub(crate) fn presentation_units() -> Signal<leaflog_core::units::UnitSystem> {
 fn LocaleChain() -> impl IntoView {
     let i18n = use_i18n();
     let units = expect_context::<RwSignal<leaflog_core::units::UnitSystem>>();
-    // A failed poll raises nothing: the chain has no banner, and the
-    // next poll simply asks again.
     let reports = Loader::new(i18n, move || get::<api::LocaleReport>(i18n, "api/locale"));
     let primed = RwSignal::new(false);
     Effect::new(move |_| {

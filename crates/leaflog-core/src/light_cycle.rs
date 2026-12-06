@@ -470,8 +470,6 @@ pub fn observed_cycle(
     let zone = jiff::tz::TimeZone::get(tz_name).unwrap_or(jiff::tz::TimeZone::UTC);
 
     let mut lit_secs: i64 = 0;
-    // Local date -> minutes since local midnight of that day's
-    // earliest lit start.
     let mut first_lit_per_day: BTreeMap<String, i64> = BTreeMap::new();
     for index in 0..staircase.len() {
         let (start, value) = staircase[index];
@@ -721,13 +719,10 @@ mod tests {
             cycle.hours_on_for(Phase::Flower, PhotoperiodType::Photoperiod),
             Some(11)
         );
-        // Unset parts resolve to the photoperiod-aware defaults.
         assert_eq!(
             cycle.hours_on_for(Phase::Vegetative, PhotoperiodType::Photoperiod),
             Some(18)
         );
-        // The autoflower default applies to an unset phase; a set
-        // override wins whatever the photoperiod type is.
         assert_eq!(
             cycle.hours_on_for(Phase::Vegetative, PhotoperiodType::Auto),
             Some(18)
@@ -736,7 +731,6 @@ mod tests {
             cycle.hours_on_for(Phase::Flower, PhotoperiodType::Auto),
             Some(11)
         );
-        // A default cycle resolves to pure defaults.
         let empty = LightCycle::default();
         assert_eq!(empty.lights_on_resolved(), DEFAULT_LIGHTS_ON);
         assert_eq!(
@@ -844,8 +838,6 @@ mod tests {
                 value: Some(30),
             })
         );
-        // A non-whole hour arrives as a number serde already rejected,
-        // so the raw value is `None` here — still a clear rejection.
         let fractional = LightCycleInput {
             lights_on: None,
             hours_on: PhaseHoursInput {
@@ -879,8 +871,6 @@ mod tests {
         assert_eq!(back, cycle);
     }
 
-    // --- Observed reality (grow-page rework, ticket 03) -------------------
-
     /// Builds a staircase from RFC 3339 stamps, the shape HA history
     /// merges into.
     fn stairs(entries: &[(&str, f64)]) -> Vec<(i64, f64)> {
@@ -895,8 +885,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_learns_a_clean_utc_schedule() {
-        // Three days of lights on 06:00-24:00 UTC: 18 h lit per day,
-        // first on at 06:00 each day.
         let staircase = stairs(&[
             ("2026-01-05T00:00:00Z", 0.0),
             ("2026-01-05T06:00:00Z", 1.0),
@@ -917,8 +905,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_is_midnight_crossing_safe() {
-        // Lights on 18:00 to next-day 12:00: 18 h lit, learned on-time
-        // must not wrap to the afternoon off marker.
         let staircase = stairs(&[
             ("2026-01-05T12:00:00Z", 0.0),
             ("2026-01-05T18:00:00Z", 1.0),
@@ -941,11 +927,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_survives_dst_fall_back() {
-        // Europe/Berlin falls back on 2026-10-25 (03:00 CEST -> 02:00
-        // CET). Lights 01:00-19:00 local: the Sunday gains an hour of
-        // absolute light (19 h), 55 h lit over the 72 h span still
-        // rounds to 18 h, and each day's first on is still 01:00
-        // local despite the offset change.
         let staircase = stairs(&[
             ("2026-10-23T18:00:00Z", 0.0),
             ("2026-10-23T23:00:00Z", 1.0),
@@ -967,8 +948,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_counts_a_reading_exactly_at_the_threshold_as_lit() {
-        // The threshold itself is lit ([`ON_THRESHOLD`] and above
-        // count): 0.5 opens the day's lit window just like full-on.
         let staircase = stairs(&[
             ("2026-01-05T00:00:00Z", 0.0),
             ("2026-01-05T06:00:00Z", 0.5),
@@ -989,11 +968,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_survives_dst_spring_forward() {
-        // Europe/Berlin springs forward on 2026-03-29 (02:00 -> 03:00
-        // CEST). Lights 01:00-19:00 local: the Sunday loses an hour of
-        // absolute light (17 h), the learned hours stay 18, and each
-        // day's first on is still 01:00 local despite the offset
-        // change.
         let staircase = stairs(&[
             ("2026-03-27T19:00:00Z", 0.0),
             ("2026-03-28T00:00:00Z", 1.0),
@@ -1015,9 +989,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_handles_irregular_histories() {
-        // A split day (06:00-12:00 plus 13:00-24:00, 17 h lit) with
-        // mid-day off gaps: hours from the lit share of the span,
-        // on-time from each day's FIRST on start.
         let staircase = stairs(&[
             ("2026-01-05T00:00:00Z", 0.0),
             ("2026-01-05T06:00:00Z", 1.0),
@@ -1041,8 +1012,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_smooths_drifting_on_times_circularly() {
-        // Day one on 06:00-24:00, day two on 06:30-23:30: 35 h lit
-        // over 48 h (17.5 -> 18 h), on-time the circular mean 06:15.
         let staircase = stairs(&[
             ("2026-01-05T00:00:00Z", 0.0),
             ("2026-01-05T06:00:00Z", 1.0),
@@ -1066,12 +1035,9 @@ mod tests {
     #[test]
     fn observed_cycle_returns_none_without_usable_data() {
         let now: jiff::Timestamp = "2026-01-08T00:00:00Z".parse().unwrap();
-        // No history at all.
         assert_eq!(super::observed_cycle(&[], now.as_second(), "UTC"), None);
-        // History, but never lit.
         let dark = stairs(&[("2026-01-05T00:00:00Z", 0.0)]);
         assert_eq!(super::observed_cycle(&dark, now.as_second(), "UTC"), None);
-        // A single lit reading at "now" covers zero seconds.
         let instant = stairs(&[("2026-01-08T00:00:00Z", 1.0)]);
         assert_eq!(
             super::observed_cycle(&instant, now.as_second(), "UTC"),
@@ -1081,8 +1047,6 @@ mod tests {
 
     #[test]
     fn observed_cycle_falls_back_to_whatever_exists() {
-        // One lit minute is all there is: fully lit over its span, so
-        // 24 h, on-time that minute's local stamp.
         let staircase = stairs(&[("2026-01-08T11:59:00Z", 1.0)]);
         let now: jiff::Timestamp = "2026-01-08T12:00:00Z".parse().unwrap();
         assert_eq!(
@@ -1143,8 +1107,6 @@ mod tests {
             }),
         };
         let json = serde_json::to_string(&response).unwrap();
-        // The wire shape is pinned: flattened fields sit beside
-        // `entity_id`, exactly as before the embedding (D102).
         assert!(json.contains(
             "\"observed\":{\"entity_id\":\"switch.grow_led\",\"lights_on\":\"06:00\",\"hours_on\":18}",
         ));

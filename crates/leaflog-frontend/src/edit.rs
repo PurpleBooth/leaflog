@@ -158,8 +158,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
     let i18n = use_i18n();
     let draft = RwSignal::<GrowInput>::new(empty_grow());
     let deleted = RwSignal::<bool>::new(false);
-    // Bumped by the entity bindings on save: the Light Cycle editor
-    // tracks it to re-derive its observed-reality caption (D102).
     let bindings_epoch = RwSignal::<u64>::new(0);
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
     // The pristine baseline of the unsaved-changes guard (D125):
@@ -167,15 +165,11 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
     // save, so the guard always compares the live draft against the
     // last saved truth.
     let pristine = StoredValue::<Option<FormSnapshot>>::new(None);
-    // The guard's single decision point (D125): live draft vs the
-    // last saved truth. `None` (grow not loaded yet) reads clean.
     let unsaved_changes = move || {
         pristine.get_value().is_some_and(|before| {
             edits_dirty(&before, &FormSnapshot::from_input(&draft.get_untracked()))
         })
     };
-    // One localized question for every guarded exit (nav-link guard
-    // and Cancel alike); a missing window answers "stay".
     let confirm_unsaved = move || {
         leptos::web_sys::window()
             .and_then(|window| {
@@ -190,8 +184,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
         let id = grow_id.get_untracked();
         async move {
             let value = get::<Grow>(i18n, &format!("api/grows/{id}")).await?;
-            // The draft must carry the stored values before the gated
-            // body starts rendering the form.
             pristine.set_value(Some(FormSnapshot::from_grow(&value)));
             draft.set(GrowInput::from_grow(&value));
             Ok(value)
@@ -211,7 +203,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
             .unwrap_or_default()
     });
 
-    // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let id = grow_id.get();
@@ -255,9 +246,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
         );
     };
 
-    // Deleting a grow takes its plants, log entries and photos with
-    // it, so it asks for confirmation first (same dialog as the old
-    // overview control).
     let delete_grow = move |_ev: leptos::ev::MouseEvent| {
         let id = grow_id.get();
         let name = grow.get().map(|current| current.name).unwrap_or_default();
@@ -331,8 +319,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
             else {
                 return;
             };
-            // Suppress the router's own anchor handler and any
-            // default browser navigation before asking.
             ev.prevent_default();
             if !confirm_unsaved() {
                 return;
@@ -383,11 +369,6 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
         <section>
             <h2>{t!(i18n, page.edit_heading)}</h2>
             <Show when=move || deleted.get()>
-                // The plain route path: unlike an <A href>, Redirect
-                // routes through navigate(), which resolves the path
-                // against the router base itself — a base-prefixed
-                // path would double the ingress prefix. The grow's own
-                // page would 404 now, so deletion lands on the list.
                 <leptos_router::components::Redirect path="/" />
             </Show>
             <ErrorIf error />
@@ -514,12 +495,10 @@ mod form_snapshot_tests {
 
     #[test]
     fn blanking_the_notes_read_as_the_change_it_is() {
-        // Cleared to blank on a grow that had notes: a real edit.
         let (before, mut input) = pristine();
         input.notes = Some("   ".to_owned());
         assert!(edits_dirty(&before, &FormSnapshot::from_input(&input)));
 
-        // Whitespace typed into a grow without notes: not an edit.
         let mut unlabelled = grow();
         unlabelled.notes = None;
         let before = FormSnapshot::from_grow(&unlabelled);

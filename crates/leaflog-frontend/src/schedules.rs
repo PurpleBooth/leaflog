@@ -149,8 +149,6 @@ fn parse_cell(cells: &[String], index: usize, unit: DoseUnit) -> Option<Dose> {
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn SchedulesPage() -> impl IntoView {
     let i18n = use_i18n();
-    // The id whose Delete click armed the confirm button; the list
-    // reload disarms it again.
     let armed = RwSignal::<Option<String>>::new(None);
     let library = Loader::new(i18n, move || async move {
         let list = get::<Vec<ScheduleSummary>>(i18n, "api/schedules").await?;
@@ -405,9 +403,6 @@ pub fn ScheduleEditorPage(
         });
     };
 
-    // Builds the wire schedule from the draft. `Err` carries a
-    // localized validation message; the server re-validates as the
-    // backstop.
     let build = move |locale: Locale| -> Result<FeedSchedule, String> {
         let trimmed_name = name.get_untracked().trim().to_owned();
         if trimmed_name.is_empty() {
@@ -429,8 +424,6 @@ pub fn ScheduleEditorPage(
                 .map(|week| parse_cell(&row.cells, 2 + week, row.unit))
                 .collect::<Vec<_>>();
             doses.water = parse_cell(&row.cells, 2 + week_cells, row.unit);
-            // Unparsable, non-blank text aborts the save with the
-            // row and column named.
             for (index, text) in row.cells.iter().enumerate() {
                 let trimmed_cell = text.trim();
                 if trimmed_cell.is_empty() || trimmed_cell == "—" {
@@ -501,9 +494,6 @@ pub fn ScheduleEditorPage(
                         &schedule,
                     )
                     .await;
-                    // Every grow fitted with this schedule re-fits to
-                    // the new chart; single failures surface in the
-                    // grow's feed section, not here.
                     if updated.is_ok() {
                         refitting.set(true);
                         let grow_ids = crate::loader::get::<Vec<String>>(

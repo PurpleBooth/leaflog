@@ -155,12 +155,10 @@ pub fn rgb_to_oklch(color: Rgb) -> Oklch {
         0.281_718_837_6_f64.mul_add(green, 0.629_978_700_5 * blue),
     );
 
-    // Perceptual non-linearity.
     let l = l.cbrt();
     let m = m.cbrt();
     let s = s.cbrt();
 
-    // Cone response → opponent axes.
     let lightness =
         0.210_454_255_3_f64.mul_add(l, 0.793_617_785_0_f64.mul_add(m, -0.004_072_046_8 * s));
     let a = 1.977_998_495_1_f64.mul_add(l, (-2.428_592_205_0_f64).mul_add(m, 0.450_593_709_9 * s));
@@ -304,7 +302,6 @@ fn parse_rgb_function(body: &str) -> Option<Rgb> {
     } else {
         rgb_part.split_whitespace().collect()
     };
-    // Comma syntax carries the alpha as a fourth token.
     let (channels, trailing_alpha) = match tokens.as_slice() {
         [r, g, b] => ([*r, *g, *b], None),
         [r, g, b, a] => ([*r, *g, *b], Some(*a)),
@@ -455,8 +452,6 @@ pub fn adopt(ha: &HaTheme) -> Option<AdoptedTheme> {
     push("--color-base-300", divider, &mut entries);
     push("--color-base-content", text, &mut entries);
 
-    // State colours are individually optional: a missing one leaves the
-    // built-in value in place, so only present ones get entries.
     for (name, content_name, value) in [
         ("--color-success", "--color-success-content", &ha.success),
         ("--color-warning", "--color-warning-content", &ha.warning),
@@ -593,12 +588,8 @@ mod tests {
 
     #[test]
     fn on_color_mirrors_ha_contrast_rule() {
-        // Leaflog's own green primary: near-black fails 6:1 → white.
         assert_eq!(on_color_for(Rgb::new(46.0, 125.0, 79.0)).red, 255.0);
-        // A bright HA default blue: near-black just passes 6:1
-        // (ratio ≈ 6.1) → #212121, the rule's explicit outcome.
         assert_eq!(on_color_for(Rgb::new(3.0, 169.0, 244.0)).red, 33.0);
-        // Pale yellow passes against near-black → #212121.
         assert_eq!(on_color_for(Rgb::new(255.0, 253.0, 200.0)).red, 33.0);
     }
 
@@ -615,7 +606,6 @@ mod tests {
         };
         assert!(adopt(&full).is_some());
 
-        // Each core variable individually removed → no adoption.
         let break_one = |f: fn(&mut HaTheme)| {
             let mut broken = full.clone();
             f(&mut broken);
@@ -627,7 +617,6 @@ mod tests {
         break_one(|ha| ha.card_background = None);
         break_one(|ha| ha.divider = None);
         break_one(|ha| ha.primary_text = None);
-        // Unparsable counts as missing too.
         break_one(|ha| ha.primary = Some("var(--x)".into()));
     }
 
@@ -674,7 +663,6 @@ mod tests {
                 Rgb::new(250.0, 250.0, 250.0)
             ))
         );
-        // Missing warning/error/info entries: the built-in values stay.
         assert_eq!(value("--color-warning"), "");
         assert_eq!(value("--color-error"), "");
         assert_eq!(value("--color-info"), "");
@@ -701,17 +689,13 @@ mod tests {
 
     #[test]
     fn rgb_string_rounds_and_carries_alpha() {
-        // Alpha flattening leaves fractional channels: 12 % black over
-        // white rounds to 220.
         let flattened = flatten(
             Rgb::new(0.0, 0.0, 0.0).with_alpha(0.12),
             Rgb::new(250.0, 250.0, 250.0),
         );
         assert_eq!(rgb_string(flattened), "rgb(220, 220, 220)");
-        // A carried alpha renders as rgba() instead of being dropped.
         let translucent = Rgb::new(0.0, 0.0, 0.0).with_alpha(0.4);
         assert_eq!(rgb_string(translucent), "rgba(0, 0, 0, 0.400)");
-        // Out-of-range math clamps instead of emitting invalid CSS.
         let over = Rgb::new(300.0, -5.0, 128.4);
         assert_eq!(rgb_string(over), "rgb(255, 0, 128)");
     }

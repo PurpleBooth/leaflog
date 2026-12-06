@@ -131,9 +131,6 @@ impl Config {
                 .filter(|d| !d.is_empty())
             {
                 Some(dir) => Some(PathBuf::from(dir)),
-                // Without the embed-assets feature there is no embedded
-                // bundle; default to the conventional Trunk output path
-                // relative to the workspace root.
                 None if cfg!(feature = "embed-assets") => None,
                 None => Some(PathBuf::from("crates/leaflog-frontend/dist")),
             },
@@ -318,8 +315,6 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     {
         warn!("phase cache re-derivation skipped: {error}");
     }
-    // Snapshot retention (spec §4.2): prune and checkpoint the WAL at
-    // startup and weekly (D169).
     {
         let retention_db = db.clone();
         tokio::spawn(async move {
@@ -354,12 +349,8 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         config.supervisor_url(),
         config.supervisor_token(),
     ));
-    // Environment-alert routing (spec §4.9): under the opt-in, an
-    // out-of-band reading raises an HA notification (rate-limited,
-    // quiet-hours aware).
     alerts::spawn(db.clone(), ha_bridge.clone());
 
-    // Track exactly what any grow has bound.
     if let Ok(entities) = db.with(crate::store::sensors::all_bound_entities).await {
         ha_bridge.track_entities(entities);
     }

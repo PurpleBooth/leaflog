@@ -51,9 +51,6 @@ pub const PHASE_PICKER_ID: &str = "phase-picker";
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowsPage() -> impl IntoView {
     let i18n = use_i18n();
-    // The grow list is the page's load; the history report rides beside
-    // it through `side_get` (D193), so a failed report raises the banner
-    // while the cards still render, and a failed list keeps its cards.
     let overview = Loader::new(i18n, move || get::<Vec<Grow>>(i18n, "api/grows"));
     let report = RwSignal::<Option<HistoryReport>>::new(None);
     let grows = Signal::derive(move || overview.data().get().unwrap_or_default());
@@ -64,10 +61,6 @@ pub fn GrowsPage() -> impl IntoView {
     let draft = RwSignal::<GrowInput>::new(empty_grow());
 
     Effect::new(move |_| overview.load());
-    // Keyed on the revision: the first run, a refresh and the in-place
-    // Retry each ask once — `refresh` bumps the revision before it
-    // loads, so the pair shares one cycle and a superseded answer is
-    // dropped either way.
     Effect::new(move |_| {
         overview.revision().get();
         overview.side_get("api/history", move |loaded: HistoryReport| {
@@ -75,7 +68,6 @@ pub fn GrowsPage() -> impl IntoView {
         });
     });
 
-    // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         overview.run(
@@ -108,9 +100,6 @@ pub fn GrowsPage() -> impl IntoView {
             <ErrorIf error />
 
             <Show when=move || error.get().is_some()>
-                // A retry keeps the old banner up while its requests
-                // run, so the button stays visible through the stall
-                // (the loader gates the click on both states).
                 <button class="btn btn-sm mt-2" on:click=move |_| overview.retry()>
                     {t!(i18n, grows.retry)}
                 </button>
@@ -127,10 +116,6 @@ pub fn GrowsPage() -> impl IntoView {
                 </form>
             </Show>
 
-            // The band and the aggregates speak about grows that exist —
-            // with none they would only repeat zeros over the wizard —
-            // and only once the report arrived: a failed report leaves
-            // them out beside its banner rather than showing zeros.
             <Show when=move || !grows.get().is_empty() && report.get().is_some()>
                 <HistoryBand report=history />
             </Show>
@@ -145,8 +130,6 @@ pub fn GrowsPage() -> impl IntoView {
                             let locale = i18n.get_locale();
                             let substrate = labels::substrate_label(locale, &grow.substrate)
                                 .into_owned();
-                            // Same wording the edit form offers, so a
-                            // card and its form never disagree.
                             let photoperiod = match grow.photoperiod {
                                 PhotoperiodType::Auto => {
                                     td_string!(locale, form.autoflower).into_owned()
@@ -157,8 +140,6 @@ pub fn GrowsPage() -> impl IntoView {
                             };
                             let grow_id = grow.id.clone();
                             let running = grow.status == GrowStatus::Active;
-                            // Every grow has a row; the lookup only
-                            // guards a report that lags behind the list.
                             let boundaries = report
                                 .accuracy
                                 .iter()
@@ -217,11 +198,6 @@ pub fn GrowsPage() -> impl IntoView {
                         && error.get().is_none()
                 }
             >
-                // The no-grows page carries the onboarding wizard (nav
-                // rework 2026-11-22): first-run users land here, the
-                // wizard and the empty line tell the same story —
-                // nothing grown yet — and the wizard's restart card
-                // covers the dismissed case.
                 <OnboardingWizard />
                 <EmptyState>{t!(i18n, grows.empty)}</EmptyState>
             </Show>
@@ -250,14 +226,6 @@ const SPARKLINE_ROLES: [Role; 5] = [
 fn RunningSparklines(grow_id: String) -> impl IntoView {
     let i18n = use_i18n();
     view! {
-        // The reserve is the mounted row exactly — the top margin
-        // plus a tile (its 1rem caption line over the 2.5rem picture,
-        // which each sparkline holds while its fetch is in flight) —
-        // so the mount swaps a blank for the picture and nothing
-        // below the row moves. The sparklines carry their own height
-        // from the mount on, so the reserve can go with it: a grow
-        // with nothing bound drops the row once its five fetches
-        // answer empty.
         <LazyCharts reserve="mt-3 min-h-[3.5rem]" release_reserve=true>
             <div class="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5">
                 {SPARKLINE_ROLES
@@ -302,8 +270,6 @@ pub fn timeline_entry_in_zone(
     on_delete: impl Fn(ActionEntry) + Copy + Send + Sync + 'static,
     timezone: String,
 ) -> impl IntoView {
-    // The delete row keeps a full copy for the undo replay; the view
-    // consumes the rest by move so nothing is cloned twice.
     let row = entry.clone();
     let tags = entry.appearance_tags;
     let facts = entry.details;
@@ -404,8 +370,6 @@ impl Detail {
             grow: get(i18n, &base).await?,
             plants: get(i18n, &format!("{base}/plants")).await?,
             actions: get(i18n, &format!("{base}/actions?limit=200")).await?,
-            // The phase-day badge rides the same refresh, so a new
-            // phase pick re-anchors it without a reload.
             forecast: get(i18n, &format!("{base}/forecast")).await?,
         })
     }
@@ -429,10 +393,6 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             .get()
             .map_or_else(Vec::new, |current| current.plants)
     });
-    // Evidence for the environment section's lazy reservation: the
-    // pH/EC charts read the action log, so any log entry carrying a
-    // pH/EC reading means a Root zone chart can render even with no
-    // sensor bound (see EnvironmentSection).
     let has_feed_log = Signal::derive(move || {
         detail_data.with(|current| {
             current.as_ref().is_some_and(|current| {
@@ -463,23 +423,17 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
             .unwrap_or_default()
     });
 
-    // Every successful grow mutation refreshes the story too. The
-    // story skips an unchanged revision to avoid repeated history calls.
     let refresh = move || detail.refresh();
     Effect::new(move |_| {
         grow_id.track();
         refresh();
     });
 
-    // prevent_default first — see docs/DECISIONS.md D061.
     let save_action = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         entry.save(grow_id.get(), refresh);
     };
 
-    // Recording a phase pick writes the transition event (D073); the
-    // forecast, bands, coach, lamp advice and day-count target follow
-    // on the next refresh.
     let save_pick = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Some(phase) = entry.phase_pick().get() else {
@@ -545,13 +499,6 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                         let archived = current.status == GrowStatus::Archived;
                         view! {
                             <div>
-                                // One left-aligned quiet cluster: name ·
-                                // glyph + medium · strain label, with the
-                                // status badge joining it. The actions sit
-                                // on the same wrap row, pushed right:
-                                // quick add is the page's primary loop, edit
-                                // the rare one. An unlabelled grow leaves the
-                                // label slot empty — no placeholder.
                                 <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
                                     <div class="flex flex-wrap items-center gap-2">
                                         <h2>{current.name.clone()}</h2>
@@ -609,13 +556,6 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
 
             <QuickAddDialog pick pick_phase=pick_phase_action entry />
 
-            // The chosen entry form opens directly under the header —
-            // the loop is pick, fill, log, without a scroll (PRODUCT
-            // principle 2). A quiet status line confirms the save; the
-            // entry itself lands in the timeline at the foot. The
-            // phase card (D148) is the Set-phase branch of the same
-            // loop: it reuses the picker's pick/save signals, which
-            // the quick-add dialog seeds.
             <Show when=move || entry.is_open()>
                 <form
                     id="quick-add-form"
@@ -848,9 +788,6 @@ pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
                     on:input=move |ev| draft.update(|d| d.notes = non_empty(event_target_value(&ev)))
                 />
             </ui::Field>
-            // The tuning knobs (D075) live collapsed under Advanced
-            // settings so the daily flow stays simple; every default
-            // is sensible, so expanding this is always optional.
             <details class="col-span-full">
                 <summary class="cursor-pointer select-none text-sm font-medium">
                     {t!(i18n, form.advanced)}
@@ -1005,9 +942,6 @@ fn ActionForm(
                 })
             }}
         </div>
-        // Appearance is optional metadata; collapse it behind a
-        // disclosure so the 14-trait wall stops dominating the form
-        // and never hides the Log button below it.
         <details class="mt-3">
             <summary class="cursor-pointer text-sm font-medium">{t!(i18n, form.appearance)}</summary>
             <fieldset class="fieldset mt-2">

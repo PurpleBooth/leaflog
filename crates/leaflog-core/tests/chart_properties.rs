@@ -119,9 +119,6 @@ proptest! {
     fn merged_series_keeps_only_window_points(now in arb_epoch(), hours in 4_i64..=336) {
         let now_text = rfc3339(now);
         let from_epoch = now - hours * 3600;
-        // Five readings inside the window (up to three hours back,
-        // now itself included), one a minute into the future, plus
-        // unparseable times.
         let in_window = scattered(now).into_iter().map(|at| raw(&rfc3339(at), 21.5));
         let out_of_window = [
             raw(&rfc3339(from_epoch - 1), 1.0),
@@ -190,7 +187,6 @@ proptest! {
         starts in prop::collection::vec(arb_epoch(), 2..=4),
     ) {
         let to = from + span_days * 86_400;
-        // Ascending, in-window span starts, one phase each.
         let mut sorted: Vec<i64> = starts
             .into_iter()
             .map(|start| start.max(from + 1).min(to - 1))
@@ -218,16 +214,13 @@ proptest! {
             if index == 0 {
                 prop_assert_eq!(&segment.start, &rfc3339(spans[0].start));
             } else {
-                // Segments step exactly at span boundaries.
                 prop_assert_eq!(&bands[index - 1].end, &segment.start);
                 prop_assert_eq!(chart::parse_epoch(&segment.start), Some(spans[index].start));
             }
         }
         prop_assert_eq!(&bands.last().expect("spans overlap the window").end, &rfc3339(to));
 
-        // A corridor that answers nothing leaves no bands.
         prop_assert!(chart::build_bands(&rfc3339(from), &rfc3339(to), &points, &spans, |_, _| None).is_empty());
-        // Unparseable bounds fail closed.
         prop_assert!(chart::build_bands("nope", &rfc3339(to), &points, &spans, |_, _| Some((0.0, 1.0))).is_empty());
     }
 
@@ -254,8 +247,6 @@ proptest! {
             points: temp_points.clone(),
         };
 
-        // Saturated air at every temperature point: VPD clamps to
-        // zero (a leaf no warmer than the air leaves no deficit).
         let humidity = ChartSeries {
             from: temperature.from.clone(),
             to: temperature.to.clone(),
@@ -274,9 +265,6 @@ proptest! {
             prop_assert_eq!(point.source, PointSource::Derived);
         }
 
-        // Humidity a full day before every temperature: nothing pairs
-        // (the scatter gap is hours wide, a day is far outside the
-        // tolerance from every direction).
         let far = ChartSeries {
             from: temperature.from.clone(),
             to: temperature.to.clone(),

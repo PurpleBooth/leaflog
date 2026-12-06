@@ -14,10 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::Phase;
 use crate::grows::Tolerance;
 
-// ---------------------------------------------------------------------------
-// VPD engine (spec §4.9, §5.2)
-// ---------------------------------------------------------------------------
-
 /// Default leaf-temperature offset: −2 °C / −3.6 °F (spec §4.9).
 pub const DEFAULT_LEAF_OFFSET_C: f64 = -2.0;
 
@@ -101,8 +97,6 @@ pub struct NightVpdBand {
 #[must_use]
 pub const fn night_vpd_band(phase: Phase) -> Option<NightVpdBand> {
     match phase {
-        // Dome and clone numbers disagree widely across sources; the
-        // label keeps that disagreement visible.
         Phase::Germination | Phase::Seedling => Some(NightVpdBand {
             min_kpa: 0.5,
             max_kpa: 0.9,
@@ -121,7 +115,6 @@ pub const fn night_vpd_band(phase: Phase) -> Option<NightVpdBand> {
             sources: "Pulse Grow night 1.0–1.5 kPa; THCFarmer 0.9–1.5 across flower; \
                 Black Dog LED 1.0–1.6 by stage",
         }),
-        // No lights, no lights-off period: the day band applies 24/7.
         Phase::Drying | Phase::Curing => None,
     }
 }
@@ -210,7 +203,6 @@ pub const fn night_temperature_corridor(phase: Phase) -> Option<TemperatureCorri
             source: "THCFarmer lights-off 60–74 °F across flower (early → top, late → \
                 bottom); Agronomy 13(10):2636 night 21 °C optimal, ≥27 °C harmful",
         }),
-        // No lights, no lights-off period: the day preset applies 24/7.
         Phase::Drying | Phase::Curing => None,
     }
 }
@@ -308,9 +300,6 @@ pub const CO2_LIGHTS_OFF_PPM: BandPpm = BandPpm {
         enrichment off in darkness",
 };
 
-// ---------------------------------------------------------------------------
-// Strain-tolerance threshold shifts (spec §4.4)
-// ---------------------------------------------------------------------------
 ///
 /// Spec §5.2: cold stress below ~15.6 °C / 60 °F; above ~29.4 °C /
 /// 85 °F tolerable under strong light with low RH; above ~26.7 °C /
@@ -326,8 +315,8 @@ pub struct TempThresholds {
 impl Default for TempThresholds {
     fn default() -> Self {
         Self {
-            floor_c: (60.0 - 32.0) * 5.0 / 9.0,   // 60 °F ≈ 15.6 °C
-            ceiling_c: (80.0 - 32.0) * 5.0 / 9.0, // 80 °F ≈ 26.7 °C
+            floor_c: (60.0 - 32.0) * 5.0 / 9.0,
+            ceiling_c: (80.0 - 32.0) * 5.0 / 9.0,
         }
     }
 }
@@ -368,10 +357,6 @@ pub fn temperature_target_band(heat_tolerance: Tolerance, cold_tolerance: Tolera
     let thresholds = TempThresholds::default().shifted(heat_tolerance, cold_tolerance);
     (thresholds.floor_c, thresholds.ceiling_c)
 }
-
-// ---------------------------------------------------------------------------
-// Lamp-height advisor (spec §4.7, §5.1)
-// ---------------------------------------------------------------------------
 
 /// The wattage-class height table (spec §5.1, inches from canopy).
 /// Ranges per stage for a generic LED at full power.
@@ -557,7 +542,6 @@ const HEIGHT_FLOOR_IN: f64 = 10.0;
 /// Advises on lamp height and dimming (spec §4.7).
 #[must_use]
 pub fn advise_lamp(input: &LampInput) -> LampAdvice {
-    // Find the nearest wattage class.
     let classes = wattage_classes();
     let class = classes
         .iter()
@@ -577,7 +561,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
     let mut why = String::new();
     let mut why_codes: Vec<&'static str> = Vec::new();
 
-    // Dimming rule: ~50% dim lets the lamp hang ~30% closer.
     if input.dimmable && input.dim_pct <= 50 {
         height.min_in *= 0.7;
         height.max_in *= 0.7;
@@ -585,7 +568,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         why_codes.push("dimmed_closer");
     }
 
-    // Temperature rule: canopy above ~29.4 °C (85 °F) → raise ~2 in or dim to ~80%.
     if let Some(temp) = input.canopy_temperature_c {
         let hot_c = f64::from(85_u8) * 5.0 / 9.0 - 17.78;
         if temp > hot_c {
@@ -602,7 +584,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         }
     }
 
-    // Stretch rule: during stretch, raise 2–4 in as plants grow.
     if input.stretch_logged {
         height.min_in += 2.0;
         height.max_in += 4.0;
@@ -610,7 +591,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         why_codes.push("stretch_raise");
     }
 
-    // Light-stress tags (bleaching/canoeing): +2–4 in or dim to 70–80%.
     if input.stress_tags_logged {
         if input.dimmable {
             dim_pct = Some(70);
@@ -624,11 +604,9 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         }
     }
 
-    // Floor rule: never below the fixture's minimum distance.
     height.min_in = height.min_in.max(HEIGHT_FLOOR_IN);
     height.max_in = height.max_in.max(HEIGHT_FLOOR_IN);
 
-    // Light-tolerance caution.
     if input.light_tolerance == Tolerance::Sensitive {
         why.push_str("This plant is light-sensitive: err toward the higher end. ");
         why_codes.push("light_sensitive");
@@ -637,7 +615,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         why_codes.push("light_tolerant");
     }
 
-    // Target PPFD and DLI (approximate from the class).
     let target_ppfd = match input.phase {
         Phase::Germination | Phase::Seedling => Some((200_u32, 300)),
         Phase::Vegetative => Some((400, 600)),
@@ -668,10 +645,6 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
         why_codes,
     }
 }
-
-// ---------------------------------------------------------------------------
-// Phase coach (spec §4.10)
-// ---------------------------------------------------------------------------
 
 /// Stable code naming a coach tip; the frontend catalog carries its
 /// sentences under `env.tip.<code>` (D195).
@@ -789,7 +762,6 @@ pub fn coach_tips(phase: Phase, substrate_label: &str) -> Vec<CoachTip> {
         }],
         Phase::Drying => vec![CoachTip {
             code: TipCode::DryingConditions,
-            // 60–68 °F (spec §5.2 table).
             params: TipParams {
                 temp_min_c: Some(15.6),
                 temp_max_c: Some(20.0),
@@ -817,8 +789,6 @@ mod tests {
         temperature_target_band, vpd_band, vpd_kpa, wattage_classes,
     };
 
-    // --- VPD golden values (spec §13) ---
-
     /// Reference: well-known `VPD` table (e.g. Pulse/Alchimia guides).
     /// At 25 °C, 50% RH, leaf offset −2 °C → leaf at 23 °C:
     /// `VP_saturation`(23 °C) ≈ 2.81 kPa, `VP_actual`(25 °C, 50%) ≈ 1.57 kPa
@@ -826,19 +796,15 @@ mod tests {
     #[test]
     fn vpd_golden_values() {
         let cases = [
-            // (air °C, RH %, leaf offset, expected VPD kPa ± tolerance)
-            (20.0, 50.0, -2.0, 0.88), // cool, moderate
-            (25.0, 50.0, -2.0, 1.24), // the canonical mid-flower
-            (25.0, 60.0, -2.0, 0.93), // higher RH = lower VPD
-            (28.0, 40.0, -2.0, 1.91), // hot + dry = high VPD
-            (30.0, 70.0, -2.0, 0.83), // hot + humid = moderate
-            (22.0, 80.0, -2.0, 0.35), // cool + very humid = low
-            // Saturated air with a negative leaf offset makes the raw
-            // difference negative; the derivation clamps at zero (D087).
-            (25.0, 100.0, -2.0, 0.0), // raw ≈ −0.36 kPa
-            (20.0, 100.0, -2.0, 0.0), // raw ≈ −0.27 kPa
-            (22.0, 95.0, -2.0, 0.0),  // raw ≈ −0.17 kPa
-            // The lights-off offset is part of the same contract.
+            (20.0, 50.0, -2.0, 0.88),
+            (25.0, 50.0, -2.0, 1.24),
+            (25.0, 60.0, -2.0, 0.93),
+            (28.0, 40.0, -2.0, 1.91),
+            (30.0, 70.0, -2.0, 0.83),
+            (22.0, 80.0, -2.0, 0.35),
+            (25.0, 100.0, -2.0, 0.0),
+            (20.0, 100.0, -2.0, 0.0),
+            (22.0, 95.0, -2.0, 0.0),
             (25.0, 50.0, NIGHT_LEAF_OFFSET_C, 1.40),
         ];
         for (temp, rh, offset, expected) in cases {
@@ -872,7 +838,6 @@ mod tests {
 
     #[test]
     fn saturation_vp_at_known_temperatures() {
-        // 0 °C ≈ 0.611 kPa, 20 °C ≈ 2.34 kPa, 25 °C ≈ 3.17 kPa, 30 °C ≈ 4.24 kPa
         assert!((saturation_vp_kpa(0.0) - 0.611).abs() < 0.01);
         assert!((saturation_vp_kpa(20.0) - 2.34).abs() < 0.02);
         assert!((saturation_vp_kpa(25.0) - 3.17).abs() < 0.02);
@@ -881,12 +846,9 @@ mod tests {
 
     #[test]
     fn leaf_offset_respected() {
-        // Without the offset, VPD is lower (leaf is warmer = higher
-        // saturation pressure at the leaf).
         let with_offset = vpd_kpa(25.0, 50.0, -2.0);
         let without = vpd_kpa(25.0, 50.0, 0.0);
         assert!(with_offset < without, "negative leaf offset must lower VPD");
-        // The difference is the saturation-pressure delta.
         assert!((without - with_offset).abs() > 0.1);
     }
 
@@ -903,15 +865,11 @@ mod tests {
 
     #[test]
     fn rh_window_solver() {
-        // At 25 °C, leaf offset −2 °C, seedling band 0.4–0.8 kPa,
-        // the RH window should be roughly 65–80%.
         let (min, max) = rh_window(25.0, -2.0, (0.4, 0.8));
         assert!(min > 50.0 && min < 75.0, "RH min {min} should be ~65–70");
         assert!(max > 75.0 && max <= 100.0, "RH max {max} should be ~80–85");
         assert!(min < max, "RH window must be non-empty");
 
-        // The window boundary VPDs should be near the band edges
-        // (clamping to 0–100% can push them slightly outside).
         let vpd_at_min = vpd_kpa(25.0, min, -2.0);
         let vpd_at_max = vpd_kpa(25.0, max, -2.0);
         let in_band = vpd_kpa(25.0, f64::midpoint(min, max), -2.0);
@@ -937,8 +895,6 @@ mod tests {
         }
     }
 
-    // --- Strain tolerance shifts (spec §13) ---
-
     #[test]
     fn grow_tolerance_shifts_alert_thresholds() {
         let base = TempThresholds::default();
@@ -947,30 +903,22 @@ mod tests {
         let sensitive = base.shifted(Tolerance::Sensitive, Tolerance::Average);
         let average = base.shifted(Tolerance::Average, Tolerance::Average);
 
-        // Tolerant: +2 °F ceiling (≈ +1.1 °C).
         assert!(tolerant.ceiling_c > base.ceiling_c);
         assert!((tolerant.ceiling_c - base.ceiling_c - 1.11).abs() < 0.1);
 
-        // Sensitive: −3 °F ceiling (≈ −1.7 °C).
         assert!(sensitive.ceiling_c < base.ceiling_c);
         assert!((base.ceiling_c - sensitive.ceiling_c - 1.67).abs() < 0.1);
 
-        // Average: no shift.
         assert_eq!(average.ceiling_c, base.ceiling_c);
 
-        // Cold tolerance mirrors.
         let cold_tolerant = base.shifted(Tolerance::Average, Tolerance::Tolerant);
         let cold_sensitive = base.shifted(Tolerance::Average, Tolerance::Sensitive);
         assert!(cold_tolerant.floor_c < base.floor_c);
         assert!(cold_sensitive.floor_c > base.floor_c);
     }
 
-    // --- Temperature Target Band (env-section ticket 06) ---
-
     #[test]
     fn temperature_target_band_matches_the_alert_thresholds() {
-        // Average tolerances must reproduce the plain thresholds: the
-        // chart's band and the tile's temp_ok verdict use one source.
         let (min, max) = temperature_target_band(Tolerance::Average, Tolerance::Average);
         let base = TempThresholds::default();
         assert_eq!(min, base.floor_c);
@@ -981,8 +929,6 @@ mod tests {
     fn temperature_target_band_shifts_with_both_tolerances() {
         let (base_min, base_max) = temperature_target_band(Tolerance::Average, Tolerance::Average);
 
-        // Heat tolerance moves the ceiling (±): +2 °F ≈ +1.11 °C,
-        // −3 °F ≈ −1.67 °C.
         let (_, heat_tolerant_max) =
             temperature_target_band(Tolerance::Tolerant, Tolerance::Average);
         let (_, heat_sensitive_max) =
@@ -990,7 +936,6 @@ mod tests {
         assert!((heat_tolerant_max - base_max - 1.11).abs() < 0.01);
         assert!((heat_sensitive_max - base_max + 1.67).abs() < 0.01);
 
-        // Cold tolerance mirrors on the floor.
         let (cold_tolerant_min, _) =
             temperature_target_band(Tolerance::Average, Tolerance::Tolerant);
         let (cold_sensitive_min, _) =
@@ -998,7 +943,6 @@ mod tests {
         assert!((cold_tolerant_min - base_min + 1.11).abs() < 0.01);
         assert!((cold_sensitive_min - base_min - 1.67).abs() < 0.01);
 
-        // Both shifts at once: doubly sensitive tightens both edges.
         let (min, max) = temperature_target_band(Tolerance::Sensitive, Tolerance::Sensitive);
         assert!(min > base_min && max < base_max);
     }
@@ -1018,17 +962,11 @@ mod tests {
         }
     }
 
-    // --- Lamp advisor (spec §13) ---
-
     #[test]
     fn advisor_watts_rounds_and_falls_back_to_the_default_fixture() {
-        // Unset: the D044 default fixture.
         assert_eq!(advisor_watts(None), 330);
-        // A recorded value rounds to the nearest whole watt.
         assert_eq!(advisor_watts(Some(419.6)), 420);
         assert_eq!(advisor_watts(Some(240.0)), 240);
-        // Degenerate stored values never produce a zero-watt lamp;
-        // NaN cannot compare, so it must be routed by the guard too.
         assert_eq!(advisor_watts(Some(0.4)), 1);
         assert_eq!(advisor_watts(Some(-5.0)), 1);
         assert_eq!(advisor_watts(Some(f64::NAN)), 1);
@@ -1204,14 +1142,10 @@ mod tests {
             stretch_logged: false,
             stress_tags_logged: false,
         });
-        // The starting-points why code is gone (D137): no sentence, no
-        // marker code.
         assert_eq!(bare.why_codes, Vec::<&str>::new());
 
         assert!(!advice.why.contains("spec §"), "no citations in UI strings");
     }
-
-    // --- Phase coach (spec §4.10) ---
 
     fn codes(tips: &[CoachTip]) -> Vec<TipCode> {
         tips.iter().map(|tip| tip.code).collect()
@@ -1367,8 +1301,6 @@ mod tests {
         );
     }
 
-    // --- Temperature corridor (spec §5.2, seed data) ---
-
     #[test]
     fn temperature_corridor_covers_every_phase_with_sourced_ranges() {
         for phase in Phase::all() {
@@ -1388,7 +1320,6 @@ mod tests {
 
     #[test]
     fn temperature_corridor_matches_the_spec_section_5_2_table() {
-        // Worked values from the §5.2 lights-on ranges (°F → °C).
         let seedling = temperature_corridor(Phase::Seedling);
         assert!((seedling.min_c - 21.1).abs() < 0.05);
         assert!((seedling.max_c - 26.7).abs() < 0.05);
@@ -1399,13 +1330,9 @@ mod tests {
         let drying = temperature_corridor(Phase::Drying);
         assert!((drying.min_c - 15.6).abs() < 0.05);
         assert!((drying.max_c - 20.0).abs() < 0.05);
-        // Germination has no §5.2 row: it reuses the seedling/clone
-        // range, and the source label says so.
         assert_eq!(temperature_corridor(Phase::Germination), seedling);
         assert!(seedling.source.contains("germination reuses"));
     }
-
-    // --- Lights-off (night) presets: temperature (spec §4.9) ---
 
     #[test]
     fn night_temperature_corridor_covers_lit_phases_with_sourced_ranges() {
@@ -1428,9 +1355,6 @@ mod tests {
                 phase.label()
             );
         }
-        // Drying and curing rooms have no lights, so there is no
-        // lights-off variant: the single preset applies 24/7 and the
-        // accessor says so with None.
         for phase in [Phase::Drying, Phase::Curing] {
             assert!(
                 night_temperature_corridor(phase).is_none(),
@@ -1442,12 +1366,9 @@ mod tests {
 
     #[test]
     fn night_temperature_corridor_matches_the_research_table() {
-        // Worked values from the lights-off research (°F → °C).
         let seedling = night_temperature_corridor(Phase::Seedling).expect("seedling");
         assert!((seedling.min_c - 20.0).abs() < 0.05);
         assert!((seedling.max_c - 23.3).abs() < 0.05);
-        // Germination has no research row of its own: it reuses the
-        // seedling row, and the source label says so.
         assert_eq!(
             night_temperature_corridor(Phase::Germination),
             Some(seedling)
@@ -1463,8 +1384,6 @@ mod tests {
 
     #[test]
     fn night_temperature_sits_below_the_lights_on_corridor() {
-        // Nights run cooler than the lights-on corridor for every lit
-        // phase; the dark-room phases have no night range at all.
         for phase in [
             Phase::Germination,
             Phase::Seedling,
@@ -1483,8 +1402,6 @@ mod tests {
             );
         }
     }
-
-    // --- Lights-off (night) presets: VPD (spec §4.9) ---
 
     #[test]
     fn night_vpd_band_covers_lit_phases_with_sourced_ranges() {
@@ -1507,8 +1424,6 @@ mod tests {
                 phase.label()
             );
         }
-        // No lights, no lights-off period: the single day band applies
-        // 24/7 in drying and curing.
         for phase in [Phase::Drying, Phase::Curing] {
             assert!(
                 night_vpd_band(phase).is_none(),
@@ -1523,10 +1438,7 @@ mod tests {
         let seedling = night_vpd_band(Phase::Seedling).expect("seedling");
         assert!((seedling.min_kpa - 0.5).abs() < 0.01);
         assert!((seedling.max_kpa - 0.9).abs() < 0.01);
-        // Germination shares the seedling/clones row.
         assert_eq!(night_vpd_band(Phase::Germination), Some(seedling));
-        // The dome numbers disagree across sources; the label must say
-        // so (seed-data discipline).
         assert!(seedling.sources.contains("sources vary"));
 
         let vegetative = night_vpd_band(Phase::Vegetative).expect("veg");
@@ -1540,9 +1452,6 @@ mod tests {
 
     #[test]
     fn night_vpd_band_overlaps_the_day_band() {
-        // The sources' shared rule is "keep night VPD close to the day
-        // band" (Pulse Grow, Black Dog LED), so every lights-off band
-        // must overlap its day counterpart.
         for phase in [
             Phase::Germination,
             Phase::Seedling,
@@ -1569,36 +1478,26 @@ mod tests {
         }
     }
 
-    // --- Lights-on / lights-off CO2 bands (spec §4.9) ---
-
     #[test]
     fn co2_bands_carry_sourced_ranges() {
-        // Lights-off: ambient only, enrichment off in darkness.
         assert!((CO2_LIGHTS_OFF_PPM.min_ppm - 400.0).abs() < 0.5);
         assert!((CO2_LIGHTS_OFF_PPM.max_ppm - 450.0).abs() < 0.5);
         assert!(
             CO2_LIGHTS_OFF_PPM.sources.contains("enrichment off"),
             "the night label must state the enrichment-off convention"
         );
-        // Lights-on: the enrichment range, extracted from two
-        // independent articles.
         assert!((CO2_LIGHTS_ON_PPM.min_ppm - 800.0).abs() < 0.5);
         assert!((CO2_LIGHTS_ON_PPM.max_ppm - 1500.0).abs() < 0.5);
         assert!(
             CO2_LIGHTS_ON_PPM.sources.contains("sources vary"),
             "the two articles disagree on the ceiling; the label must say so"
         );
-        // Ambient air never reaches the enrichment floor, so the
-        // lights-off band sits entirely below the lights-on band; the
-        // gap must be a real margin, not a shared edge.
         let gap = CO2_LIGHTS_ON_PPM.min_ppm - CO2_LIGHTS_OFF_PPM.max_ppm;
         assert!(
             gap > 0.0,
             "night ambient band must sit below the day enrichment band"
         );
     }
-
-    // --- Lights-off leaf offset (spec §4.9) ---
 
     #[test]
     fn night_leaf_offset_is_the_documented_constant() {
@@ -1607,11 +1506,6 @@ mod tests {
 
     #[test]
     fn night_leaf_offset_swap_is_visible_in_the_maths() {
-        // The lights-off offset assumes less transpiration cooling, so
-        // the leaf sits closer to air temperature and the computed VPD
-        // rises relative to the lights-on default. The difference must
-        // exceed rounding noise (research: ~0.2–0.3 kPa at typical
-        // setpoints).
         let with_default = vpd_kpa(25.0, 50.0, DEFAULT_LEAF_OFFSET_C);
         let with_night = vpd_kpa(25.0, 50.0, NIGHT_LEAF_OFFSET_C);
         assert!(
@@ -1627,10 +1521,6 @@ mod tests {
 
     #[test]
     fn night_rh_window_solver_round_trip() {
-        // At each lit phase's night setpoint (corridor midpoint) with
-        // the night leaf offset, the lights-off VPD band converts to a
-        // non-empty RH window whose midpoint lands back in band — the
-        // solver and the band agree on the night numbers.
         let cases = [
             (Phase::Seedling, 20.0, 23.3),
             (Phase::Vegetative, 18.3, 23.9),

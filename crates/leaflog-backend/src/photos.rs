@@ -198,8 +198,6 @@ impl PhotoStore {
         if path.exists() {
             return Ok(std::fs::read(path)?);
         }
-        // Regenerate: ensure the thumbnails directory exists (it may be
-        // missing after a backup restore).
         std::fs::create_dir_all(self.thumbnails_dir(grow_id))?;
         let original_name = format!("{}.jpg", name.strip_suffix(".webp").unwrap_or(name));
         let bytes = self.read_original(grow_id, &original_name)?;
@@ -286,8 +284,6 @@ fn safe_join(dir: &Path, name: &str) -> PathBuf {
 fn decode(bytes: &[u8]) -> Result<DynamicImage, PhotoError> {
     let format =
         image::guess_format(bytes).map_err(|error| PhotoError::Decode(error.to_string()))?;
-    // Accept the formats we can safely re-encode; animated inputs take
-    // their first frame.
     if !matches!(
         format,
         ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
@@ -454,7 +450,6 @@ mod tests {
             exif_timestamp(&jpeg_with_exif()).as_deref(),
             Some("2026-11-08T10:20:30Z")
         );
-        // No EXIF in a plain JPEG.
         let mut plain = Vec::new();
         let img = image::DynamicImage::new_rgb8(4, 4);
         image::codecs::jpeg::JpegEncoder::new(&mut plain)

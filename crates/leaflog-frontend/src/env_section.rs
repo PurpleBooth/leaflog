@@ -59,8 +59,6 @@ fn section_chart_card(
     markers: RwSignal<bool>,
 ) -> AnyView {
     if role == Role::SoilMoisture {
-        // A fresh editor view per call: the children closure may run
-        // more than once (Leptos re-invokes it on re-render).
         let children: ChildrenFn = std::sync::Arc::new(|| view! { <BandEditor /> }.into_any());
         view! {
             <HistoryChart grow_id=grow_id role=role
@@ -210,15 +208,8 @@ pub(crate) fn LazyCharts(
 ) -> impl IntoView {
     let available = intersection_observer_available();
     let visible = RwSignal::new(initial_visible(available));
-    // The watch arms after the section's own layout has settled;
-    // until then there is nothing to observe honestly.
     let armed = RwSignal::new(false);
-    // The one-shot arming timer; dropping it cancels it.
     let arming_slot = StoredValue::new_local(Option::<gloo_timers::callback::Timeout>::None);
-    // The observer slot: filled once the watch arms, taken (and
-    // disconnected) at the first intersection or at cleanup,
-    // whichever comes first. The callback rides in the same slot so
-    // its lifetime matches the observer's exactly.
     let observer_slot = StoredValue::new_local(
         Option::<(
             web_sys::IntersectionObserver,
@@ -233,8 +224,6 @@ pub(crate) fn LazyCharts(
     // mount: no frame shows both or neither.
     let wrapper = NodeRef::<leptos::html::Div>::new();
 
-    // Take down the whole watch: the arming timer first (it may
-    // still be pending), then the observer pair.
     let drop_watch = move || {
         arming_slot.update_value(|slot| {
             if let Some(timer) = slot.take() {
@@ -248,8 +237,6 @@ pub(crate) fn LazyCharts(
         });
     };
 
-    // Arm the watch once, after the delay. A timer that cannot be
-    // armed is not a reason to hide the group: arm now.
     if available {
         let timer = gloo_timers::callback::Timeout::new(
             u32::try_from(LAZY_WATCH_ARM_DELAY_MS).unwrap_or(0),
@@ -268,7 +255,6 @@ pub(crate) fn LazyCharts(
         if !armed.get() {
             return;
         }
-        // Wait for the wrapper element to exist before observing it.
         let Some(wrapper) = wrapper.get() else { return };
         let entered = visible;
         let callback = Closure::<dyn FnMut(js_sys::Array)>::new(move |entries: js_sys::Array| {
@@ -281,14 +267,7 @@ pub(crate) fn LazyCharts(
                 entered.set(true);
             }
         });
-        // The new wasm-bindgen closures hand JavaScript a function,
-        // not themselves (theme.rs keeps a pair alive the same way).
         let handler = js_sys::Function::from(callback.as_js_value().clone());
-        // A bottom margin lets the block mount while it is still a
-        // little below the fold: a visitor whose scroll lands the
-        // group label right at the viewport edge sees charts that are
-        // already there instead of watching them pop in, and the
-        // reserved height above keeps the mount from jumping.
         let options = web_sys::IntersectionObserverInit::new();
         options.set_root_margin("0px 0px 120px 0px");
         let Ok(observer) = web_sys::IntersectionObserver::new_with_options(&handler, &options)
@@ -345,21 +324,11 @@ pub fn EnvironmentSection(
     has_feed_log: Signal<bool>,
 ) -> impl IntoView {
     let i18n = use_i18n();
-    // The lazy Root zone grid captures `grow_id` into its children
-    // closure; the not-measured card keeps its own copy.
     let not_measured_grow_id = grow_id.clone();
     let window = RwSignal::new(
         normalize_history_window(&storage::load_label(StorageKey::HistoryWindow)).to_owned(),
     );
-    // The shared marker toggle: on until the visitor turns it off,
-    // per visit (only the window persists — the tick choice is a
-    // glance, not a preference worth storage).
     let markers = RwSignal::new(true);
-    // One bindings read feeds two decisions: whether the lazy Root
-    // zone block reserves its height at all (a grow with no
-    // root-zone role bound would only reserve empty space) and which
-    // roles the not-measured card chips. `None` until the response
-    // arrives.
     let id = grow_id.clone();
     let binding_read = Loader::new(i18n, move || {
         let id = id.clone();
@@ -372,18 +341,11 @@ pub fn EnvironmentSection(
     let bindings = binding_read.data();
     let error = binding_read.error();
     Effect::new(move |_| binding_read.load());
-    // Persist every settled value, including the first visit's
-    // default: the stored choice then never disagrees with what the
-    // page shows.
     Effect::new(move |_| {
         let label = window.get();
         storage::store_label(StorageKey::HistoryWindow, &label);
     });
 
-    // The Air cards mount with the section. The Root zone grid is
-    // the lazy child (ticket 07): built inside the children closure,
-    // which Leptos may call more than once — RwSignals are Copy, the
-    // grow id clones per call, so the closure stays `Fn`.
     let air_cards: Vec<_> = Role::card_order()
         .into_iter()
         .filter(|role| role.spec().group == ChartGroup::Air)
@@ -412,8 +374,6 @@ pub fn EnvironmentSection(
     // it keeps the reservation (its card renders with the degraded
     // banner).
     let reserve_root_zone = Signal::derive(move || {
-        // `None` = the answer is still in flight: stay safe and
-        // reserve, so a bound grow never jumps.
         bindings.get().is_none_or(|map| {
             Role::card_order()
                 .into_iter()
@@ -431,17 +391,8 @@ pub fn EnvironmentSection(
             </div>
             <ErrorIf error />
             <EnvDashboard grow_id=grow_id />
-            // The Air group: above-ground concerns under their
-            // micro-label header.
             <GroupLabel group=ChartGroup::Air />
             <div class=ui::CARD_GRID>{air_cards}</div>
-            // The Root zone group: below-ground concerns. Its chart
-            // grid mounts lazily (ticket 07) once the group scrolls
-            // into view; the label above stays structural, so the
-            // section's outline reads at first paint and the lazy
-            // anchor sits right where the grid begins. Without any
-            // bound root-zone role the lazy block is skipped
-            // entirely — the label stays, nothing reserves space.
             <GroupLabel group=ChartGroup::RootZone />
             {move || {
                 reserve_root_zone
@@ -478,30 +429,17 @@ fn NotMeasuredCard(
 
     view! {
         {move || {
-            // `?` on the Option signal: no bindings response, no
-            // card — nothing flashes while the fetch is in flight.
             let bindings = bindings.get()?;
             let roles = unbound_chart_roles(&bindings);
-            // The moved href is a clone, so this outer closure stays
-            // `FnMut` and Leptos may rerun it (same pattern as the
-            // drift banner's edit link).
             let edit_href = edit_href.clone();
             (!roles.is_empty()).then(move || {
                 view! {
-                    // The bordered card keeps its hairline over the
-                    // full-card tier (D120): it flags "nothing feeds
-                    // these charts", not a primary surface.
                     <div class={format!("{} border border-base-300 mt-4", ui::card())}>
                         <h4 class="m-0">{t_string!(i18n, env.not_measured)}</h4>
                         <ul class="list-none m-0 p-0 mt-2 flex flex-wrap gap-2">
                             {roles
                                 .into_iter()
                                 .map(|role| {
-                                    // The chip itself is the bind affordance,
-                                    // one tab stop per role, into the edit
-                                    // page's Entity bindings flow. The chip
-                                    // label is the role's localised card
-                                    // title — one spelling per concept.
                                     let href = edit_href.clone();
                                     let label = labels::chart_title(
                                         i18n.get_locale(),
@@ -561,8 +499,6 @@ mod tests {
 
     #[test]
     fn the_section_lists_the_cards_in_card_order() {
-        // Air (temperature, humidity, VPD, CO₂) then Root zone (soil
-        // moisture, pH, EC): the e2e oracle's heading sequence.
         let titles: Vec<String> = Role::card_order()
             .into_iter()
             .map(|role| labels::chart_title(crate::i18n::Locale::en, role))
@@ -583,9 +519,6 @@ mod tests {
 
     #[test]
     fn the_section_splits_cards_along_the_core_chart_groups() {
-        // The backend gates its light-timeline work on the same
-        // table, so the card layout and the light story stay in
-        // lockstep by construction.
         let air: Vec<Role> = Role::card_order()
             .into_iter()
             .filter(|role| role.spec().group == ChartGroup::Air)
@@ -617,9 +550,6 @@ mod tests {
 
     #[test]
     fn only_bindable_roles_chip_the_not_measured_card() {
-        // VPD derives from temperature + humidity; pH/EC read the
-        // action log. Neither can be "not measured" by a missing
-        // binding.
         let chipping: Vec<Role> = Role::card_order()
             .into_iter()
             .filter(|role| role.spec().chips_when_unbound)
@@ -650,9 +580,6 @@ mod tests {
 
     #[test]
     fn foreign_keys_never_add_or_remove_chips() {
-        // VPD derives from temperature + humidity, the pH/EC charts
-        // read the action log, and the reservoir roles carry no
-        // chart card here: none of those keys may touch the list.
         let bindings = std::collections::BTreeMap::from([
             ("vpd".to_owned(), "sensor.derived".to_owned()),
             ("ph".to_owned(), "sensor.ph".to_owned()),
@@ -674,8 +601,6 @@ mod tests {
 
     #[test]
     fn the_chip_labels_spell_the_card_titles() {
-        // One spelling per concept: a chip names the missing card
-        // with the card's own title, CO₂ subscript included.
         let labels: Vec<String> = unbound_chart_roles(&std::collections::BTreeMap::new())
             .iter()
             .map(|role| labels::chart_title(crate::i18n::Locale::en, *role))
@@ -685,17 +610,11 @@ mod tests {
 
     #[test]
     fn without_an_observer_the_group_renders_immediately() {
-        // The immediate-render fallback (ticket 07): with no
-        // IntersectionObserver there is nothing to wait for — the
-        // charts mount with the page instead of staying hidden
-        // behind a sentinel no callback will ever fire for.
         assert!(initial_visible(false));
     }
 
     #[test]
     fn with_an_observer_the_group_waits_for_the_first_intersection() {
-        // The lazy path: the charts wait below the fold until the
-        // group scrolls into view, keeping the first paint cheap.
         assert!(!initial_visible(true));
     }
 }

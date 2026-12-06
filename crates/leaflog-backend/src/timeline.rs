@@ -92,16 +92,12 @@ pub(crate) fn forecast_actuals(conn: &Connection, grow_id: &str) -> Result<Actua
 
     Ok(Actuals {
         flip_day: flip_day_i,
-        // A Harvest ends flower; a Phase-change into drying fills in
-        // when no Harvest was logged.
         harvest_day: harvest.map(i64::from).or(drying_pin),
         trichome_check_day: trichome.map(i64::from),
         germinated: false,
         germination_start: pin_day(Phase::Germination)?,
         seedling_start: pin_day(Phase::Seedling)?,
         vegetative_start: pin_day(Phase::Vegetative)?,
-        // The flower boundary: the latest Flowering pin, or the flip
-        // when no pick exists (an auto grower may log the Flip chip).
         flower_start: pin_day(Phase::Flower)?.or(flip_day_i),
         curing_start: pin_day(Phase::Curing)?,
     })
@@ -390,8 +386,6 @@ mod tests {
             grow_day_utc("2026-03-01", "2026-03-05T23:30:00+00:00"),
             Some(4)
         );
-        // Day numbers never go negative: an occurred_at before the
-        // start date floors at day 0.
         assert_eq!(
             grow_day_utc("2026-03-10", "2026-03-05T23:30:00+00:00"),
             Some(0)

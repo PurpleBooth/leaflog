@@ -236,9 +236,6 @@ pub fn BoundaryFacts(boundaries: Vec<BoundaryAccuracy>) -> impl IntoView {
 #[component]
 pub fn YieldAggregates(report: Signal<HistoryReport>) -> impl IntoView {
     let i18n = use_i18n();
-    // mt-4 keeps the 1rem band rhythm; flush cards put two rounded
-    // corners against each other, which reads as a dark notch between
-    // the bands.
     view! {
         <div class="grid gap-4 lg:grid-cols-3 mt-4">
             <Aggregate
@@ -357,14 +354,11 @@ pub fn PlantView(plant_id: Signal<String>) -> impl IntoView {
         plant.load();
     });
 
-    // Opens the edit form pre-filled from the payload the card cloned
-    // out of the current plant.
     let start_edit = move |payload: &PlantInput| {
         draft.set(payload.clone());
         edit_open.set(true);
     };
 
-    // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let id = plant_id.get();
@@ -431,8 +425,6 @@ pub fn PlantView(plant_id: Signal<String>) -> impl IntoView {
                                     {actions
                                         .iter()
                                         .map(|entry| {
-                                            // A labelled row, not the stored
-                                            // key and the raw RFC 3339 stamp.
                                             view! {
                                                 <li>
                                                     {crate::grows::local_stamp(
