@@ -966,6 +966,28 @@ mod tests {
     }
 
     #[test]
+    fn observed_cycle_counts_a_reading_exactly_at_the_threshold_as_lit() {
+        // The threshold itself is lit ([`ON_THRESHOLD`] and above
+        // count): 0.5 opens the day's lit window just like full-on.
+        let staircase = stairs(&[
+            ("2026-01-05T00:00:00Z", 0.0),
+            ("2026-01-05T06:00:00Z", 0.5),
+            ("2026-01-06T00:00:00Z", 0.0),
+            ("2026-01-06T06:00:00Z", 0.5),
+            ("2026-01-07T00:00:00Z", 0.0),
+            ("2026-01-07T06:00:00Z", 0.5),
+        ]);
+        let now: jiff::Timestamp = "2026-01-08T00:00:00Z".parse().unwrap();
+        assert_eq!(
+            super::observed_cycle(&staircase, now.as_second(), "UTC"),
+            Some(super::ObservedCycle {
+                lights_on: super::ClockTime { hour: 6, minute: 0 },
+                hours_on: 18,
+            })
+        );
+    }
+
+    #[test]
     fn observed_cycle_survives_dst_spring_forward() {
         // Europe/Berlin springs forward on 2026-03-29 (02:00 -> 03:00
         // CEST). Lights 01:00-19:00 local: the Sunday loses an hour of
