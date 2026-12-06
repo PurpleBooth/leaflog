@@ -19,7 +19,7 @@ What a bound entity reports at one instant: a number, an on/off state, a text, o
 _Avoid_: Value, measurement, state (that is the entity's string before it is classified)
 
 **Dead binding**:
-A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data" — except a light under the grow's dead-light stance (D159), where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day (D165).
+A binding whose entity Home Assistant currently reports as unavailable or unknown. Dead bindings are the only ones the grow page may call "no data", except a light under the grow's dead-light stance (D159), where death itself is the reading: lights-off. In the story, a device's dead hours are a duration, not a flag: each device sums its own unavailable hours per day (D165).
 _Avoid_: Broken sensor
 
 **Reference reading**:
@@ -27,19 +27,19 @@ An optional second binding per Role for the same quantity outside the tent (room
 _Avoid_: external, outdoor, ambient, reference sensor
 
 **Air**:
-The above-ground chart group on the grow page — temperature, humidity, VPD, and CO₂ — under its uppercase micro-label header. The group shares one crosshair-synced connect group and one Chart window with the whole section; it is a UI grouping term, not a sensor type.
+The above-ground chart group on the grow page (temperature, humidity, VPD, and CO₂) under its uppercase micro-label header. The group shares one crosshair-synced connect group and one Chart window with the whole section; it is a UI grouping term, not a sensor type.
 _Avoid_: Climate, atmosphere, air zone
 
 **Root zone**:
-The below-ground chart group on the grow page — soil moisture, pH, and EC — under its uppercase micro-label header, synced with the Air group's crosshair and window. A UI grouping term for what the substrate and root environment charts show, not a sensor type.
+The below-ground chart group on the grow page (soil moisture, pH, and EC) under its uppercase micro-label header, synced with the Air group's crosshair and window. A UI grouping term for what the substrate and root environment charts show, not a sensor type.
 _Avoid_: Substrate, medium, soil zone
 
 **Chart window**:
-The time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d; **Run** — the grow's start date to now, with no toggle — has had no chart since D204 and remains an API window only. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
+The time span an environment chart covers, always ending at now; the toggles read 24h / 7d / 30d; **Run** (the grow's start date to now, with no toggle) has had no chart since D204 and remains an API window only. A Chart window is never a calendar day, and the word "day" on its own belongs to the Light Cycle.
 _Avoid_: Day, Week, Month (as toggle captions), period
 
 **Light Cycle**:
-A grow's recurring pattern of grow-light state: one daily lights-on local time plus hours-on per lit phase — a Lights-On Period followed by a Lights-Off Period. Unset parts fall back to sourced preset defaults (photoperiod 18/6 veg and 12/12 flower; autoflowers long days throughout), and reset-to-default restores those defaults. It is not the grow's Photoperiod, and not a chart window. Where a light entity is bound, the entity's observed on/off behaviour overrides the cycle wherever it has data; the cycle remains the editable fallback for gaps and the future. Charts and the phase coach follow the same precedence. Under the dead-light stance (D159) the bound entity's dead states count as data — lights-off — on both sides of that precedence.
+A grow's recurring pattern of grow-light state: one daily lights-on local time plus hours-on per lit phase: a Lights-On Period followed by a Lights-Off Period. Unset parts fall back to sourced preset defaults (photoperiod 18/6 veg and 12/12 flower; autoflowers long days throughout), and reset-to-default restores those defaults. It is not the grow's Photoperiod, and not a chart window. Where a light entity is bound, the entity's observed on/off behaviour overrides the cycle wherever it has data; the cycle remains the editable fallback for gaps and the future. Charts and the phase coach follow the same precedence. Under the dead-light stance (D159) the bound entity's dead states count as data (lights-off) on both sides of that precedence.
 _Avoid_: Light schedule setting, lights config, day/night schedule, lights timer
 
 **Lights-On Period**:
@@ -61,7 +61,7 @@ What the roots grow in: soil, coco, hydro, or a user label. Stored as `substrate
 _Avoid_: Substrate in UI text, soil as the field name (soil is one value)
 
 **Feeding schedule**:
-A reusable feeding chart: products as rows (name, unit, free-text group), dose ranges as stage columns — Propagation, Veg*, Flowering week 1…N, Water. Fitting it to a grow's actual timeline produces the grow's Fitted schedule. Any schedule may be assigned to any grow — the grow's Medium does not restrict which schedules are offered.
+A reusable feeding chart: products as rows (name, unit, free-text group), dose ranges as stage columns: Propagation, Veg*, Flowering week 1…N, Water. Fitting it to a grow's actual timeline produces the grow's Fitted schedule. Any schedule may be assigned to any grow; the grow's Medium does not restrict which schedules are offered.
 _Avoid_: Feed template, nutrient schedule, feed plan, Düngeplan (that is the Fitted schedule)
 
 **Fitted schedule**:
@@ -77,11 +77,11 @@ Elapsed days since the grow started, shown against the expected total (e.g. 2 / 
 _Avoid_: Grow age, progress
 
 **Grow clock**:
-The one rule that places an instant on a grow's calendar: the grow's local date under its timezone and that date's Day count. Every dated row — entry, photo, feed plan day — reads the same clock; nothing counts days in UTC.
+The one rule that places an instant on a grow's calendar: the grow's local date under its timezone and that date's Day count. Every dated row (entry, photo, feed plan day) reads the same clock; nothing counts days in UTC.
 _Avoid_: Day calculator, date math, timestamp
 
 **Timeline**:
-The grow's phase windows re-anchored by the logged actuals (a Flip or Harvest pins a boundary), together with the one write path that moves them. A logged, edited or deleted entry, or an edited grow, re-dates the dated rows, re-derives their cached phases and re-fits the Fitted schedule — all in one transaction. The forecast, the chart bands, the Light Cycle and every stored phase read these windows.
+The grow's phase windows re-anchored by the logged actuals (a Flip or Harvest pins a boundary), together with the one write path that moves them. A logged, edited or deleted entry, or an edited grow, re-dates the dated rows, re-derives their cached phases and re-fits the Fitted schedule, all in one transaction. The forecast, the chart bands, the Light Cycle and every stored phase read these windows.
 _Avoid_: Phase cache (that is the derived column), schedule (that is the Feeding schedule or Light Cycle)
 
 **Phase day**:
@@ -97,11 +97,11 @@ The page showing one grow's current state: environment tiles, day count, forecas
 _Avoid_: Dashboard, grow progress, home page
 
 **Phase pick**:
-Setting the grow's current phase from the interface. A pick records the same transition event a logged action would — picks and actions are one event stream, and the pick re-anchors the forecast windows. A Germination pick moves the grow's start date; other picks never touch it.
+Setting the grow's current phase from the interface. A pick records the same transition event a logged action would; picks and actions are one event stream, and the pick re-anchors the forecast windows. A Germination pick moves the grow's start date; other picks never touch it.
 _Avoid_: Stage, phase override
 
 **Entry draft**:
-The grow overview's open entry form as one state: the chip (the action type), its pre-filled draft (now, the selected plants and the values logged last for that type), any staged photos, the logged note and the undo stack. Every entry point — the quick-add bar, its dialog, log-this-feed, the story's add buttons — opens the same draft, and one save path posts it.
+The grow overview's open entry form as one state: the chip (the action type), its pre-filled draft (now, the selected plants and the values logged last for that type), any staged photos, the logged note and the undo stack. Every entry point (the quick-add bar, its dialog, log-this-feed, the story's add buttons) opens the same draft, and one save path posts it.
 _Avoid_: Quick-add form (the form's element only), draft form, entry state
 
 **Fact**:
@@ -109,7 +109,7 @@ A structured value logged with an action: the watering can's volume, pH and EC, 
 _Avoid_: Detail, measurement (that is a reading), field
 
 **Action group**:
-One of the quick-add dialog's five headings — Watering, Plant care, Environment, Observations, Milestones — that an action type belongs to. Membership and heading order are the action type's own table; the dialog only renders it.
+One of the quick-add dialog's five headings (Watering, Plant care, Environment, Observations, Milestones) that an action type belongs to. Membership and heading order are the action type's own table; the dialog only renders it.
 _Avoid_: Category, section, chip group
 
 **Coach tip**:
@@ -117,7 +117,7 @@ One phase-coach hint: a code naming which tip applies (the VPD band, the medium'
 _Avoid_: Recommendation (that is the lamp advisor's output), rule, message
 
 **Photoperiod**:
-A grow whose plant flowers only when light hours drop. Its vegetative time is whatever the grower allows — there is no default length.
+A grow whose plant flowers only when light hours drop. Its vegetative time is whatever the grower allows; there is no default length.
 _Avoid_: Photo strain, regular
 
 **Autoflower**:
