@@ -61,8 +61,8 @@ Trust boundaries:
 | ID | Boundary | Crossing control |
 |---|---|---|
 | TB1 | Browser to HA | HA's authentication and TLS (HA's responsibility) |
-| TB2 | Ingress proxy to backend | Production gate: only `172.30.32.2` may connect (`app.rs:273`); no host port is published (`leaflog/config.yaml` has no `ports:`) |
-| TB3 | Backend to Supervisor | Bearer `SUPERVISOR_TOKEN`, read-only endpoints only |
+| TB2 | Ingress proxy to backend | Production gate: only `172.30.32.2` may connect (`app.rs:412-440`); no host port is published (`leaflog/config.yaml` has no `ports:`) |
+| TB3 | Backend to Supervisor | Bearer `SUPERVISOR_TOKEN`, read-only except one opt-in notification POST (persistent_notification) |
 | TB4 | Backend to `/data` | Plain filesystem, per-app volume mapped only into this container |
 | TB5 | Build to image | Pinned base image, committed lockfile, CI credentials |
 | TB6 | `/data` to backups | HA `backup: hot`; thumbnails excluded (`backup_exclude`) |
@@ -77,9 +77,12 @@ Two structural facts drive most of the analysis:
 2. **The Supervisor token is administrator-level.** Compromise of the
    Leaflog process yields full control of the HA instance (cameras,
    locks, alarms, presence). The codebase contains no `call_service`
-   (verified by search): the HA link is read-only
-   (`GET /core/api/states`, `GET /core/api/history/period/...`,
-   WS `subscribe_entities`, `crates/leaflog-backend/src/ha.rs`).
+   (verified by search): the HA link is read-only except one opt-in
+   notification POST, the environment alert raised as a HA persistent
+   notification (`notify()`, D060,
+   `crates/leaflog-backend/src/ha/mod.rs`). Everything else is reads:
+   `GET /core/api/states`, `GET /core/api/history/period/...`,
+   WS `subscribe_entities` (`crates/leaflog-backend/src/ha/`).
 
 ## 3. Assets
 
@@ -88,7 +91,7 @@ Two structural facts drive most of the analysis:
 | Grow diary (grows, plants, actions, feeds, sensor snapshots, settings) | `/data/leaflog.db` | High: proves cultivation | High: months of records | Medium: wrong advice |
 | Photos (originals and thumbnails) | `/data/photos/` | High: depict plants, grow space, possibly faces and identifying detail | Medium | Low |
 | Photo EXIF/GPS | Upload stream only | Critical if stored: location | — | — |
-| `SUPERVISOR_TOKEN` | Process env, `ha.rs` | Critical: admin over HA | — | — |
+| `SUPERVISOR_TOKEN` | Process env, `ha/mod.rs` | Critical: admin over HA | — | — |
 | Sensor bindings and presets | DB | Low | Medium | High: engines mis-advise |
 | Availability of `/data` | Host disk | — | High: diary continuity | — |
 | People named or shown in notes/photos | DB, photos | High: affects third parties too | — | — |
@@ -118,15 +121,15 @@ rated for disclosure impact **high** or above unless noted.
 
 | # | Path | Status | Detail |
 |---|---|---|---|
-| 1.1 | Photo EXIF/GPS leaks with stored images | Mitigated | Uploads are decoded to pixels and re-encoded as clean JPEG; metadata cannot survive the re-encode (`photos.rs:101`, D017). Tested: stored originals carry no EXIF APP1 and no GPS block. The capture timestamp is deliberately kept (`D018`) |
+| 1.1 | Photo EXIF/GPS leaks with stored images | Mitigated | Uploads are decoded to pixels and re-encoded as clean JPEG; metadata cannot survive the re-encode (`photos.rs:112-124`, D017). Tested: stored originals carry no EXIF APP1 and no GPS block. The capture timestamp is deliberately kept (`D018`) |
 | 1.2 | Photo content itself (room, faces, post on the table, serial numbers) | Accepted | Not fixable in software beyond metadata; the owner curates what they photograph |
 | 1.3 | HA backups and off-box copies | Open | The biggest realistic vector. `backup: hot` includes the DB and photo originals in every HA backup; wherever those archives go (NAS, cloud sync, a drawer), the disclosure follows. Thumbnails are excluded (`backup_exclude`) purely to save space. Recommendation R5: document, and steer users to HA's passphrase-encrypted backups (see TM6) |
 | 1.4 | HA support bundles and diagnostics | Accepted | App logs are sparse (error lines, seed counts); a support bundle still reveals that a cannabis diary is installed (app list, panel title). Inherent to asking for support |
 | 1.5 | LAN eavesdropping | Accepted (out of app control) | HA terminates TLS. On installs reached over plain HTTP on the LAN, photos and JSON are sniffable. Nothing Leaflog can do beyond not adding its own plaintext surface (there is none: no host port, no direct UI) |
 | 1.6 | Browser artifacts on shared machines | Mitigated | `sessionStorage` is unused, and `localStorage` holds only UI state under the `leaflog.` prefix: `leaflog.history-window`, `leaflog.quick-add-recents` and `leaflog.quick-add-last` (the last watering-can volume, pH/EC and recipe text); no tokens, no photos. History entries show only the opaque ingress URL. Photo responses carry `Cache-Control` since D145: `private, no-store` on originals, `private, max-age=86400` on thumbnails (`api_grows.rs`, tested); a shared machine's disk cache keeps no grow photos |
 | 1.7 | The HA sidebar itself | Accepted | `panel_admin: true` limits the panel (icon `mdi:cannabis`, title "Leaflog") to administrator accounts (`leaflog/config.yaml:16`). Anyone who can see an admin's HA UI sees the panel. Per-user sidebar hiding exists in HA if the owner wants it |
-| 1.8 | Telemetry or cloud calls | Mitigated | Local-first by construction: the only outbound connection the app makes is to the Supervisor (`lib.rs:171`). No analytics, no fonts, no CDN, no update pings (verified: the frontend fetches only relative API paths; the former user-authored external links went with the strain catalogue, D075) |
-| 1.9 | Dev-mode exposure | Mitigated by configuration | Dev mode accepts any peer (`app.rs:273`). It exists for `just dev` only; production is auto-selected when `SUPERVISOR_TOKEN` is present (D005), and the container publishes no ports. Never set `LEAFLOG_ENV=dev` in a real install |
+| 1.8 | Telemetry or cloud calls | Mitigated | Local-first by construction: the only outbound connection the app makes is to the Supervisor (`lib.rs:352-356`). No analytics, no fonts, no CDN, no update pings (verified: the frontend fetches only relative API paths; the former user-authored external links went with the strain catalogue, D075) |
+| 1.9 | Dev-mode exposure | Mitigated by configuration | Dev mode accepts any peer (`app.rs:412-440`). It exists for `just dev` only; production is auto-selected when `SUPERVISOR_TOKEN` is present (D005), and the container publishes no ports. Never set `LEAFLOG_ENV=dev` in a real install |
 
 ## 6. TM2: Leaflog used as a platform to attack others
 
@@ -135,12 +138,12 @@ not be usable to attack third parties.
 
 | # | Path | Status | Detail |
 |---|---|---|---|
-| 2.1 | Token theft via compromise of the Leaflog process (image-decode bug, dependency exploit) | Mitigated in depth, blast radius accepted | With the process compromised, the admin token yields all of HA. Controls: the token is sent only to the Supervisor, lives behind a redacted-`Debug` newtype, and never appears in a response or log line, asserted by an integration test that exercises every HA endpoint (D021, `tests/ha.rs`). The Supervisor surface is strictly read-only, so the token is used for nothing an attacker could not do faster from HA itself |
+| 2.1 | Token theft via compromise of the Leaflog process (image-decode bug, dependency exploit) | Mitigated in depth, blast radius accepted | With the process compromised, the admin token yields all of HA. Controls: the token is sent only to the Supervisor, lives behind a redacted-`Debug` newtype, and never appears in a response or log line, asserted by an integration test that exercises every HA endpoint (D021, `tests/ha.rs`). The Supervisor surface is read-only except the one opt-in notification POST, so the token is used for nothing an attacker could not do faster from HA itself |
 | 2.2 | XSS in the SPA pivoting to HA (same origin) | Mitigated | Leptos contextual escaping everywhere; zero uses of `inner_html` or equivalent (verified). The one string the backend injects into HTML, the ingress base, is character-allowlisted, HTML-escaped and JS-escaped (`ingress.rs`, tested against markup and traversal payloads). The former gap (user-authored strain `source_url` rendering as an `href` with no scheme check) closed with the strain catalogue's removal (feature strip D075, ticket 05): no user-authored URL renders as a link any more. Re-open if a data-import feature ever renders user URLs |
 | 2.3 | CSRF against Leaflog endpoints | Mitigated | Three independent blockers: HA authenticates the session before proxying anything into ingress; the per-install ingress path token is unguessable, so a hostile site cannot even address the routes; and every mutating handler requires a JSON or multipart body that a cross-site form cannot forge usefully. The app sets no cookies of its own and emits no CORS headers |
-| 2.4 | SSRF via the Supervisor link | Mitigated | The backend calls only the Supervisor base URL from the environment (`lib.rs:171`). The history passthrough interpolates a user-supplied `entity_id` into the Supervisor query (`ha.rs:181`), but the caller is already an HA administrator querying their own instance: no privilege crosses a boundary |
+| 2.4 | SSRF via the Supervisor link | Mitigated | The backend calls only the Supervisor base URL from the environment (`lib.rs:352-356`). The history passthrough interpolates a user-supplied `entity_id` into the Supervisor query (`ha/mod.rs:374-398`), but the caller is already an HA administrator querying their own instance: no privilege crosses a boundary |
 | 2.5 | Container as a beachhead on the add-on network | Mitigated by packaging | No host network, no privileged mode, no Docker socket, `map: data:rw` only, no published ports (`leaflog/config.yaml`). A compromised container still has typical outbound network access; egress filtering is host-level and out of scope. Co-tenant add-ons cannot pass the ingress IP gate, and IP spoofing from another container is not possible without control of the host network namespace |
-| 2.6 | Resource abuse aimed at HA (reconnect storms, history hammering) | Mitigated | WS reconnect backs off 1→60 s with reset after auth (`ha.rs:229`, unit-tested); history hours are clamped 1..720 (`api_ha.rs:67`); SSE streams are `watch`-channel receivers, effectively free |
+| 2.6 | Resource abuse aimed at HA (reconnect storms, history hammering) | Mitigated | WS reconnect backs off 1→60 s with reset after auth (`ha/socket.rs:281-286`, unit-tested); history hours are clamped 1..720 (`api_ha.rs:80`); SSE streams are `watch`-channel receivers, effectively free |
 | 2.7 | Reputation abuse (shipping malware via the image or HACS) | Partially open | The shipped `custom_components/leaflog` is a no-op marker for HACS update tracking (verified read: registers nothing). Build-time downloads are version-pinned but not hash-pinned: Trunk, wasm-bindgen and just in `leaflog/Dockerfile`, vale, gitleaks, cocogitto in the workflows. Workflow actions are SHA-pinned since 2026-11-23. Recommendation R4. Images are not signed |
 
 ## 7. TM3: Manipulation of data to harm plants
@@ -171,7 +174,7 @@ places, `/data` and HA backups.
 | 4.1 | Accidental or hostile deletion via the API | Open | `DELETE /api/grows/{id}` cascades to plants, actions, photos and the photo directory tree (`photos.rs::remove_grow` uses `remove_dir_all`). A whole grow has no soft delete and no undo window (R8): the 8 s undo of D126 covers entry deletes and light-cycle resets only, whose data travels with the undo banner; photo files cannot. Deletion does confirm first (the grow edit page's danger zone raises a browser `confirm()` dialog, `edit.rs:273`), but one accepted dialog erases the grow outright, and hostile script on the page can call the endpoint itself. Recommendation R8 |
 | 4.2 | App uninstall or data wipe | Mitigated by HA flow | Removing the app deletes `/data`; HA prompts for a backup first. Restore is integration-tested end to end, including lazy thumbnail regeneration (D032, `tests/backup.rs`) |
 | 4.3 | Ransomware or host compromise encrypting `/data` and the backups | Open (user side) | Nothing app-level resists root. The mitigations are encrypted, geographically separate backups (TM6, R5) |
-| 4.4 | Disk exhaustion | Open | Each upload is capped at 25 MiB (body limit 32 MiB, `api_grows.rs:22`) but total photo growth is unbounded; the 2 GiB `photo_warn_bytes` threshold is advisory only. A full disk risks failed writes and WAL corruption. Recommendation R6 |
+| 4.4 | Disk exhaustion | Open | Each upload is capped at 25 MiB (body limit 32 MiB, `api_grows.rs:28`) but total photo growth is unbounded; the 2 GiB `photo_warn_bytes` threshold is advisory only. A full disk risks failed writes and WAL corruption. Recommendation R6 |
 | 4.5 | Upgrade or migration bug | Mitigated | Migrations are embedded, applied in order, each in its own transaction (D012). No rollback exists; the safety net is the pre-upgrade backup HA takes automatically on app updates |
 | 4.6 | Decompression bomb crashing the process | Mitigated | The decoder itself enforces the limits (`photos.rs::decode`, D145 / D169): a file declaring an edge above 9504 px is rejected with a 400 that names the measured size and the limit, without allocating for it, and a 256 MiB allocation cap covers every decode path including thumbnail regeneration. Tested with a 45-byte header-only PNG declaring 100000×100000 |
 | 4.7 | Physical media failure (SD-card-class hosts are the HA norm) | Open (user side) | WAL mode improves crash safety, not durability. Backups are the answer (R5) |
@@ -243,14 +246,14 @@ the categories above.
 | Category | Finding | Status | Reference |
 |---|---|---|---|
 | Spoofing | End-user identity is HA's session; the app never sees or stores credentials | Delegated by design | §2 TB1 |
-| Spoofing | Backend gate trusts the proxy IP `172.30.32.2` only; this authenticates the proxy, not the user, which is correct: user auth happened at TB1 | Mitigated | `app.rs:273`, tested |
+| Spoofing | Backend gate trusts the proxy IP `172.30.32.2` only; this authenticates the proxy, not the user, which is correct: user auth happened at TB1 | Mitigated | `app.rs:412-440`, tested |
 | Tampering | SQL injection: every store query is parameterised (`params!` throughout `store/`; no string-formatted SQL) | Mitigated | verified by search |
 | Tampering | `X-Ingress-Path` header injection into HTML/JS: character allowlist, `..` rejection, HTML and JS escaping, build-time `<base>` stripping | Mitigated | `ingress.rs`, tested |
-| Tampering | Path traversal: asset serving allowlists characters and rejects `..`/absolute (`assets.rs:61`); photo paths go through `safe_join` and file names are server-generated ids, never client strings (`photos.rs:214`) | Mitigated | tested |
+| Tampering | Path traversal: asset serving allowlists characters and rejects `..`/absolute (`assets.rs:120`); photo paths go through `safe_join` and file names are server-generated ids, never client strings (`photos.rs:95-101`) | Mitigated | tested |
 | Repudiation | No audit trail of who deleted what (single-user, minimal logs) | Accepted | revisit with multi-user, §14 |
 | Disclosure | Token never in logs or responses | Mitigated | D021, `tests/ha.rs` |
-| Disclosure | Error bodies: API errors are JSON (structure-safe); Supervisor error text is truncated to 300 chars and echoed only to the already-authenticated caller | Accepted | `ha.rs:205` |
-| DoS | Body limit 32 MiB; photo cap 25 MiB; history clamp; cheap SSE; capped reconnect backoff; at most one retry per GET on either side of the API (D203) | Mitigated | §6.6, `app.rs:24` |
+| Disclosure | Error bodies: API errors are JSON (structure-safe); Supervisor error text is truncated to 300 chars and echoed only to the already-authenticated caller | Accepted | `ha/mod.rs:447-459` |
+| DoS | Body limit 32 MiB; photo cap 25 MiB; history clamp; cheap SSE; capped reconnect backoff; at most one retry per GET on either side of the API (D203) | Mitigated | §6.6, `app.rs:29` |
 | DoS | Image decompression bomb (unbounded decode) | Mitigated | dimension cap before decode, D145 (was R1) |
 | DoS | Disk exhaustion | Open | R6, see 4.4 |
 | Elevation of privilege | No app accounts, no cookies, no secrets in the browser; the WASM bundle holds nothing but UI | Mitigated (nothing to elevate) | frontend verified |
