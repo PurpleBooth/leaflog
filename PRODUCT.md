@@ -10,8 +10,8 @@ web
 
 The instance owner: a home grower who already runs Home Assistant. Single
 user per install (`panel_admin: true`; multi-user is explicitly out of scope
-for v1). Usage scene is phone-first at the tent or grow space — quick
-logging, checking alerts and live ranges — with wide desktop layouts for
+for v1). Usage scene is phone-first at the tent or grow space (quick
+logging, checking alerts and live ranges), with wide desktop layouts for
 charts, timeline and photo compare.
 
 Leaflog is a **published community product in its early stages**: any HA
@@ -32,7 +32,7 @@ loop from one grow to the next.
 Success means the owner **learns to grow better**: every recorded
 experience carries forward into future grows (history, forecast accuracy,
 one-tap "start next run"). Success also means the app **shortens the
-unhappy-plant loop** — from "why does my plant look unhappy" to "how do I
+unhappy-plant loop**: from "why does my plant look unhappy" to "how do I
 fix that" to "I need to do X" in as few steps as possible. The
 `docs/SPEC.md` §1 done-definition remains the acceptance-level truth.
 
@@ -46,8 +46,8 @@ truthfully claim the HA sensor integration or the local-first guarantee.
 
 ## Operating Context
 
-- Installed as an HA app via ingress; no login screen — HA has already
-  authenticated the user.
+- Installed as an HA app via ingress; no login screen, because HA has
+  already authenticated the user.
 - Must work fully with HA unreachable and reconnect with backoff; live
   updates over one WebSocket/SSE channel (browser never talks to HA).
 - SQLite in `/data` with versioned migrations; photos in `/data/photos`
@@ -57,18 +57,18 @@ truthfully claim the HA sensor integration or the local-first guarantee.
   locale (°C/°F, in/cm, gal/L). EC canonical in µS/cm; TDS always derived
   via the user's meter scale and labelled.
 - UTC internally; HA's timezone (manual override possible) is canonical
-  for display and grow-day numbering — local calendar days, DST-safe.
+  for display and grow-day numbering (local calendar days, DST-safe).
 - Domain vocabulary (phases, appearance traits, grow-day) per root
   `GLOSSARY.md` and `docs/SPEC.md` §4; the spec is the source of truth.
 
 ## Capabilities and Constraints
 
-Confirmed shipped (v0.1.0, 2026-11-08; milestones M1–M8 complete, feature
-strip D075 applied — no strain catalogue, seed bank, grow spaces or
-equipment catalogue):
+Confirmed shipped as of v0.1.0, 2026-11-08 (milestones M1–M8 complete;
+the feature strip D075 applied, so no strain catalogue, seed bank, grow
+spaces or equipment catalogue):
 
 - Grows carry strain label, photoperiod toggle, heat/cold/light tolerances
-  and lamp facts; plants, action log (quick-add chips, 3-tap mobile entry)
+  and lamp facts; plants, action log (quick-add chips, 2-tap mobile entry)
   and photo log (gallery, side-by-side compare, time-lapse player).
 - Per-grow sensor bindings to HA entities; auto-capture into log entries,
   auto-logging of light transitions and excursions (opt-out), snapshot
@@ -104,10 +104,10 @@ Non-negotiable constraints (from AGENTS.md / SPEC §2):
 ## Brand Commitments
 
 - Name **Leaflog**; panel icon `mdi:cannabis`; panel title "Leaflog".
-- Voice: lean professional horticulture — calm, precise, credible. Never
+- Voice: lean professional horticulture: calm, precise, credible. Never
   a stoner-cliché register or joke-y drug references.
 - The UI must adopt the user's Home Assistant settings' stylings (HA
-  theme; spec §6 currently words this as best-effort match — the owner
+  theme; spec §6 currently words this as best-effort match; the owner
   has reaffirmed HA-theme adoption as the goal, so treat it as the
   direction product work pushes toward).
 - Dark and light themes following `prefers-color-scheme` with manual
@@ -118,17 +118,18 @@ Non-negotiable constraints (from AGENTS.md / SPEC §2):
 
 ## Evidence on Hand
 
-- `docs/SPEC.md` — full product spec, source of truth (research snapshot
+- `docs/SPEC.md`: full product spec, source of truth (research snapshot
   2026-11-08).
 - `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (D-numbered decisions),
   `docs/THREAT-MODEL.md`, `GLOSSARY.md`.
-- `CHANGELOG.md` / `leaflog/CHANGELOG.md` — release history via
+- `CHANGELOG.md` / `leaflog/CHANGELOG.md`: release history via
   conventional commits.
-- `docs/ACCESSIBILITY_AUDIT.md` — manual Lighthouse-mapped audit, PASS
-  (estimated ≥ 90).
-- `docs/screenshots/` — desktop + mobile, light theme only;
+- `docs/ACCESSIBILITY_AUDIT.md`: manual Lighthouse-mapped audit; all
+  checks pass by inspection, with no Lighthouse score claimed (the audit
+  lists its own limitations).
+- `docs/screenshots/`: desktop + mobile, light theme only;
   `desktop-equipment-light.png` and `desktop-strains-light.png` show
-  pre-D075 surfaces (equipment/strain screens since removed) — refresh
+  pre-D075 surfaces (equipment/strain screens since removed); refresh
   before using as current-state evidence.
 - No users, testimonials, adoption numbers, benchmarks or pricing exist
   yet; future work must not fabricate any.
