@@ -139,3 +139,146 @@ proptest! {
         }
     }
 }
+
+/// Early logged actuals: the flip lands inside the first week, the
+/// harvest pin inside the vegetative stretch — reality contradicting
+/// the predicted chain.
+fn early_pins() -> impl Strategy<Value = Actuals> {
+    (
+        0_i64..=6,
+        proptest::option::of(8_i64..=40),
+        proptest::option::of(10_i64..=40),
+    )
+        .prop_map(|(flip, harvest, trichome)| Actuals {
+            flip_day: Some(flip),
+            harvest_day: harvest,
+            trichome_check_day: trichome,
+            ..Actuals::default()
+        })
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// Even when logged reality lands inside the predicted chain, the
+    /// windows stay ordered, contiguous and inside their own bands.
+    #[test]
+    fn early_actuals_still_produce_a_coherent_chain(
+        photoperiod in any_photoperiod(),
+        weeks in 1_u8..=13,
+        actuals in early_pins(),
+    ) {
+        let input = ForecastInput {
+            photoperiod,
+            planned_veg_weeks: Some(weeks),
+            auto_total_days: None,
+            flower_days_override: None,
+            defaults: PhaseDefaults::default(),
+            actuals,
+        };
+        let windows = forecast(&input);
+        prop_assert!(windows.len() >= 3);
+        for (index, window) in windows.iter().enumerate() {
+            prop_assert_eq!(window.phase, EXPECTED_PHASES[index]);
+            prop_assert!(window.earliest_start <= window.likely_start);
+            prop_assert!(window.likely_start <= window.latest_start);
+            prop_assert!(window.earliest_end <= window.likely_end);
+            prop_assert!(window.likely_end <= window.latest_end);
+            prop_assert!(window.likely_start <= window.likely_end);
+            if index > 0 {
+                prop_assert!(window.likely_start >= windows[index - 1].likely_end);
+                prop_assert!(window.earliest_start >= windows[index - 1].earliest_start);
+            }
+        }
+    }
+}
+
+/// The photoperiod vegetative window spans exactly the planned
+/// weeks, with a three-day late tail; without logged boundaries the
+/// window is not marked actual.
+#[test]
+fn the_vegetative_window_spans_the_planned_weeks() {
+    let input = ForecastInput {
+        photoperiod: PhotoperiodType::Photoperiod,
+        planned_veg_weeks: Some(4),
+        auto_total_days: None,
+        flower_days_override: None,
+        defaults: PhaseDefaults::default(),
+        actuals: Actuals::default(),
+    };
+    let windows = forecast(&input);
+    let veg = windows
+        .iter()
+        .find(|window| window.phase == Phase::Vegetative)
+        .expect("a planned photoperiod has a vegetative window");
+    assert_eq!(veg.earliest_end, veg.likely_start + 28);
+    assert_eq!(veg.likely_end, veg.likely_start + 28);
+    assert_eq!(
+        veg.latest_end,
+        veg.likely_start + 31,
+        "the late tail is three days"
+    );
+    assert!(!veg.actual_start);
+}
+
+/// A logged flip marks the vegetative window as actual even when no
+/// other boundary is known.
+#[test]
+fn a_logged_flip_marks_vegetative_as_actual() {
+    let input = ForecastInput {
+        photoperiod: PhotoperiodType::Photoperiod,
+        planned_veg_weeks: Some(1),
+        auto_total_days: None,
+        flower_days_override: None,
+        defaults: PhaseDefaults::default(),
+        actuals: Actuals {
+            flip_day: Some(30),
+            ..Actuals::default()
+        },
+    };
+    let windows = forecast(&input);
+    let veg = windows
+        .iter()
+        .find(|window| window.phase == Phase::Vegetative)
+        .expect("a planned photoperiod has a vegetative window");
+    assert!(
+        veg.actual_start,
+        "the flip pin is enough to mark the window actual"
+    );
+}
+
+/// The autoflower cap and a logged trichome check settle the flower
+/// end together: the cap wins when it is the later claim.
+#[test]
+fn autoflower_caps_and_trichome_checks_settle_the_flower_end() {
+    let input = |trichome| ForecastInput {
+        photoperiod: PhotoperiodType::Auto,
+        planned_veg_weeks: None,
+        auto_total_days: Some((75, 85)),
+        flower_days_override: Some((60, 70)),
+        defaults: PhaseDefaults::default(),
+        actuals: Actuals {
+            trichome_check_day: trichome,
+            ..Actuals::default()
+        },
+    };
+    let windows = forecast(&input(None));
+    let flower = windows
+        .iter()
+        .find(|window| window.phase == Phase::Flower)
+        .expect("a capped auto has a flower window");
+    assert_eq!(
+        flower.likely_end, 88,
+        "auto cap 80 vs override floor 88: the later claim wins"
+    );
+
+    let checked = forecast(&input(Some(50)));
+    let flower = checked
+        .iter()
+        .find(|window| window.phase == Phase::Flower)
+        .expect("a capped auto has a flower window");
+    assert_eq!(
+        flower.likely_end, 88,
+        "an early trichome check nudges but never shortens below the floor"
+    );
+}
