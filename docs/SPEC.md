@@ -6,7 +6,7 @@ Build **Leaflog**, a self-hosted grow diary packaged as a **Home Assistant app (
 "Done" means a user can:
 1. Install Leaflog from a local app repository (amd64 + aarch64) and open it from the HA sidebar.
 2. On first start, run a short onboarding wizard: bind HA sensors, create a grow (its strain label and photoperiod inline), add plants (§4.12).
-3. Create a grow — substrate, strain label, photoperiod — and see predicted dates for every phase.
+3. Create a grow (substrate, strain label, photoperiod) and see predicted dates for every phase.
 4. Log actions and photos, with HA sensor data attached automatically.
 5. See live "in range / out of range" feedback and **phase- and substrate-aware recommendations** for pH, EC/TDS, temperature, humidity, VPD and lamp height.
 6. Follow a feeding schedule that is stretched or shrunk to that plant's real timeline.
@@ -59,7 +59,7 @@ All checks in §13 must pass, with evidence.
 > Sensors enter the app only as per-grow **Bindings**: a grow binds
 > sensor roles (temperature, humidity, CO₂, soil moisture, light,
 > reservoir pH/EC) directly to Home Assistant entities (§4.9). Live
-> tiles, charts, auto-log and the light staircase read bindings alone —
+> tiles, charts, auto-log and the light staircase read bindings alone;
 > they never depended on equipment rows. The lamp advisor takes its
 > fixture facts (real wall watts, dimmable) from the grow's Advanced
 > Settings (§4.7), and the phase coach names generic gear as advice
@@ -70,24 +70,24 @@ All checks in §13 must pass, with evidence.
 > tile with a warning mark whose accessible name is the "no data"
 > state and doubles as the **rebind** affordance, instead of silently
 > reading stale or missing data. Alerts that depend on a dead binding
-> degrade to an explicit "no data" state — never "in range" (§4.9).
+> degrade to an explicit "no data" state, never "in range" (§4.9).
 
 ### 4.2 Action log
-- Quick add (D167): **Water, Feed, Photo, Note** sit on a one-tap bar — in the grow header on desktop, as a bottom dock on phones — and open the entry form pre-filled with the values logged last time (volume, pH/EC, recipe, plants); the second tap is **Log it**. **More…** opens the chip dialog for the rest: Lights on/off or schedule change, Trim/defoliate, Train (LST/top), Transplant, Flip to 12/12, Pest/IPM, Env change, Light height/dimmer change, Measurement, Trichome check, Harvest, Dry/Cure check, Set phase (D148).
+- Quick add (D167): **Water, Feed, Photo, Note** sit on a one-tap bar (in the grow header on desktop, as a bottom dock on phones) and open the entry form pre-filled with the values logged last time (volume, pH/EC, recipe, plants); the second tap is **Log it**. **More…** opens the chip dialog for the rest: Lights on/off or schedule change, Trim/defoliate, Train (LST/top), Transplant, Flip to 12/12, Pest/IPM, Env change, Light height/dimmer change, Measurement, Trichome check, Harvest, Dry/Cure check, Set phase (D148).
 - Feed carries volume, input pH/EC/TDS, runoff pH/EC/TDS and the recipe. The This-week card of the fitted schedule numbers its doses in **mix order** (the sequence products go into the can) and **Log this feed** opens the Feed form with that numbered list as the recipe (D168). Mix order is the schedule editor's row order; rows move up and down there.
 - Each entry has: timestamp, plant(s), auto-filled phase and day number, structured fields, free text, appearance tags and photos. The timeline shows every structured field its type carries (D177). That is the can's volume and input/runoff pH/EC, plus the recipe on a feed; canopy height and dim % on a light change; plant height on a measurement; cloudy/amber % on a trichome check; the wet weight on a harvest.
 - The appearance vocabulary ships fourteen canonical traits in five groups (overall health, colour, light stress, nutrient & water, growth shape). Taco and canoe merged into one "canoeing" entry; praying is marked as usually a good sign. Each trait carries a display label and a one-line meaning; free-form tags stay allowed and render as typed.
-- **Phase picks are events** (D073, D148): setting the phase — a quick-add chip since D148 — records the transition itself — Flowering writes the flip, Drying the harvest, other boundaries a Phase-change entry — optionally backdated, and the forecast, bands, coach and lamp advice re-anchor from it. Photoperiod veg has no default length: without a flip or planned veg weeks the forecast stays open-ended.
+- **Phase picks are events** (D073, D148): setting the phase (a quick-add chip since D148) records the transition itself: Flowering writes the flip, Drying the harvest, other boundaries a Phase-change entry, optionally backdated. The forecast, bands, coach and lamp advice re-anchor from it. Photoperiod veg has no default length: without a flip or planned veg weeks the forecast stays open-ended.
 - **Auto-capture from HA:** snapshot bound sensors (temp, RH, VPD, soil moisture, CO₂, reservoir pH/EC/TDS, light state/dim level) into each entry.
 - **Auto-log from HA:** lights on/off transitions and bound-sensor excursions become log events, with opt-out.
 - **Snapshot retention:** auto-captured snapshots and auto-logged excursions would otherwise accumulate forever. A settings-configurable retention job (default 24 months) prunes old `sensor_snapshot` rows down to at most one per hour, always keeping the first and last row of each day and every excursion-linked row; it runs at startup and weekly. A database-size indicator sits beside the §4.3 photo-storage warning. Charts needing longer history read HA's history API on demand, so pruning costs no visible data.
-- Timeline with filters, and a 2-tap mobile entry flow (bar tap, Log it — D167).
+- Timeline with filters, and a 2-tap mobile entry flow (bar tap, Log it; D167).
 - Reminders (water/feed due, lamp height check, burp jars) show as UI badges, with an optional HA notification/event on opt-in.
 - Some actions move the forecast: Flip, Transplant, Trichome check, Harvest.
 
 ### 4.3 Photo log
 - Capture or upload from phone or desktop. Store originals in `/data/photos` and generate WebP thumbnails.
-- Limits (D169): the longest edge may be 9504 px — a 61 MP camera (9504×6336) fits, only 100 MP+ phone modes exceed it, and those files already exceed the 25 MiB upload cap. The decoder enforces the limit; an oversized upload is rejected with a 400 naming the measured size and the limit.
+- Limits (D169): the longest edge may be 9504 px: a 61 MP camera (9504×6336) fits, only 100 MP+ phone modes exceed it, and those files already exceed the 25 MiB upload cap. The decoder enforces the limit; an oversized upload is rejected with a 400 naming the measured size and the limit.
 - Strip EXIF/GPS. Keep the capture timestamp as metadata.
 - Link each photo to grow, plant, phase, grow day, log entry and tags.
 - Views: gallery by plant/day, **side-by-side compare** (two dates, slider), a "same plant every N days" strip, and a **time-lapse player** (client-side slideshow with a day-number overlay).
@@ -95,9 +95,9 @@ All checks in §13 must pass, with evidence.
 - Put thumbnails in `backup_exclude`, and regenerate them on demand. Warn when photo storage exceeds a configurable size.
 
 ### 4.4 Strain database (removed, D075)
-> **Removed in the feature strip (D075):** the strain catalogue — its
+> **Removed in the feature strip (D075):** the strain catalogue (its
 > CRUD routes, the bundled dataset and its licence paperwork, the
-> clone-as-phenotype flow — and the yield write-back are gone. V17
+> clone-as-phenotype flow) and the yield write-back are gone. V17
 > dropped the `strain` table after migrating each linked grow's name
 > and photoperiod onto the grow itself; the backfill only fills what
 > the grower has not already set, so an upgrade never rewrites user
@@ -131,11 +131,11 @@ All checks in §13 must pass, with evidence.
   - Clamps: never drop ripen/flush; max EC step per feed is configurable.
   - Show a before/after chart and a diff table, with per-day pin/override.
   - Re-fit automatically when the forecast moves.
-- **Mix order (D168):** the chart's row order is the sequence products go into the can — it matters for some nutrients. Rows move up and down in the editor; the order persists as the row position, flows into the fitted plan, numbers the This-week card and prefixes the recipe of a logged feed.
+- **Mix order (D168):** the chart's row order is the sequence products go into the can; it matters for some nutrients. Rows move up and down in the editor; the order persists as the row position, flows into the fitted plan, numbers the This-week card and prefixes the recipe of a logged feed.
 - Store EC canonically in µS/cm. See §5.3 for TDS scale handling.
 
 ### 4.7 Lamp height & intensity advisor
-Inputs: the grow's lamp facts (real wall watts, dimmable — Advanced Settings, §4.4), stage, current dim %, canopy temperature (HA), the grow's light tolerance, and optional measured PPFD.
+Inputs: the grow's lamp facts (real wall watts, dimmable; Advanced Settings, §4.4), stage, current dim %, canopy temperature (HA), the grow's light tolerance, and optional measured PPFD.
 Output: **recommended height range, dim %, target PPFD, DLI** (PPFD × hours × 0.0036), a confidence level, and a plain-English "why".
 - Method: the wattage-class table in §5.1, with "low confidence". No fixture map exists any more (§4.1); the advisor reads the grow's recorded watts and dimmable flag.
 - Rules (editable data):
@@ -156,36 +156,36 @@ Substrates: soil, coco, hydro (DWC/RDWC), plus user-defined (e.g. peat soilless,
 - Compute **VPD** from HA air temp + RH with a configurable **leaf-temperature offset** (default −2 °C / −3.6 °F; offer an IR-thermometer log entry to calibrate).
 - Show a live VPD gauge and the target band for the current phase.
 - Compute the **RH window** that would put VPD in band at the current temperature, rather than showing a fixed RH number only.
-- Lights-on and lights-off targets exist per phase: the §5.2 table is the lights-on side, and the lights-off ranges (cooler temperature, lower VPD, ambient CO₂ with enrichment off) ship as sourced presets in the shared crate. Which range applies follows one precedence. The bound light entity's real on/off history wins wherever it has readings. The grow's Light Cycle (§5.1) fills the gaps and the whole window when nothing is bound. With neither source the band stays one lights-on range. The phase coach resolves the same precedence at call time, so its VPD guidance matches the room it is in. Under the grow's unavailable-counts-as-off stance (D159, §4.1) a dead bound light counts as a reading — lights-off — at every step of that precedence. The grow's Light Cycle editor previews each phase's planned day under its hours field as the lights-on staircase over the Day/Night strip (D201).
+- Lights-on and lights-off targets exist per phase: the §5.2 table is the lights-on side, and the lights-off ranges (cooler temperature, lower VPD, ambient CO₂ with enrichment off) ship as sourced presets in the shared crate. Which range applies follows one precedence. The bound light entity's real on/off history wins wherever it has readings. The grow's Light Cycle (§5.1) fills the gaps and the whole window when nothing is bound. With neither source the band stays one lights-on range. The phase coach resolves the same precedence at call time, so its VPD guidance matches the room it is in. Under the grow's unavailable-counts-as-off stance (D159, §4.1) a dead bound light counts as a lights-off reading at every step of that precedence. The grow's Light Cycle editor previews each phase's planned day under its hours field as the lights-on staircase over the Day/Night strip (D201).
 - Alerts with hysteresis, quiet hours and thresholds shifted by the grow's heat/cold tolerances (Advanced Settings, §4.4; unset reads as `average`). Examples: "Late flower, 83 °F, this grow's heat tolerance is sensitive: raise lamp or dim", "RH 62% in week 7: mould risk". An alert whose sensor binding is unavailable shows **"no data"**, never "in range".
-- Env excursions can go out of band: under the §4.2 opt-in, temperature/RH/VPD and mould-risk alerts may also raise an HA notification — rate-limited (default: at most one per alert type per hour) and always inside quiet hours.
+- Env excursions can go out of band: under the §4.2 opt-in, temperature/RH/VPD and mould-risk alerts may also raise an HA notification, rate-limited (default: at most one per alert type per hour) and always inside quiet hours.
 - Watering/feeding entries compare input vs runoff pH/EC and flag drift (§5.3).
 
 ### 4.10 Phase coach (suggested equipment setup)
-A rules card per phase that lists targets, live status, and recommended equipment. With no inventory to match (the catalogue is gone, §4.1), the advice names generic gear — a 6 in inline fan, a humidifier, a dehumidifier — for the grower to apply or acquire. Presets are stored as editable data, each with a short "why" and a source note.
+A rules card per phase that lists targets, live status, and recommended equipment. With no inventory to match (the catalogue is gone, §4.1), the advice names generic gear (a 6 in inline fan, a humidifier, a dehumidifier) for the grower to apply or acquire. Presets are stored as editable data, each with a short "why" and a source note.
 - Shipped (D195): the shared crate answers each tip as a code plus the numbers it interpolates (VPD range, lamp height, drying range); the English and German sentences live in the Locale catalogs under that code and the grow overview renders them there. The tip texts did not change.
 
 ### 4.11 Dashboard
 Per grow: phase and day count, next milestone, today's feed target, lamp-height card, live sensor tiles, latest photo, last N log entries, and line charts (temp, RH, VPD, soil moisture, pH/EC/TDS) with log events overlaid as markers.
-- Shipped (grow overview): the environment tiles span one full-width strip; SVG line charts for temp, RH, derived VPD, CO₂ and soil moisture (light as a staircase; pH/EC as event scatter with the runoff overlay) render from Rust over a merged HA-history + snapshot series, each with a rolling Day/Week/Month window and the recommended band as a shaded corridor; unbound roles show an explicit no-data state and HA outages degrade to snapshot-only. The soil-moisture band is a sourced preset (settings-editable, reset-to-default). Every chart shows the Day/Night strip along its time axis, a smoothed main line with the raw line underneath, and the Reference reading when one is bound; nothing in the UI explains this (D196–D198). The app lands on the Grows page (D202): every grow's card — status, strain, photoperiod, substrate, started date, the sparklines on a running grow's card (the Day mean with the Reference reading and a 3 px Day/Night strip per charted role, D199) — the history band and aggregates beneath; fresh installs keep the §4.12 wizard.
+- Shipped (grow overview): the environment tiles span one full-width strip. SVG line charts for temp, RH, derived VPD, CO₂ and soil moisture (light as a staircase; pH/EC as event scatter with the runoff overlay) render from Rust over a merged HA-history + snapshot series. Each chart has a rolling Day/Week/Month window and the recommended band as a shaded corridor. Unbound roles show an explicit no-data state; HA outages degrade to snapshot-only. The soil-moisture band is a sourced preset (settings-editable, reset-to-default). Every chart shows the Day/Night strip along its time axis, a smoothed main line with the raw line underneath, and the Reference reading when one is bound; nothing in the UI explains this (D196–D198). The app lands on the Grows page (D202). Every grow's card carries status, strain, photoperiod, substrate and started date; a running grow's card adds the day sparklines (the Day mean with the Reference reading and a 3 px Day/Night strip per charted role, D199). The history band and aggregates sit beneath; fresh installs keep the §4.12 wizard.
 
 ### 4.12 Onboarding wizard
 - A slick first-run flow for a fresh install: when there are no grows and no prior dismissal, the app opens a mobile-friendly wizard that ends with a first grow running. Every step can be skipped, and the empty-state "set up" card restarts it.
 - Steps, in order:
-  1. **Bind sensors** — pick a Home Assistant entity per sensor role (temperature + humidity at minimum; picker per §4.1's bindings). Deferred when HA is unreachable. The picks are held locally and applied to the grow the last step creates; skipping the step writes nothing.
-  2. **Plants** — name the grow and enter its strain label and photoperiod inline (no catalogue, §4.4), then name and count the plants. Finishing creates the grow with its plants (germination defaults to today, editable), applies the sensor picks, and lands on its dashboard.
+  1. **Bind sensors**: pick a Home Assistant entity per sensor role (temperature + humidity at minimum; picker per §4.1's bindings). Deferred when HA is unreachable. The picks are held locally and applied to the grow the last step creates; skipping the step writes nothing.
+  2. **Plants**: name the grow and enter its strain label and photoperiod inline (no catalogue, §4.4), then name and count the plants. Finishing creates the grow with its plants (germination defaults to today, editable), applies the sensor picks, and lands on its dashboard.
 - The wizard gates nothing: every screen stays reachable, and dismissing it leaves the normal empty dashboard.
 
 ### 4.13 Seedbank (removed, D075)
-> **Removed in the feature strip (D075):** the seed bank — the batch
+> **Removed in the feature strip (D075):** the seed bank (the batch
 > log, the germination-test log, the plant-start decrement and the
-> grow's batch link — is gone; V15 dropped its tables. Nothing replaces
+> grow's batch link) is gone; V15 dropped its tables. Nothing replaces
 > it: owned-seed tracking and the §5.4 viability windows left with it.
-> The `/data` backup taken before upgrading is the record — the drop is
+> The `/data` backup taken before upgrading is the record; the drop is
 > unrecoverable.
 
 ### 4.14 Harvest, dry & cure
-- The Harvest action gains structured fields: wet weight, dry weight and trimmed weight — per plant, all optional, grams internally, displayed per HA units (g/oz). Logging it completes the forecast and freezes the actual timeline.
+- The Harvest action gains structured fields: wet weight, dry weight and trimmed weight, per plant and all optional; stored in grams internally, displayed per HA units (g/oz). Logging it completes the forecast and freezes the actual timeline.
 - A **yield summary** on the finished grow: totals, per-plant breakdown and the wet→dry ratio.
 - Dry and cure stay action-log-driven (the Dry/Cure check chips) with the §4.2 reminders (burp jars); dry-room conditions come from the auto-captured sensors bound to the grow. No jar inventory in v1.
 - Weights feed the §4.15 analytics. The former write-back to user-owned strains has no destination and is gone (§4.4).
@@ -198,7 +198,7 @@ Per grow: phase and day count, next milestone, today's feed target, lamp-height 
 - Everything here is computed read-only from existing tables; no new capture flows.
 
 ## 5. Grow Science Pack (seed data, editable, each row carries a source label)
-**Rule:** the sources below disagree in places. Store ranges, never single magic numbers. Show "sources vary" where they do. Every preset is user-editable, with a "reset to default" button. Re-check each number against at least two sources before committing it. If you can't, mark it `unverified`. (User-editability applies to the numeric grow-science presets — the feed and substrate presets are the only bundled data left (D079). On app upgrade, user-edited presets keep the user's values; "reset to default" pulls the newly shipped defaults.)
+**Rule:** the sources below disagree in places. Store ranges, never single magic numbers. Show "sources vary" where they do. Every preset is user-editable, with a "reset to default" button. Re-check each number against at least two sources before committing it. If you can't, mark it `unverified`. (User-editability applies to the numeric grow-science presets; the feed and substrate presets are the only bundled data left (D079). On app upgrade, user-edited presets keep the user's values; "reset to default" pulls the newly shipped defaults.)
 
 ### 5.1 Light & heat
 | Stage | Generic LED height | Target PPFD |
@@ -265,19 +265,19 @@ Wattage class at full power (starting point):
 - Calm botanical palette, cards, generous spacing, rounded corners, subtle motion, good empty states and skeletons. Phase accents (seedling green → flower purple/amber → cure warm brown).
 - Phone-first for logging, wide layout for charts, timeline and photo compare. Large touch targets.
 - WCAG AA, keyboard navigation, no colour-only signals.
-- **Localisation: English and German.** Language follows the browser, with a manual override in settings. Externalise every UI string through `leptos_i18n` 0.6 (the line that targets Leptos 0.8, needing ≥ 0.8.15; re-check on the 0.9 upgrade), with locale-aware number and date formatting — German renders decimal commas. App-store metadata translations (§7) ship both languages too. CI fails on a key missing in either locale.
+- **Localisation: English and German.** Language follows the browser, with a manual override in settings. Externalise every UI string through `leptos_i18n` 0.6 (the line that targets Leptos 0.8, needing ≥ 0.8.15; re-check on the 0.9 upgrade), with locale-aware number and date formatting; German renders decimal commas. App-store metadata translations (§7) ship both languages too. CI fails on a key missing in either locale.
 - Screenshots in `docs/` (desktop + mobile, light + dark).
 
 ## 7. Home Assistant packaging
 - Repo: `repository.yaml` plus an app folder with `config.yaml`, `Dockerfile`, `README.md`, `DOCS.md`, `CHANGELOG.md`, `icon.png`, `logo.png`, translations.
-- `config.yaml`: `arch: [aarch64, amd64]`, `ingress: true`, `ingress_port: 8099`, `panel_icon: mdi:cannabis`, `panel_title: Leaflog`, `panel_admin: true`, `homeassistant_api: true`, `init: false`, `map` for `data`, no options schema — units, TDS scale and the service-call opt-in are in-app settings, as are entity bindings, alert thresholds and presets — and a multi-arch `image:` name.
+- `config.yaml`: `arch: [aarch64, amd64]`, `ingress: true`, `ingress_port: 8099`, `panel_icon: mdi:cannabis`, `panel_title: Leaflog`, `panel_admin: true`, `homeassistant_api: true`, `init: false`, `map` for `data`, no options schema (units, TDS scale and the service-call opt-in are in-app settings, as are entity bindings, alert thresholds and presets) and a multi-arch `image:` name.
 - **Backups:** default is `backup: hot`, so checkpoint SQLite via `backup_pre`, or choose `cold`. Exclude thumbnail caches. Prove backup → restore keeps data and photos.
-- **Dockerfile:** multi-stage with BuildKit, musl targets for both arches, and a `FROM scratch` final stage: the backend is a static musl binary with the frontend embedded, so there is no base image to pin and no s6 overlay — `config.yaml` keeps the default `init: true` (Docker's init process). The musl build happens inside the container build (document how: per-arch runners, or plain Podman locally), so the Devbox environment doesn't need musl targets.
+- **Dockerfile:** multi-stage with BuildKit, musl targets for both arches, and a `FROM scratch` final stage: the backend is a static musl binary with the frontend embedded, so there is no base image to pin and no s6 overlay; `config.yaml` keeps the default `init: true` (Docker's init process). The musl build happens inside the container build (document how: per-arch runners, or plain Podman locally), so the Devbox environment doesn't need musl targets.
 - GitHub Actions to build and publish a multi-arch image, plus a local-build path.
 - Re-check the HA developer docs before each milestone. Naming and behaviour are changing ("add-ons" are now "apps").
 
 ## 8. Data model (refined)
-`grow` (+ `strain_label`, `photoperiod`, `heat_tolerance`, `cold_tolerance`, `light_tolerance`, `real_watts`, `dimmable`), `plant`, `action_log`, `photo`, `sensor_binding`, `sensor_snapshot`, `substrate_profile`, `feed_template`, `feed_template_row`, `feed_plan_day`, `settings`. ULIDs, UTC timestamps, SI units internally; harvest weights are nullable columns on `plant` (`wet_g`, `dry_g`, `trimmed_g`). `settings` also carries: language and display-timezone overrides, and the snapshot-retention window; onboarding dismissal is a `settings` flag. A binding links one grow's sensor role to one HA entity — no equipment table stands behind it (§4.1). The catalogue-era tables (`strain`, `seed_batch`, `germination_log`, `grow_space`, `grow_space_equipment`, `equipment_item`) and the superseded drafts (`fixture_ppfd_map`, `phase_plan`, `phase_event_actual`, `preset_*`, `alert_rule`, `log_attachment`) never shipped or were dropped by V15–V17 (D075); migration history stays append-only.
+`grow` (+ `strain_label`, `photoperiod`, `heat_tolerance`, `cold_tolerance`, `light_tolerance`, `real_watts`, `dimmable`), `plant`, `action_log`, `photo`, `sensor_binding`, `sensor_snapshot`, `substrate_profile`, `feed_template`, `feed_template_row`, `feed_plan_day`, `settings`. ULIDs, UTC timestamps, SI units internally; harvest weights are nullable columns on `plant` (`wet_g`, `dry_g`, `trimmed_g`). `settings` also carries: language and display-timezone overrides, and the snapshot-retention window; onboarding dismissal is a `settings` flag. A binding links one grow's sensor role to one HA entity; no equipment table stands behind it (§4.1). The catalogue-era tables (`strain`, `seed_batch`, `germination_log`, `grow_space`, `grow_space_equipment`, `equipment_item`) and the superseded drafts (`fixture_ppfd_map`, `phase_plan`, `phase_event_actual`, `preset_*`, `alert_rule`, `log_attachment`) never shipped or were dropped by V15–V17 (D075); migration history stays append-only.
 
 ## 9. Compliance (built-in, informational)
 The owner is in Germany. Private home cultivation is limited to **3 plants per adult** and must be **secured against access by third parties, especially minors**. Passing harvested cannabis to third parties is not allowed.
@@ -339,19 +339,19 @@ Rules for living with it:
 - `just dev` runs the backend against a **mock HA** (an Axum app that speaks the WebSocket protocol and replays fake sensor data) plus `trunk serve`. It also simulates ingress (random path prefix and `X-Ingress-Path`). Document how to test against a real HA.
 
 ## 12. Milestones (commit at each, lint-clean)
-- M1 — skeleton + packaging + ingress "hello" tab + Leptos runtime-base spike
-- M2 — DB, equipment, strains
-- M3 — action log + photo log
-- M4 — HA live data + history
-- M5 — forecast + timeline
-- M6 — feed fit + substrate profiles
-- M7 — VPD/env engine, lamp advisor, phase coach, dashboard polish
-- M8 — hardening, docs, CI, screenshots
-- M9 — catalogue trim, HA sensor items, read-only presets and bundled-data upgrade rules, migration tooling
-- M10 — onboarding wizard + seedbank
-- M11 — harvest & yield, germination logging, cross-grow history/analytics, per-plant views, start-next-run
-- M12 — snapshot retention, entity-drift rebinding, env-alert HA routing, EN+DE localisation
-- M13 — feature strip (D075): the grow carries strain label, photoperiod, tolerances and lamp facts (V14); recommendations read the grow; the seed bank (V15), spaces and the equipment catalogue (V16) and the strain catalogue (V17) are removed; onboarding becomes a two-step wizard; docs and release follow
+- M1: skeleton + packaging + ingress "hello" tab + Leptos runtime-base spike
+- M2: DB, equipment, strains
+- M3: action log + photo log
+- M4: HA live data + history
+- M5: forecast + timeline
+- M6: feed fit + substrate profiles
+- M7: VPD/env engine, lamp advisor, phase coach, dashboard polish
+- M8: hardening, docs, CI, screenshots
+- M9: catalogue trim, HA sensor items, read-only presets and bundled-data upgrade rules, migration tooling
+- M10: onboarding wizard + seedbank
+- M11: harvest & yield, germination logging, cross-grow history/analytics, per-plant views, start-next-run
+- M12: snapshot retention, entity-drift rebinding, env-alert HA routing, EN+DE localisation
+- M13: feature strip (D075): the grow carries strain label, photoperiod, tolerances and lamp facts (V14); recommendations read the grow; the seed bank (V15), spaces and the equipment catalogue (V16) and the strain catalogue (V17) are removed; onboarding becomes a two-step wizard; docs and release follow
 
 (`cargo deny` joins CI immediately, not gated on M12.)
 
@@ -367,7 +367,7 @@ Rules for living with it:
 - [ ] Grow fields round-trip: create and update carry the strain label, photoperiod toggle, tolerances, real watts and dimmable flag; unset tolerances read as `average` (tested).
 - [ ] Grow-sourced engines: the forecast, feed fit and phase picker read the grow's photoperiod toggle; the grow's tolerances shift the alert thresholds; lamp advice follows the grow's recorded watts, with the 330 W fallback when they are unset (tested).
 - [ ] Removal (V15–V17): the seed-bank, grow-space, equipment and strain tables are dropped; the removed routes answer 404 and the removed nav entries are absent; the V17 backfill fills label and photoperiod from the former strain link without overwriting fields the grower already set (tested).
-- [ ] Onboarding: on a fresh database the two-step wizard appears — bind sensors → plants, with the strain label and photoperiod inline — and produces a grow with its bindings and plants on the dashboard; skip and resume both behave (tested).
+- [ ] Onboarding: on a fresh database the two-step wizard appears (bind sensors → plants, with the strain label and photoperiod inline) and produces a grow with its bindings and plants on the dashboard; skip and resume both behave (tested).
 - [ ] Ingress: works under an arbitrary prefix with no absolute-path requests (automated network check). Rejects non-`172.30.32.2` in production mode. Photo upload works through ingress.
 - [ ] Starts and works with HA unreachable, and recovers on reconnect.
 - [ ] The token never appears in any browser-visible response or log (tested).
@@ -381,7 +381,7 @@ Rules for living with it:
 - [ ] History: predicted-vs-actual accuracy correct on a golden grow; the yield aggregate groups by the grow's strain label, unlabelled grows together; "start next run" copies the label, photoperiod, tolerances, lamp facts, substrate and feed template (tested).
 - [ ] Bundled-data upgrade: first boot seeds the feed and substrate presets into empty tables only; on a simulated upgrade, user-edited presets keep their values and "reset to default" pulls the shipped defaults (tested).
 - [ ] Retention: the prune keeps at most one snapshot per hour, the first and last row of each day, and every excursion-linked row inside the window (tested).
-- [ ] Entity drift: an unavailable bound entity renders "no data" — never "in range" — and offers rebinding (tested).
+- [ ] Entity drift: an unavailable bound entity renders "no data", never "in range", and offers rebinding (tested).
 - [ ] Timezone: grow-day numbering across a DST boundary matches local calendar days; quiet hours follow local wall-clock (golden test).
 - [ ] Localisation: no message key missing from EN or DE (CI gate); German decimal-comma rendering spot-checked.
 
