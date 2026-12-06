@@ -371,3 +371,54 @@ proptest! {
         prop_assert_eq!(serde_json::from_str::<EventMarker>(&json).ok(), Some(marker));
     }
 }
+
+/// HA epoch parsing accepts exactly the finite, in-range seconds
+/// window; anything else is refused, and -0.0 floors to zero.
+#[test]
+fn ha_epochs_reject_out_of_range_and_non_finite_input() {
+    assert_eq!(chart::parse_ha_epoch(-1.0), None);
+    assert_eq!(chart::parse_ha_epoch(f64::NAN), None);
+    assert_eq!(chart::parse_ha_epoch(f64::INFINITY), None);
+    assert_eq!(
+        chart::parse_ha_epoch(253_402_300_800.0),
+        None,
+        "one second past the epoch ceiling is refused"
+    );
+    assert_eq!(chart::parse_ha_epoch(-0.0), Some(0));
+    assert_eq!(
+        chart::parse_ha_epoch(253_402_300_799.0),
+        Some(253_402_300_799),
+        "the ceiling itself is accepted"
+    );
+    assert_eq!(
+        chart::parse_ha_epoch(253_402_300_799.5),
+        None,
+        "anything above the exact ceiling is refused"
+    );
+}
+
+/// A humidity reading exactly at the pairing tolerance still pairs
+/// with its temperature point — the tolerance is inclusive.
+#[test]
+fn vpd_pairs_readings_exactly_at_the_tolerance() {
+    let temperature = ChartSeries {
+        from: rfc3339(1_000_000),
+        to: rfc3339(1_000_000 + 3_600),
+        points: vec![SeriesPoint {
+            at: rfc3339(1_000_000),
+            value: 25.0,
+            source: PointSource::Ha,
+        }],
+    };
+    let humidity = ChartSeries {
+        from: rfc3339(1_000_000),
+        to: rfc3339(1_000_000 + 3_600),
+        points: vec![SeriesPoint {
+            at: rfc3339(1_000_000 + chart::VPD_PAIRING_TOLERANCE_SECS),
+            value: 60.0,
+            source: PointSource::Ha,
+        }],
+    };
+    let derived = chart::derive_vpd_series(&temperature, &humidity, -2.0);
+    assert_eq!(derived.points.len(), 1, "the boundary reading pairs");
+}

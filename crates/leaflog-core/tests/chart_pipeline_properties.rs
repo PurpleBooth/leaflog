@@ -212,3 +212,15 @@ fn mean_window_scales_with_the_chart_window() {
         mean_window(ChartWindow::Month)
     );
 }
+
+#[test]
+fn rolling_mean_includes_points_on_the_window_edge() {
+    // half-window = 2: the reading at +2s sits exactly on the edge
+    // of the first point's window and must be averaged in, not
+    // excluded — each point's mean covers both.
+    let points = [(0_i64, 1.0), (2_i64, 3.0)];
+    assert_eq!(
+        chart_pipeline::rolling_mean(&points, 4),
+        vec![(0, 2.0), (2, 2.0)]
+    );
+}
