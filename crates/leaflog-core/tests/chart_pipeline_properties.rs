@@ -2,8 +2,20 @@
 //! phase spans and role band dispatch.
 
 mod common;
+/// Unix seconds of a sane charting range (2002..=2039 keeps every
+/// wire form parseable and far from `Timestamp`'s bounds).
+fn arb_epoch() -> impl proptest::prelude::Strategy<Value = i64> {
+    1_000_000_000_i64..=2_200_000_000
+}
 
-use common::{arb_epoch, config, rfc3339};
+/// An RFC 3339 UTC instant for a Unix-second epoch.
+fn rfc3339(epoch: i64) -> String {
+    jiff::Timestamp::from_second(epoch)
+        .expect("range keeps timestamps valid")
+        .to_string()
+}
+
+use common::config;
 use leaflog_core::chart::{ChartSeries, ChartWindow, PointSource, SeriesPoint};
 use leaflog_core::chart_pipeline::{self, mean_series, mean_window, rolling_mean, smooth};
 use leaflog_core::forecast::PhaseWindow;
