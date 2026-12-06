@@ -8,7 +8,6 @@ use common::{arb_epoch, config, rfc3339};
 use leaflog_core::Phase;
 use leaflog_core::chart::{
     self, ChartSeries, ChartWindow, EventMarker, PhaseSpan, PointSource, RawPoint, SeriesPoint,
-    VPD_PAIRING_TOLERANCE_SECS,
 };
 use leaflog_core::grows::ActionEntry;
 use leaflog_core::role::Role;
@@ -263,7 +262,9 @@ proptest! {
             prop_assert_eq!(point.source, PointSource::Derived);
         }
 
-        // Humidity only far outside the tolerance: nothing pairs.
+        // Humidity a full day before every temperature: nothing pairs
+        // (the scatter gap is hours wide, a day is far outside the
+        // tolerance from every direction).
         let far = ChartSeries {
             from: temperature.from.clone(),
             to: temperature.to.clone(),
@@ -271,9 +272,7 @@ proptest! {
                 .iter()
                 .map(|point| SeriesPoint {
                     at: rfc3339(
-                        chart::parse_epoch(&point.at).unwrap_or(0)
-                            - VPD_PAIRING_TOLERANCE_SECS
-                            - 3600,
+                        chart::parse_epoch(&point.at).unwrap_or(0) - 86_400,
                     ),
                     ..point.clone()
                 })
