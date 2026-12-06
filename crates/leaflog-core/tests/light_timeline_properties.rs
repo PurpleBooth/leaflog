@@ -7,7 +7,7 @@ mod common;
 
 use common::config;
 use leaflog_core::Phase;
-use leaflog_core::forecast::{Actuals, PhaseDefaults, PhaseWindow};
+use leaflog_core::forecast::PhaseWindow;
 use leaflog_core::grows::PhotoperiodType;
 use leaflog_core::light_cycle::{ClockTime, LightCycle, PhaseHours};
 use leaflog_core::light_timeline::{
