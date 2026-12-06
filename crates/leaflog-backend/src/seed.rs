@@ -1,12 +1,11 @@
-//! Substrate-preset seeding (spec §5.3).
+//! Substrate-preset seeding.
 //!
-//! The substrate profiles are seeded into an empty table on boot
-//! (first boot or a wiped database) — it never overwrites user
-//! data. Feeding schedules ship no bundled records: the library
-//! starts empty by design (ADR 0004). The bundled data of the removed
-//! catalogue features left with them: strains with the strain
-//! catalogue (D075), equipment with the spaces/equipment removal
-//! (D078). This module is all the bundled data that remains.
+//! The substrate profiles are seeded into an empty table on boot (first boot or
+//! a wiped database) — it never overwrites user data. Feeding schedules ship no
+//! bundled records: the library starts empty by design (ADR 0004). The bundled
+//! data of the removed catalogue features left with them: strains with the
+//! strain catalogue, equipment with the spaces/equipment removal. This module
+//! is all the bundled data that remains.
 
 use crate::db::{Db, StoreError};
 use crate::store;
@@ -20,7 +19,7 @@ pub enum SeedError {
 }
 
 /// Seeds the substrate profiles (only into an empty table; part of
-/// first boot, D079: previously a side effect of strain seeding).
+/// first boot: previously a side effect of strain seeding).
 ///
 /// # Errors
 ///

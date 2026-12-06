@@ -1,8 +1,7 @@
-//! The phase picker's pure logic (D073): what recording a pick means,
-//! and the spelled-out phase labels for the interface. The
-//! photoperiod-vs-auto distinction comes from the grow's toggle
-//! (D075): Flowering on a photoperiod grow is the flip; on an
-//! autoflower grow it is the generic Phase-change.
+//! The phase picker's pure logic: what recording a pick means, and the
+//! spelled-out phase labels for the interface. The photoperiod-vs-auto
+//! distinction comes from the grow's toggle: Flowering on a photoperiod grow is
+//! the flip; on an autoflower grow it is the generic Phase-change.
 
 use leaflog_core::Phase;
 use leaflog_core::actions::{ActionDetails, ActionType};
@@ -31,10 +30,9 @@ pub fn picker_phases() -> Vec<(Phase, &'static str)> {
         .collect()
 }
 
-/// The event a pick records (D073): Flowering on a photoperiod grow
-/// is the flip; Drying is the harvest; every other boundary — and an
-/// autoflower grow's Flowering — is the generic Phase-change action
-/// with the target phase.
+/// The event a pick records: Flowering on a photoperiod grow is the flip;
+/// Drying is the harvest; every other boundary — and an autoflower grow's
+/// Flowering — is the generic Phase-change action with the target phase.
 #[must_use]
 pub const fn event_for_pick(
     phase: Phase,

@@ -1,11 +1,10 @@
-//! Localised display labels for core domain enums (loc ticket 02).
+//! Localised display labels for core domain enums (loc).
 //!
-//! Pure mapping helpers: a [`Locale`] in, a catalog-backed label out.
-//! Call sites read the locale reactively — `i18n.get_locale()` inside
-//! a render closure or `td_string!` through the context — so a locale
-//! swap re-renders. Native tests pin the mappings via `Locale::en`
-//! (which must reproduce the core `display()` spellings) and
-//! `Locale::de`.
+//! Pure mapping helpers: a [`Locale`] in, a catalog-backed label out. Call
+//! sites read the locale reactively — `i18n.get_locale` inside a render closure
+//! or `td_string!` through the context — so a locale swap re-renders. Native
+//! tests pin the mappings via `Locale::en` (which must reproduce the core
+//! `display` spellings) and `Locale::de`.
 
 use crate::i18n::Locale;
 use leaflog_core::Phase;
@@ -79,9 +78,8 @@ pub fn action_group_label(locale: Locale, group: ActionGroup) -> String {
     }
 }
 
-/// The caption of one fact field, shared by the form that captures
-/// it and the timeline that shows it; measure captions name the
-/// unit system's symbol (D177).
+/// The caption of one fact field, shared by the form that captures it and the
+/// timeline that shows it; measure captions name the unit system's symbol.
 #[must_use]
 pub fn fact_label(locale: Locale, field: FactField, units: UnitSystem) -> String {
     match field {

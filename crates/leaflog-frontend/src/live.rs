@@ -1,12 +1,12 @@
-//! Live sensor values for the env strip (grow-page rework ticket 02).
+//! Live sensor values for the env strip.
 //!
-//! The old `LivePanel` section is gone: the environment strip is the
-//! single live surface. Its values come from whichever snapshot is
-//! newest — the backend env snapshot or the live-data SSE stream
-//! ([`subscribe_live`]) — and there is deliberately no status line
-//! and no polling: `EventSource` reconnects natively, and while it
-//! reconnects the tiles keep showing their last values (the
-//! quiet-degradation rule: backend values or "—", never an alarm).
+//! The old `LivePanel` section is gone: the environment strip is the single
+//! live surface. Its values come from whichever snapshot is newest — the
+//! backend env snapshot or the live-data SSE stream ([`subscribe_live`]) — and
+//! there is deliberately no status line and no polling: `EventSource`
+//! reconnects natively, and while it reconnects the tiles keep showing their
+//! last values (the quiet-degradation rule: backend values or "—", never an
+//! alarm).
 
 use crate::api;
 use crate::dashboard::{BindingStatus, EnvSnapshot};
@@ -73,14 +73,13 @@ pub struct StripValues {
     pub co2_ppm: Option<f64>,
     /// Soil moisture, % (live only — the env snapshot carries none).
     pub soil_moisture_pct: Option<f64>,
-    /// The Reference reading of the temperature role, °C (live only,
-    /// D196).
+    /// The Reference reading of the temperature role, °C (live only).
     pub temperature_reference_c: Option<f64>,
-    /// The Reference reading of the humidity role, % (live only, D196).
+    /// The Reference reading of the humidity role, % (live only).
     pub humidity_reference_pct: Option<f64>,
-    /// The Reference reading of the CO₂ role, ppm (live only, D196).
+    /// The Reference reading of the CO₂ role, ppm (live only).
     pub co2_reference_ppm: Option<f64>,
-    /// The Reference reading of the soil moisture role, % (live only, D196).
+    /// The Reference reading of the soil moisture role, % (live only).
     pub soil_moisture_reference_pct: Option<f64>,
     /// Whether the merged temperature sits inside the thresholds.
     pub temp_ok: Option<bool>,
@@ -135,11 +134,10 @@ pub const fn tile_class(ok: Option<bool>) -> &'static str {
     }
 }
 
-/// The dead bound entity for one tile role, if any: the entity id
-/// behind a binding that exists but currently reports no data (spec
-/// §4.1, surfaced per tile since D146). An unbound role or a healthy
-/// binding yields `None` — unbound is the not-measured card's word,
-/// not dead data.
+/// The dead bound entity for one tile role, if any: the entity id behind a
+/// binding that exists but currently reports no data (surfaced per tile since).
+/// An unbound role or a healthy binding yields `None` — unbound is the
+/// not-measured card's word, not dead data.
 #[must_use]
 pub fn dead_entity(bindings: &[BindingStatus], role: Role) -> Option<String> {
     bindings
@@ -274,8 +272,8 @@ mod tests {
         }
     }
 
-    /// The same snapshot with a room temperature bound as the
-    /// temperature role's Reference reading (D196).
+    /// The same snapshot with a room temperature bound as the temperature
+    /// role's Reference reading.
     fn snapshot_with_room_reference() -> EnvSnapshot {
         let mut env = healthy_snapshot();
         env.references.push(BindingStatus {

@@ -1,6 +1,6 @@
-//! Integration tests for ingress-correct serving (spec §13 acceptance:
-//! works under an arbitrary prefix with no absolute-path requests, and
-//! rejects non-Supervisor addresses in production mode).
+//! Integration tests for ingress-correct serving (acceptance: works under an
+//! arbitrary prefix with no absolute-path requests, and rejects non-Supervisor
+//! addresses in production mode).
 
 use std::net::SocketAddr;
 

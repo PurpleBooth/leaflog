@@ -78,8 +78,8 @@ impl Role {
         Self::ReservoirEc,
     ];
 
-    /// Whether a Reference reading (D196) binds to the role: a role
-    /// whose own chart reads it, not a pH/EC pair source or Light.
+    /// Whether a Reference reading binds to the role: a role whose own chart
+    /// reads it, not a pH/EC pair source or Light.
     #[must_use]
     pub const fn takes_reference(self) -> bool {
         matches!(

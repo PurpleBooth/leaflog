@@ -1,10 +1,9 @@
-//! Environment-alert routing (spec §4.9) and the light auto-log.
+//! Environment-alert routing and the light auto-log.
 //!
-//! Under an explicit opt-in, out-of-band temperature and VPD readings
-//! raise a Home Assistant notification — rate-limited to one per grow
-//! and alert kind per hour, and never during quiet hours. The light
-//! auto-log (spec §4.2) writes here too: every HA-sourced write and
-//! notification comes from one module (D187).
+//! Under an explicit opt-in, out-of-band temperature and VPD readings raise a
+//! Home Assistant notification — rate-limited to one per grow and alert kind
+//! per hour, and never during quiet hours. The light auto-log writes here too:
+//! every HA-sourced write and notification comes from one module.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,20 +39,18 @@ const fn minutes(count: u64) -> std::time::Duration {
     std::time::Duration::from_secs(count * 60)
 }
 
-/// The opt-in setting (spec §4.2/§4.9): routing is off unless this is
-/// `true`.
+/// The opt-in setting (/): routing is off unless this is `true`.
 const OPT_IN_SETTING: &str = "env_alert_notifications";
 
 /// Quiet hours, `HH:MM-HH:MM` local wall clock (unset: never quiet).
 const QUIET_HOURS_SETTING: &str = "quiet_hours";
 
-/// The light auto-log setting (spec §4.2): on unless this is `false`.
+/// The light auto-log setting: on unless this is `false`.
 const AUTO_LOG_SETTING: &str = "auto_log_ha_events";
 
-/// How long one (entity, state) pair stays logged after its last
-/// entry (audit D145): a flickering automation must not flood the
-/// timeline. Keyed per pair, so an on→off→on inside the window still
-/// logs each distinct transition once.
+/// How long one (entity, state) pair stays logged after its last entry: a
+/// flickering automation must not flood the timeline. Keyed per pair, so an
+/// on→off→on inside the window still logs each distinct transition once.
 const LIGHT_LOG_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One evaluation pass's verdicts for a grow.
@@ -253,9 +250,9 @@ fn spawn_light_auto_log(db: crate::db::Db, bridge: Arc<HaBridge>) {
     });
 }
 
-/// Logs one `lights` entry per grow bound to the entity (spec §4.2),
-/// through the one timeline write path (D184). The day counts in the
-/// HA timezone, UTC when none is known (spec §2).
+/// Logs one `lights` entry per grow bound to the entity,
+/// through the one timeline write path. The day counts in the
+/// HA timezone, UTC when none is known.
 ///
 /// # Errors
 ///

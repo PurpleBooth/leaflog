@@ -1,4 +1,4 @@
-//! Grow and plant persistence (spec §4.2, §4.5).
+//! Grow and plant persistence.
 
 use leaflog_core::grows::{
     Grow, GrowInput, GrowStatus, PhotoperiodType, Plant, PlantInput, Tolerance,
@@ -9,8 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use super::{NotFound, StoreOrNotFound};
 use crate::db::{StoreError, new_id, now_rfc3339};
 
-/// Moves the grow's start date — the Germination pick's anchor write
-/// (ticket 04); the caller re-dates entries in the same transaction.
+/// Moves the grow's start date — the Germination pick's anchor write; the caller re-dates entries in the same transaction.
 ///
 /// # Errors
 ///
@@ -130,7 +129,7 @@ pub fn set_light_cycle(
     Ok(updated)
 }
 
-/// Stores the grow's dead-light stance (spec §4.1, D159) and returns
+/// Stores the grow's dead-light stance and returns
 /// the updated row. Set through the bindings endpoint; a plain grow
 /// edit never disturbs it.
 ///

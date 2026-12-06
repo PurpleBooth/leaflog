@@ -1,5 +1,5 @@
-//! Integration tests for M3: grows, plants, the action log and the
-//! photo pipeline (upload, EXIF strip, thumbnails, serving).
+//! Integration tests: grows, plants, the action log and the photo pipeline
+//! (upload, EXIF strip, thumbnails, serving).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -48,8 +48,8 @@ fn grow_payload(name: &str) -> Value {
     })
 }
 
-/// The grow-carried strain and lamp facts (D075 feature strip, step
-/// 01), in the shape the create/update forms send.
+/// The grow-carried strain and lamp facts (feature strip, step 01), in the
+/// shape the create/update forms send.
 fn strain_lamp_fields(label: &str, photoperiod: &str, watts: f64, dimmable: bool) -> Value {
     json!({
         "strain_label": label,
@@ -353,11 +353,10 @@ async fn story_groups_notes_photos_and_paginates_whole_days() {
     assert_eq!(first["photo_dates"], json!(["2026-10-18"]));
 }
 
-/// An entry the grower dated later today still renders on today's
-/// card: phase picks stamp noon (D073), so a morning pick's wall
-/// clock is ahead of now. Membership is calendar-correct; only the
-/// environment summary is clipped. Before the fix the whole day
-/// vanished from the page until the stamp had passed.
+/// An entry the grower dated later today still renders on today's card: phase
+/// picks stamp noon, so a morning pick's wall clock is ahead of now. Membership
+/// is calendar-correct; only the environment summary is clipped. Before the fix
+/// the whole day vanished from the page until the stamp had passed.
 #[tokio::test]
 async fn story_shows_an_entry_dated_later_today() {
     let (base, _root) = spawn().await;
@@ -670,9 +669,9 @@ async fn grow_plant_round_trip() {
     assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
 }
 
-/// Create and update round-trip every grow-carried strain and lamp
-/// fact (D075 step 01): the payload's values come back on the create
-/// response, on the update response and on a fresh read.
+/// Create and update round-trip every grow-carried strain and lamp fact: the
+/// payload's values come back on the create response, on the update response
+/// and on a fresh read.
 #[tokio::test]
 async fn grow_round_trips_strain_and_lamp_fields() {
     let (base, _root) = spawn().await;
@@ -727,8 +726,8 @@ async fn grow_round_trips_strain_and_lamp_fields() {
 }
 
 /// A grow created without the new fields defaults them: label empty,
-/// photoperiod photoperiod, tolerances average, watts unset, lamp
-/// dimmable (D075 step 01 defaults).
+/// photoperiod photoperiod, tolerances average, watts unset, lamp dimmable
+/// (defaults).
 #[tokio::test]
 async fn grow_defaults_strain_and_lamp_fields_when_omitted() {
     let (base, _root) = spawn().await;
@@ -1004,10 +1003,9 @@ async fn update_retyping_to_flip_rederives_phase() {
     );
 }
 
-/// Editing an entry into a flip must also re-fit the feeding plan
-/// (audit D145): the plan is fit against the phase timeline, so a
-/// late-recorded flip that arrives through an edit may not leave the
-/// plan on the all-vegetative boundaries.
+/// Editing an entry into a flip must also re-fit the feeding plan: the plan is
+/// fit against the phase timeline, so a late-recorded flip that arrives through
+/// an edit may not leave the plan on the all-vegetative boundaries.
 #[tokio::test]
 async fn update_retyping_to_flip_refits_the_feed_plan() {
     let (base, _root) = spawn_seeded().await;
@@ -1104,9 +1102,8 @@ async fn update_retyping_to_flip_refits_the_feed_plan() {
     );
 }
 
-/// Deleting the flip again must re-fit too: the plan drops back to
-/// the open-ended state (no stored plan), not a stale flower-shaped
-/// plan (audit D145).
+/// Deleting the flip again must re-fit too: the plan drops back to the
+/// open-ended state (no stored plan), not a stale flower-shaped plan.
 #[tokio::test]
 async fn delete_flip_refits_the_feed_plan() {
     let (base, _root) = spawn_seeded().await;
@@ -1180,10 +1177,9 @@ async fn delete_flip_refits_the_feed_plan() {
     );
 }
 
-/// The grow edit goes through the same pipeline as the action edit:
-/// dropping the planned veg weeks of a photoperiod grow leaves the
-/// forecast open-ended, so the fitted plan is cleared, not kept
-/// stale (D173).
+/// The grow edit goes through the same pipeline as the action edit: dropping
+/// the planned veg weeks of a photoperiod grow leaves the forecast open-ended,
+/// so the fitted plan is cleared, not kept stale.
 #[tokio::test]
 async fn update_grow_dropping_planned_veg_weeks_clears_the_feed_plan() {
     let (base, _root) = spawn_seeded().await;
@@ -1248,11 +1244,11 @@ async fn update_grow_dropping_planned_veg_weeks_clears_the_feed_plan() {
     );
 }
 
-/// One transaction owns a timeline move end to end (D184): a flip
-/// edited onto an earlier day re-dates the later watering's chip and
-/// re-fits the plan against the new flower boundary together. The
-/// plan counts its days from the seedling window, six days after the
-/// start, so flower days 40 and 32 read as 34 and 26.
+/// One transaction owns a timeline move end to end: a flip edited onto an
+/// earlier day re-dates the later watering's chip and re-fits the plan against
+/// the new flower boundary together. The plan counts its days from the seedling
+/// window, six days after the start, so flower days 40 and 32 read as 34 and
+/// 26.
 #[tokio::test]
 async fn a_flip_moved_to_an_earlier_day_redates_later_entries_and_refits_the_plan() {
     let (base, _root) = spawn_seeded().await;
@@ -1292,10 +1288,10 @@ async fn a_flip_moved_to_an_earlier_day_redates_later_entries_and_refits_the_pla
     );
 }
 
-/// A timeline move is one transaction (D184): when a step after the
-/// row write fails — here the plan write — the row, the chips and the
-/// stored plan all keep their previous state (plan days count from
-/// the seedling window: timeline day 40 reads as 34).
+/// A timeline move is one transaction: when a step after the row write fails —
+/// here the plan write — the row, the chips and the stored plan all keep their
+/// previous state (plan days count from the seedling window: timeline day 40
+/// reads as 34).
 #[tokio::test]
 async fn a_failed_step_inside_a_timeline_move_rolls_the_whole_write_back() {
     let db = Db::open_in_memory().unwrap();
@@ -1362,8 +1358,8 @@ async fn a_failed_step_inside_a_timeline_move_rolls_the_whole_write_back() {
     assert_eq!(first_flower_day(&stored_plan(&base, &id).await), (26, 1));
 }
 
-/// Editing the start date moves every stored grow day; the phase
-/// cache follows in the same write (D171).
+/// Editing the start date moves every stored grow day; the phase cache follows
+/// in the same write.
 #[tokio::test]
 async fn editing_the_start_date_redates_entries_and_rederives_their_phases() {
     let (base, _root) = spawn().await;
@@ -1557,10 +1553,10 @@ async fn photo_upload_rejects_garbage() {
     assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
 }
 
-/// A small file whose header declares gigantic dimensions must be
-/// rejected before the decoder allocates for it (audit D145 /
-/// threat-model R1). The dimensions live in a real PNG header, so a
-/// 45-byte input would otherwise ask for a ~90 GB allocation.
+/// A small file whose header declares gigantic dimensions must be rejected
+/// before the decoder allocates for it (/ threat-model R1). The dimensions live
+/// in a real PNG header, so a 45-byte input would otherwise ask for a ~90 GB
+/// allocation.
 #[tokio::test]
 async fn photo_upload_rejects_huge_declared_dimensions() {
     let (base, _root) = spawn().await;
@@ -1576,8 +1572,8 @@ async fn photo_upload_rejects_huge_declared_dimensions() {
     );
 }
 
-/// The limit is the decoder's own (D169): an edge one pixel over is
-/// refused by name, and the edge itself is stored.
+/// The limit is the decoder's own: an edge one pixel over is refused by name,
+/// and the edge itself is stored.
 #[tokio::test]
 async fn photo_upload_names_the_edge_limit() {
     let (base, _root) = spawn().await;

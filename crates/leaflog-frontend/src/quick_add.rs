@@ -1,5 +1,5 @@
-//! Quick add: the bar's direct taps, the dialog behind "More…" and the
-//! recents row; every pick opens the grow's entry draft (D122, D148, D178).
+//! Quick add: the bar's direct taps, the dialog behind "More…" and the recents
+//! row; every pick opens the grow's entry draft.
 
 use crate::entry_draft::EntryDraft;
 use crate::i18n::{Locale, t, t_string, use_i18n};
@@ -24,9 +24,9 @@ pub const DIRECT: [ActionType; 4] = [
 ];
 
 /// The dialog's action groups in [`ActionGroup::ALL`] order: every
-/// [`ActionType`], each kept in the chip order the pre-picker row had
-/// (spec §4.2). `PhaseChange` sits in Milestones as "Set phase" — the
-/// grow page's phase-picker form moved here (D148).
+/// [`ActionType`], each kept in the chip order the pre-picker row had.
+/// `PhaseChange` sits in Milestones as "Set phase" — the grow page's
+/// phase-picker form moved here.
 fn action_groups() -> Vec<(ActionGroup, Vec<ActionType>)> {
     ActionGroup::ALL
         .into_iter()
@@ -40,9 +40,8 @@ fn action_groups() -> Vec<(ActionGroup, Vec<ActionType>)> {
         .collect()
 }
 
-/// The Lucide icon for a quick-add action; every picker action has
-/// one (D148 gave `PhaseChange` the signpost), so the caller renders
-/// it unconditionally.
+/// The Lucide icon for a quick-add action; every picker action has one (gave
+/// `PhaseChange` the signpost), so the caller renders it unconditionally.
 fn icon_for(kind: ActionType) -> icondata_core::Icon {
     match kind {
         ActionType::Lights => icondata_lu::LuLightbulb,
@@ -65,9 +64,8 @@ fn icon_for(kind: ActionType) -> icondata_core::Icon {
     }
 }
 
-/// The recent picks live under [`StorageKey::QuickAddRecents`] as the
-/// actions' stable `snake_case` keys — the same wire encoding the
-/// database and API use (D127).
+/// The recent picks live under [`StorageKey::QuickAddRecents`] as the actions'
+/// stable `snake_case` keys — the same wire encoding the database and API use.
 const RECENTS_MAX: usize = 3;
 
 /// The updated recents list after picking `picked`: most recent
@@ -118,9 +116,9 @@ fn record_recent(kind: ActionType) {
     );
 }
 
-/// The button label for a picker action: `PhaseChange` reads "Set
-/// phase" here — the boundary pick's own verb (D148) — while the
-/// timeline keeps the event's generic "Phase change" caption.
+/// The button label for a picker action: `PhaseChange` reads "Set phase" here —
+/// the boundary pick's own verb — while the timeline keeps the event's generic
+/// "Phase change" caption.
 fn picker_label(locale: Locale, kind: ActionType) -> String {
     if kind == ActionType::PhaseChange {
         return td_string!(locale, grow.set_phase).to_owned();
@@ -150,10 +148,10 @@ pub fn pickers(entry: EntryDraft) -> (Callback<ActionType>, Callback<Phase>) {
     (pick, pick_phase)
 }
 
-/// One labelled group of dialog buttons: the recents row (D127) and
-/// the taxonomy groups share this rendering, so a recent behaves and
-/// looks exactly like its taxonomy chip. The Set-phase entry (D148)
-/// rides along as a `pick_phase` click instead of a draft pick.
+/// One labelled group of dialog buttons: the recents row and the taxonomy
+/// groups share this rendering, so a recent behaves and looks exactly like its
+/// taxonomy chip. The Set-phase entry rides along as a `pick_phase` click
+/// instead of a draft pick.
 fn action_group(
     locale: Locale,
     heading: String,

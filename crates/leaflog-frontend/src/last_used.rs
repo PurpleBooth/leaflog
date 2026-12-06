@@ -1,5 +1,5 @@
-//! The structured values logged last per action type, pre-filled by the
-//! entry draft (D167).
+//! The structured values logged last per action type, pre-filled by the entry
+//! draft.
 
 use std::collections::BTreeMap;
 

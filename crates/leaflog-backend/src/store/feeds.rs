@@ -1,4 +1,4 @@
-//! Feeding-schedule, frozen-plan and substrate-profile persistence (M6).
+//! Feeding-schedule, frozen-plan and substrate-profile persistence.
 
 use leaflog_core::feed::{
     ActualTimeline, DoseUnit, EcBands, FeedPlan, FeedPlanDay, FeedSchedule, FittedPhase,
@@ -356,7 +356,7 @@ pub fn fit_and_store(
     Ok(plan)
 }
 
-/// The one re-fit pipeline behind every plan write (D173).
+/// The one re-fit pipeline behind every plan write.
 ///
 /// The grow's assigned schedule fitted onto its forecast and stored;
 /// the stored plan cleared instead when the forecast is open-ended. A
@@ -385,7 +385,7 @@ pub fn fit_or_clear(
 /// Drops a grow's stored plan (header + day rows).
 ///
 /// Used by [`fit_or_clear`] when the timeline moves in a way the fit
-/// can no longer represent (D145): without a flip the forecast is
+/// can no longer represent: without a flip the forecast is
 /// open-ended, so no plan exists, and a deleted flip must not leave a
 /// stale flower-shaped plan. Runs in the caller's transaction.
 ///

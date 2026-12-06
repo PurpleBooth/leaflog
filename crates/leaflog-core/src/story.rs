@@ -44,9 +44,9 @@ pub struct StoryDay {
     pub temperature_unavailable_hours: Option<f64>,
     /// The same for the humidity sensor.
     pub humidity_unavailable_hours: Option<f64>,
-    /// The same for the light: hours its state is unknown, because the
-    /// device reported `unavailable` while the grow does not read
-    /// dead hours as off (D159), or no observation covers them.
+    /// The same for the light: hours its state is unknown, because the device
+    /// reported `unavailable` while the grow does not read dead hours as off,
+    /// or no observation covers them.
     pub light_unavailable_hours: Option<f64>,
     /// Measurements classified by light state, on then off.
     pub periods: [Period; 2],

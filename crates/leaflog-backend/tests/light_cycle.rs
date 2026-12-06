@@ -1,6 +1,5 @@
-//! Integration tests for the per-grow Light Cycle endpoints
-//! (ticket 05): get/put/delete with validation, reset-to-default and
-//! persistence across a backend restart.
+//! Integration tests for the per-grow Light Cycle endpoints: get/put/delete
+//! with validation, reset-to-default and persistence across a backend restart.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -490,8 +489,8 @@ async fn reject(client: &reqwest::Client, url: &str, body: &Value) -> (u16, Valu
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
-/// The light state the coach evaluated the tips for (the VPD wording
-/// is the frontend's, D195).
+/// The light state the coach evaluated the tips for (the VPD wording is the
+/// frontend's).
 fn coach_light_on(coach: &Value) -> bool {
     coach["light_on"]
         .as_bool()
@@ -504,10 +503,9 @@ fn hhmm(moment: time::OffsetDateTime) -> String {
     format!("{:02}:{:02}", moment.hour(), moment.minute())
 }
 
-/// Without a bound light entity the coach evaluates the grow's Light
-/// Cycle for "now": a cycle switched on ten minutes ago (one hour on,
-/// every lit phase) reads as lights on; rewinding it two hours reads
-/// as lights off (D096).
+/// Without a bound light entity the coach evaluates the grow's Light Cycle for
+/// "now": a cycle switched on ten minutes ago (one hour on, every lit phase)
+/// reads as lights on; rewinding it two hours reads as lights off.
 #[tokio::test]
 async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
     let base = spawn_memory().await;
@@ -561,9 +559,9 @@ async fn coach_asks_the_light_cycle_when_nothing_is_bound() {
     );
 }
 
-/// A bound light entity whose live state is unknown (the bridge is
-/// offline here) falls back to the newest auto-captured snapshot —
-/// which also beats a schedule that would say otherwise (D096).
+/// A bound light entity whose live state is unknown (the bridge is offline
+/// here) falls back to the newest auto-captured snapshot — which also beats a
+/// schedule that would say otherwise.
 #[tokio::test]
 async fn coach_reads_the_newest_snapshot_when_the_live_map_is_empty() {
     let db = Db::open_in_memory().unwrap();

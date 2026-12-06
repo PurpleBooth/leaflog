@@ -1,4 +1,4 @@
-//! Feeding-schedule, plan and substrate-profile API routes (M6).
+//! Feeding-schedule, plan and substrate-profile API routes.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;

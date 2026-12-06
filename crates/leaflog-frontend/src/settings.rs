@@ -1,7 +1,6 @@
-//! The settings screen (SPEC §6's language override and the other
-//! backend settings that had no control, D154). Loaded once, edited
-//! in place, saved as one body. Unset keys fall back to the backend
-//! defaults shown in the hints.
+//! The settings screen ('s language override and the other backend settings
+//! that had no control). Loaded once, edited in place, saved as one body. Unset
+//! keys fall back to the backend defaults shown in the hints.
 
 use leptos::prelude::*;
 use serde_json::{Value, json};

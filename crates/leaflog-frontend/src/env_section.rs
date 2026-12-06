@@ -1,19 +1,17 @@
-//! The Environment section on the grow page (env-section rework
-//! ticket 01): the live tiles as the top row, then the history charts
-//! in two groups — **Air** and **Root zone** — each under an
-//! uppercase micro-label header. One shared chart-window control in
-//! the section header drives every chart. The window choice persists
-//! per browser in localStorage. Ticket 02 groups the charts and joins
-//! them in one crosshair-synced connect group; ticket 03 closes the
-//! section with one quiet "not measured" card that chips every
-//! sensor role the grow has not bound yet, each chip linking into the
-//! existing binding flow. Ticket 05 folds the light story into the
-//! charts: a Day/Night strip under each time axis (the bound light's
-//! history, or the Light Cycle when no light is bound; D198) replaces
-//! the standalone Light card. Ticket 07 mounts the Root zone chart grid
-//! lazily — the charts wait for the group's first scroll into view
-//! (with an immediate-render fallback), while the group labels stay
-//! structural so the section's outline never flickers.
+//! The Environment section on the grow page (env-section rework): the live
+//! tiles as the top row, then the history charts in two groups — **Air** and
+//! **Root zone** — each under an uppercase micro-label header. One shared
+//! chart-window control in the section header drives every chart. The window
+//! choice persists per browser in localStorage. Groups the charts and joins
+//! them in one crosshair-synced connect group; closes the section with one
+//! quiet "not measured" card that chips every sensor role the grow has not
+//! bound yet, each chip linking into the existing binding flow. Folds the light
+//! story into the charts: a Day/Night strip under each time axis (the bound
+//! light's history, or the Light Cycle when no light is bound) replaces the
+//! standalone Light card. Mounts the Root zone chart grid lazily — the charts
+//! wait for the group's first scroll into view (with an immediate-render
+//! fallback), while the group labels stay structural so the section's outline
+//! never flickers.
 
 use std::collections::BTreeMap;
 
@@ -90,13 +88,12 @@ fn unbound_chart_roles(bindings: &BTreeMap<String, String>) -> Vec<Role> {
         .collect()
 }
 
-/// The section-header control: the shared 24h / 7d / 30d toggles,
-/// a reserved empty slot for the future whole-grow window (it holds
-/// the fourth button's width without drawing a disabled teaser, so
-/// that window's arrival never shifts the row), and the shared
-/// log-event marker toggle (ticket 04) — one switch hides or shows
-/// the event ticks on every chart at once. The marker choice stays
-/// per visit; only the window persists.
+/// The section-header control: the shared 24h / 7d / 30d toggles, a reserved
+/// empty slot for the future whole-grow window (it holds the fourth button's
+/// width without drawing a disabled teaser, so that window's arrival never
+/// shifts the row), and the shared log-event marker toggle — one switch hides
+/// or shows the event ticks on every chart at once. The marker choice stays per
+/// visit; only the window persists.
 #[component]
 fn HistoryWindowControl(window: RwSignal<String>, markers: RwSignal<bool>) -> impl IntoView {
     let i18n = use_i18n();
@@ -151,54 +148,47 @@ fn intersection_observer_available() -> bool {
         .is_some_and(|candidate| candidate.dyn_into::<js_sys::Function>().is_ok())
 }
 
-/// The lazy group's initial render state (ticket 07): with an
-/// observer the charts wait for the first intersection; without one
-/// there is nothing to wait for, so they render immediately — the
-/// fallback keeps the group readable on every browser.
+/// The lazy group's initial render state: with an observer the charts wait for
+/// the first intersection; without one there is nothing to wait for, so they
+/// render immediately — the fallback keeps the group readable on every browser.
 const fn initial_visible(observer_available: bool) -> bool {
     !observer_available
 }
 
-/// How much vertical space the lazy block reserves before its
-/// charts mount (ticket 07), so the section keeps its height while
-/// the fetches are still pending and the mount does not jump the
-/// page under the visitor. The values cover the stacked cards
-/// (mobile) and the two-row grid (`lg`); anything taller simply
-/// grows past the reservation when it mounts.
+/// How much vertical space the lazy block reserves before its charts mount, so
+/// the section keeps its height while the fetches are still pending and the
+/// mount does not jump the page under the visitor. The values cover the stacked
+/// cards (mobile) and the two-row grid (`lg`); anything taller simply grows
+/// past the reservation when it mounts.
 const fn reserved_block_height_class() -> &'static str {
     "min-h-[620px] lg:min-h-[480px]"
 }
 
-/// How long the lazy watch waits before it starts observing
-/// (ticket 07). The Air cards above the block render only once
-/// their first history fetch resolves, so the section grows by
-/// hundreds of pixels after first paint — a watch armed at mount
-/// sees the block "in view" on that short page and fires before any
-/// scroll happened. Arming after this delay lets that growth pass;
-/// a visitor who is already there when the watch arms still gets an
-/// immediate intersection, and on a network so slow that the growth
-/// outlasts the delay the block simply mounts a little early —
-/// once, as always.
+/// How long the lazy watch waits before it starts observing. The Air cards
+/// above the block render only once their first history fetch resolves, so the
+/// section grows by hundreds of pixels after first paint — a watch armed at
+/// mount sees the block "in view" on that short page and fires before any
+/// scroll happened. Arming after this delay lets that growth pass; a visitor
+/// who is already there when the watch arms still gets an immediate
+/// intersection, and on a network so slow that the growth outlasts the delay
+/// the block simply mounts a little early — once, as always.
 const LAZY_WATCH_ARM_DELAY_MS: i32 = 500;
 
-/// A lazily mounted block of the section (ticket 07): the Root zone
-/// chart grid renders only once its wrapper scrolls into view, so
-/// the first paint skips the three history fetches a visitor may
-/// never scroll to. The watch arms after
-/// [`LAZY_WATCH_ARM_DELAY_MS`] and the wrapper reserves its height
-/// meanwhile (see both constants for why), and keeps the reserve
-/// once the children are in: the chart grid renders nothing until
-/// its fetches answer, so the wrapper is the only thing holding the
-/// block's height through that wait. A block whose children hold
-/// their own height from the mount on passes `release_reserve`, and
-/// then the reserve leaves with the mount, so a block that turns out
-/// shorter than its reserve — a card whose sparklines all came back
-/// empty — takes its real height instead of keeping the hole. The
-/// block mounts once — the observer disconnects on the first
-/// intersection and never re-runs the work, whatever the scroll does
-/// afterwards. The group's label is deliberately not part of the
-/// block: the section's outline stays structural, so a visitor
-/// always sees what is coming, and the label is the natural scroll
+/// A lazily mounted block of the section: the Root zone chart grid renders only
+/// once its wrapper scrolls into view, so the first paint skips the three
+/// history fetches a visitor may never scroll to. The watch arms after
+/// [`LAZY_WATCH_ARM_DELAY_MS`] and the wrapper reserves its height meanwhile
+/// (see both constants for why), and keeps the reserve once the children are
+/// in: the chart grid renders nothing until its fetches answer, so the wrapper
+/// is the only thing holding the block's height through that wait. A block
+/// whose children hold their own height from the mount on passes
+/// `release_reserve`, and then the reserve leaves with the mount, so a block
+/// that turns out shorter than its reserve — a card whose sparklines all came
+/// back empty — takes its real height instead of keeping the hole. The block
+/// mounts once — the observer disconnects on the first intersection and never
+/// re-runs the work, whatever the scroll does afterwards. The group's label is
+/// deliberately not part of the block: the section's outline stays structural,
+/// so a visitor always sees what is coming, and the label is the natural scroll
 /// target.
 #[component]
 pub(crate) fn LazyCharts(
@@ -304,15 +294,14 @@ pub(crate) fn LazyCharts(
     }
 }
 
-/// The Environment section: the live tiles as its top row, then the
-/// history charts in two groups — Air and Root zone, each under its
-/// micro-label header — with one shared window control in the header
-/// that every chart follows. Every group chart joins the connect
-/// group, so a hover anywhere shows the crosshair on every chart at
-/// the same timestamp. Every chart carries the light story as a
-/// Day/Night strip under its time axis (ticket 05, D198) — observed
-/// light states when a light entity is bound, the Light Cycle
-/// otherwise — so the standalone Light card is gone.
+/// The Environment section: the live tiles as its top row, then the history
+/// charts in two groups — Air and Root zone, each under its micro-label header
+/// — with one shared window control in the header that every chart follows.
+/// Every group chart joins the connect group, so a hover anywhere shows the
+/// crosshair on every chart at the same timestamp. Every chart carries the
+/// light story as a Day/Night strip under its time axis — observed light states
+/// when a light entity is bound, the Light Cycle otherwise — so the standalone
+/// Light card is gone.
 #[component]
 pub fn EnvironmentSection(
     grow_id: String,
@@ -407,17 +396,15 @@ pub fn EnvironmentSection(
     }
 }
 
-/// The not-measured card (ticket 03): the section's quiet closing
-/// word on unbound roles. One compact card — quieter than the chart
-/// cards it follows — lists a chip for every sensor role the grow
-/// has not bound, and each chip is the bind affordance: an in-app
-/// link to the grow edit page, where the existing Entity bindings
-/// flow lives. The card appears only once the shared bindings
-/// response names at least one unbound role: in flight (or on a
-/// failed fetch) it renders nothing, so it never flashes and never
-/// claims a gap it cannot see. A dead binding is not unbound — its
-/// chart card stays with the degraded banner — so only key absence
-/// chips here. The bindings signal comes from the section (one
+/// The not-measured card: the section's quiet closing word on unbound roles.
+/// One compact card — quieter than the chart cards it follows — lists a chip
+/// for every sensor role the grow has not bound, and each chip is the bind
+/// affordance: an in-app link to the grow edit page, where the existing Entity
+/// bindings flow lives. The card appears only once the shared bindings response
+/// names at least one unbound role: in flight (or on a failed fetch) it renders
+/// nothing, so it never flashes and never claims a gap it cannot see. A dead
+/// binding is not unbound — its chart card stays with the degraded banner — so
+/// only key absence chips here. The bindings signal comes from the section (one
 /// fetch, shared with the reservation decision).
 #[component]
 fn NotMeasuredCard(

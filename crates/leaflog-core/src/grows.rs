@@ -1,8 +1,8 @@
-//! Grow and plant domain types (spec §4.2, §4.5).
+//! Grow and plant domain types.
 //!
-//! A grow groups plants, log entries and photos under one strain
-//! label and substrate, and carries the photoperiod and tolerance
-//! facts the recommendation engines read (D075).
+//! A grow groups plants, log entries and photos under one strain label and
+//! substrate, and carries the photoperiod and tolerance facts the
+//! recommendation engines read.
 
 use std::fmt;
 
@@ -11,9 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::Phase;
 use crate::actions::{ActionDetails, ActionType};
 
-/// Photoperiod behaviour of a plant (D075): a grow attribute — the
-/// recommendation engines read it from the grow, never from a strain
-/// record.
+/// Photoperiod behaviour of a plant: a grow attribute — the recommendation
+/// engines read it from the grow, never from a strain record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PhotoperiodType {
@@ -46,9 +45,8 @@ impl PhotoperiodType {
     }
 }
 
-/// A three-level environmental tolerance. These shift *alert
-/// thresholds* (spec §4.4), never the species rules. A grow attribute
-/// (D075): unset parses as [`Tolerance::Average`].
+/// A three-level environmental tolerance. These shift *alert thresholds*, never
+/// the species rules. A grow attribute: unset parses as [`Tolerance::Average`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tolerance {
@@ -85,12 +83,12 @@ impl Tolerance {
     }
 }
 
-/// The known substrates (spec §4.8). Anything else is a user-defined
-/// label; the UI offers these three plus a free-text field.
+/// The known substrates. Anything else is a user-defined label; the UI offers
+/// these three plus a free-text field.
 pub const SUBSTRATES: &[&str] = &["soil", "coco", "hydro"];
 
-/// Serde default for `dimmable` (D075): a lamp is dimmable unless the
-/// grower says otherwise.
+/// Serde default for `dimmable`: a lamp is dimmable unless the grower says
+/// otherwise.
 const fn default_true() -> bool {
     true
 }
@@ -128,60 +126,55 @@ pub struct Grow {
     pub id: String,
     /// User-chosen name, for example `NL closet run`.
     pub name: String,
-    /// The feed template fitted to this grow (spec §4.6/§4.15); copied
-    /// by reference. Absent JSON parses as `None`.
+    /// The feed template fitted to this grow (/); copied by reference. Absent
+    /// JSON parses as `None`.
     #[serde(default)]
     pub feed_schedule_id: Option<String>,
-    /// Planned vegetative weeks for photoperiods (spec §4.5): the
-    /// plan projects the flip until one is logged. Absent JSON parses
-    /// as `None`.
+    /// Planned vegetative weeks for photoperiods: the plan projects the flip
+    /// until one is logged. Absent JSON parses as `None`.
     #[serde(default)]
     pub planned_veg_weeks: Option<u8>,
-    /// Free-text strain label (D075): what this grow was grown from.
-    /// Labels the diary and groups yield history; never a
-    /// recommendation input. Absent JSON parses as empty.
+    /// Free-text strain label: what this grow was grown from. Labels the diary
+    /// and groups yield history; never a recommendation input. Absent JSON
+    /// parses as empty.
     #[serde(default)]
     pub strain_label: String,
-    /// Photoperiod behaviour (D075): flowers when light hours drop,
-    /// or by age regardless of light. Absent JSON parses as
+    /// Photoperiod behaviour: flowers when light hours drop, or by age
+    /// regardless of light. Absent JSON parses as
     /// [`PhotoperiodType::Photoperiod`].
     #[serde(default)]
     pub photoperiod: PhotoperiodType,
-    /// Heat tolerance level (D075); shifts the heat alert threshold.
-    /// Absent JSON parses as [`Tolerance::Average`].
+    /// Heat tolerance level; shifts the heat alert threshold. Absent JSON
+    /// parses as [`Tolerance::Average`].
     #[serde(default)]
     pub heat_tolerance: Tolerance,
-    /// Cold tolerance level (D075); shifts the cold alert threshold.
-    /// Absent JSON parses as [`Tolerance::Average`].
+    /// Cold tolerance level; shifts the cold alert threshold. Absent JSON
+    /// parses as [`Tolerance::Average`].
     #[serde(default)]
     pub cold_tolerance: Tolerance,
-    /// Light tolerance level (D075); shifts the light advice.
-    /// Absent JSON parses as [`Tolerance::Average`].
+    /// Light tolerance level; shifts the light advice. Absent JSON parses as
+    /// [`Tolerance::Average`].
     #[serde(default)]
     pub light_tolerance: Tolerance,
-    /// The lamp's measured wall watts (D075); `None` = unknown, and the lamp
-    /// advisor falls back to its default fixture. Absent JSON parses
-    /// as `None`.
+    /// The lamp's measured wall watts; `None` = unknown, and the lamp advisor
+    /// falls back to its default fixture. Absent JSON parses as `None`.
     #[serde(default)]
     pub real_watts: Option<f64>,
-    /// Whether the lamp's output is dimmable (D075). Absent JSON
-    /// parses as `true`.
+    /// Whether the lamp's output is dimmable. Absent JSON parses as `true`.
     #[serde(default = "default_true")]
     pub dimmable: bool,
-    /// The grow's Light Cycle override (spec §4.9): lights-on time and
-    /// hours-on per lit phase. `None` — or any `None` part inside —
-    /// falls back to the cited preset defaults
-    /// ([`crate::light_cycle::default_hours_on`]). Absent JSON parses
-    /// as `None`.
+    /// The grow's Light Cycle override: lights-on time and hours-on per lit
+    /// phase. `None` — or any `None` part inside — falls back to the cited
+    /// preset defaults ([`crate::light_cycle::default_hours_on`]). Absent JSON
+    /// parses as `None`.
     #[serde(default)]
     pub light_cycle: Option<crate::light_cycle::LightCycle>,
-    /// The grow's dead-light stance (spec §4.1, D159): when `true`,
-    /// the bound Light entity's dead HA states (`unavailable` /
-    /// `unknown`) read as lights-off at every interpretation site
-    /// (observed cycle, charts, corridors, coach) — for hardware
-    /// whose radio dies with the light off. The bindings view still
-    /// reports the entity's real health. Absent JSON parses as
-    /// `false` (today's read: a dead state is no reading).
+    /// The grow's dead-light stance: when `true`, the bound Light entity's dead
+    /// HA states (`unavailable` / `unknown`) read as lights-off at every
+    /// interpretation site (observed cycle, charts, corridors, coach) — for
+    /// hardware whose radio dies with the light off. The bindings view still
+    /// reports the entity's real health. Absent JSON parses as `false` (today's
+    /// read: a dead state is no reading).
     #[serde(default)]
     pub light_unavailable_as_off: bool,
     /// Substrate label: one of [`SUBSTRATES`] or a user-defined name.
@@ -204,31 +197,31 @@ pub struct Grow {
 pub struct GrowInput {
     /// User-chosen name.
     pub name: String,
-    /// The fitted feed template, copied by reference (spec §4.6).
+    /// The fitted feed template, copied by reference.
     #[serde(default)]
     pub feed_schedule_id: Option<String>,
-    /// Planned vegetative weeks for photoperiods (spec §4.5).
+    /// Planned vegetative weeks for photoperiods.
     #[serde(default)]
     pub planned_veg_weeks: Option<u8>,
-    /// Free-text strain label (D075); empty when unlabelled.
+    /// Free-text strain label; empty when unlabelled.
     #[serde(default)]
     pub strain_label: String,
-    /// Photoperiod behaviour (D075); defaults to photoperiod.
+    /// Photoperiod behaviour; defaults to photoperiod.
     #[serde(default)]
     pub photoperiod: PhotoperiodType,
-    /// Heat tolerance level (D075); defaults to average.
+    /// Heat tolerance level; defaults to average.
     #[serde(default)]
     pub heat_tolerance: Tolerance,
-    /// Cold tolerance level (D075); defaults to average.
+    /// Cold tolerance level; defaults to average.
     #[serde(default)]
     pub cold_tolerance: Tolerance,
-    /// Light tolerance level (D075); defaults to average.
+    /// Light tolerance level; defaults to average.
     #[serde(default)]
     pub light_tolerance: Tolerance,
-    /// The lamp's measured wall watts (D075); `None` = unknown.
+    /// The lamp's measured wall watts; `None` = unknown.
     #[serde(default)]
     pub real_watts: Option<f64>,
-    /// Whether the lamp is dimmable (D075); defaults to `true`.
+    /// Whether the lamp is dimmable; defaults to `true`.
     #[serde(default = "default_true")]
     pub dimmable: bool,
     /// Substrate label.
@@ -241,8 +234,8 @@ pub struct GrowInput {
     pub notes: Option<String>,
 }
 
-/// Why an input was rejected; the message is the detail the API
-/// returns with status 400 (D191).
+/// Why an input was rejected; the message is the detail the API returns with
+/// status 400.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputError {
     /// `name` is blank.
@@ -283,9 +276,8 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
-/// Parses a `YYYY-MM-DD` calendar date (leap-day aware) in that exact
-/// shape; a leading sign on the year is taken as the reader it
-/// replaces did (D191).
+/// Parses a `YYYY-MM-DD` calendar date (leap-day aware) in that exact shape; a
+/// leading sign on the year is taken as the reader it replaces did.
 fn parse_calendar_date(text: &str) -> Option<jiff::civil::Date> {
     let (sign, digits) = match text.as_bytes().first()? {
         b'-' => (-1, &text[1..]),
@@ -371,7 +363,7 @@ pub struct Plant {
     pub grow_id: String,
     /// User-chosen name, for example `NL #1`.
     pub name: String,
-    /// Harvest wet weight in grams (spec §4.14); `None` = not weighed.
+    /// Harvest wet weight in grams; `None` = not weighed.
     #[serde(default)]
     pub wet_g: Option<f64>,
     /// Harvest dry weight in grams; `None` = not weighed.
@@ -391,7 +383,7 @@ pub struct Plant {
 pub struct PlantInput {
     /// User-chosen name.
     pub name: String,
-    /// Harvest weights in grams (spec §4.14); `None` on plain plants.
+    /// Harvest weights in grams; `None` on plain plants.
     #[serde(default)]
     pub wet_g: Option<f64>,
     /// Harvest dry weight in grams.
@@ -435,9 +427,8 @@ impl PlantInput {
     }
 }
 
-/// A grow's yield summary (spec §4.14): totals, per-plant breakdown
-/// and the wet→dry ratio. All grams; a total is `None` when no plant
-/// carries that weight.
+/// A grow's yield summary: totals, per-plant breakdown and the wet→dry ratio.
+/// All grams; a total is `None` when no plant carries that weight.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct YieldSummary {
     /// The grow the summary belongs to.
@@ -482,8 +473,8 @@ impl YieldSummary {
     }
 }
 
-/// One action-log entry (spec §4.2). Phase and grow day are filled by
-/// the backend from the grow start and the logged flip/harvest events.
+/// One action-log entry. Phase and grow day are filled by the backend from the
+/// grow start and the logged flip/harvest events.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionEntry {
     /// ULID.
@@ -535,7 +526,7 @@ impl ActionInput {
     /// Checks the entry the way the API does, reporting the first
     /// broken rule: a phase change without a target phase, an input
     /// or runoff pH outside 0..=14. `occurred_at` is read by the API
-    /// before this runs (D191).
+    /// before this runs.
     ///
     /// # Errors
     ///
@@ -579,8 +570,8 @@ impl ActionInput {
     }
 }
 
-/// One stored photo (spec §4.3). Original and thumbnail bytes live on
-/// disk under the photo store; this row is the metadata.
+/// One stored photo. Original and thumbnail bytes live on disk under the photo
+/// store; this row is the metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Photo {
     /// ULID.

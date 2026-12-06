@@ -1,4 +1,4 @@
-//! Action-log persistence (spec §4.2).
+//! Action-log persistence.
 
 use leaflog_core::Phase;
 use leaflog_core::actions::{ActionDetails, ActionType};
@@ -238,7 +238,7 @@ pub fn delete(tx: &Transaction<'_>, id: &str) -> Result<(), StoreOrNotFound> {
 }
 
 /// The earliest grow day of the given action type in a grow, at or
-/// before `up_to_day`: the forecast actuals (D073) and the history
+/// before `up_to_day`: the forecast actuals and the history
 /// recommendation read these.
 ///
 /// # Errors
@@ -260,10 +260,10 @@ pub fn first_event_day(
 }
 
 /// The latest grow day of a Phase-change entry that moved the grow to
-/// `target_phase` (D073).
+/// `target_phase`.
 ///
 /// The pick is read from the row's `details`, never from its `phase`
-/// column: that column is a cache of the timeline's rule (D171) and
+/// column: that column is a cache of the timeline's rule and
 /// may name another phase for a pin the forecast clamps.
 ///
 /// # Errors

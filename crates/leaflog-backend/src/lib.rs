@@ -1,5 +1,5 @@
 //! Leaflog backend: the Axum server that hosts the ingress-correct SPA,
-//! the JSON API, and (from milestone M4) the Home Assistant Supervisor
+//! the JSON API, and (from milestone) the Home Assistant Supervisor
 //! link.
 //!
 //! # Ingress
@@ -231,7 +231,7 @@ const fn weeks(count: u64) -> std::time::Duration {
     std::time::Duration::from_secs(count * 7 * 24 * 60 * 60)
 }
 
-/// Runs the `migrate` subcommand (spec §3).
+/// Runs the `migrate` subcommand.
 ///
 /// `apply` applies pending migrations to the configured database
 /// (boot-time apply stays the normal path; this exists for standalone

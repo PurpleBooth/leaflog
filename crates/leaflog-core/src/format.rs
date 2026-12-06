@@ -1,11 +1,10 @@
-//! Locale-aware decimal number formatting (D123).
+//! Locale-aware decimal number formatting.
 //!
-//! Pure, dependency-free formatting for the two shipped locales:
-//! English groups thousands with a comma and separates decimals with a
-//! dot; German mirrors both. Rust's float formatting stays the rounding
-//! authority (`{:.N}` rounds half-to-even on exact binary ties); this
-//! module only moves separators and inserts grouping. No platform
-//! `Intl` — local-first.
+//! Pure, dependency-free formatting for the two shipped locales: English groups
+//! thousands with a comma and separates decimals with a dot; German mirrors
+//! both. Rust's float formatting stays the rounding authority (`{:.N}` rounds
+//! half-to-even on exact binary ties); this module only moves separators and
+//! inserts grouping. No platform `Intl` — local-first.
 
 /// The decimal separator and matching thousands grouping of one shipped
 /// locale.

@@ -1,10 +1,9 @@
 //! Leaflog frontend: a Leptos CSR single-page app.
 //!
-//! The router base is set at **runtime** from the ingress path the
-//! backend injects into the served `index.html`
-//! (`window.__LEAFLOG_BASE__`, plus a `<base href>`); all asset and API
-//! URLs are relative, so deep links and refreshes work under an
-//! arbitrary ingress prefix (verified by the M1 spike).
+//! The router base is set at **runtime** from the ingress path the backend
+//! injects into the served `index.html` (`window.__LEAFLOG_BASE__`, plus a
+//! `<base href>`); all asset and API URLs are relative, so deep links and
+//! refreshes work under an arbitrary ingress prefix (verified by the spike).
 
 #![warn(clippy::nursery)]
 #![deny(
@@ -142,13 +141,12 @@ pub(crate) fn non_empty(value: String) -> Option<String> {
     (!value.trim().is_empty()).then_some(value)
 }
 
-/// The shared inline error banner: renders while `error` holds a
-/// message, clears from the tree when it is `None`. Retry reloads
-/// the page in place — a bare `location.reload()`, no URL is built,
-/// so the ingress prefix survives; dismiss clears the signal. Both
-/// buttons are `min-h-11` targets. Lived in the equipment module
-/// before the catalogue left (D078); every data page imports it
-/// from the crate root now.
+/// The shared inline error banner: renders while `error` holds a message,
+/// clears from the tree when it is `None`. Retry reloads the page in place — a
+/// bare `location.reload`, no URL is built, so the ingress prefix survives;
+/// dismiss clears the signal. Both buttons are `min-h-11` targets. Lived in the
+/// equipment module before the catalogue left; every data page imports it from
+/// the crate root now.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub(crate) fn ErrorIf(error: RwSignal<Option<String>>) -> impl IntoView {
@@ -206,10 +204,10 @@ pub(crate) fn locale_from_tag(tag: &str) -> Option<Locale> {
     }
 }
 
-/// Maps one shipped [`Locale`] onto its decimal style (D123): German
-/// writes comma decimals with dot grouping, English dot decimals with
-/// comma grouping. The single mapping site — every formatter takes the
-/// style from here instead of re-deciding per call site.
+/// Maps one shipped [`Locale`] onto its decimal style: German writes comma
+/// decimals with dot grouping, English dot decimals with comma grouping. The
+/// single mapping site — every formatter takes the style from here instead of
+/// re-deciding per call site.
 #[must_use]
 pub(crate) const fn decimal_style(locale: Locale) -> leaflog_core::format::DecimalStyle {
     match locale {
@@ -226,11 +224,10 @@ pub(crate) fn presentation_units() -> Signal<leaflog_core::units::UnitSystem> {
     )
 }
 
-/// Applies the backend half of the locale chain (D112): the Home
-/// Assistant user language (`GET api/locale`) wins over the browser
-/// locale, which the i18n context has already resolved from the
-/// navigator; English stays the default when neither maps to a
-/// shipped catalog.
+/// Applies the backend half of the locale chain: the Home Assistant user
+/// language (`GET api/locale`) wins over the browser locale, which the i18n
+/// context has already resolved from the navigator; English stays the default
+/// when neither maps to a shipped catalog.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 fn LocaleChain() -> impl IntoView {
@@ -276,16 +273,15 @@ pub fn App() -> impl IntoView {
     }
 }
 
-/// Header and footer chrome with the route outlet between; lives
-/// under the i18n provider so the nav labels translate. The main
-/// landmark supplies the same top and bottom spacing for every route.
+/// Header and footer chrome with the route outlet between; lives under the i18n
+/// provider so the nav labels translate. The main landmark supplies the same
+/// top and bottom spacing for every route.
 ///
-/// Two-row bench bar (nav rework, 2026-11-22): the brand is itself the
-/// home link — `/` is the Grows page (D202) — and the three section
-/// links (Grows · Schedules · Settings) run full-width beneath it, so
-/// the bar never wraps awkwardly on phones. The active page is
-/// marked by the aria-current underline (DESIGN.md Navigation), never
-/// by colour alone.
+/// Two-row bench bar (nav rework, 2026-11-22): the brand is itself the home
+/// link — `/` is the Grows page — and the three section links (Grows ·
+/// Schedules · Settings) run full-width beneath it, so the bar never wraps
+/// awkwardly on phones. The active page is marked by the aria-current underline
+/// (DESIGN.md Navigation), never by colour alone.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 fn AppShell() -> impl IntoView {
@@ -376,12 +372,11 @@ fn AppFooter() -> impl IntoView {
     }
 }
 
-/// The route table (D124): `#[cfg]` cannot sit on a view element, and
-/// an interpolated `{expr}` child of `<Routes>` is forced through
-/// `IntoRender` by the view macro, so a helper cannot inject a single
-/// route tuple. The whole segment is therefore cfg-paired: debug
-/// builds keep the M1 spike deep link; release builds drop the
-/// segment, and `/spike` falls to the fallback.
+/// The route table: `#[cfg]` cannot sit on a view element, and an interpolated
+/// `{expr}` child of `<Routes>` is forced through `IntoRender` by the view
+/// macro, so a helper cannot inject a single route tuple. The whole segment is
+/// therefore cfg-paired: debug builds keep the spike deep link; release builds
+/// drop the segment, and `/spike` falls to the fallback.
 #[cfg(debug_assertions)]
 fn routes() -> impl IntoView {
     let i18n = use_i18n();
@@ -400,7 +395,7 @@ fn routes() -> impl IntoView {
     }
 }
 
-/// Release counterpart of [`routes`] (D124): no spike segment.
+/// Release counterpart of [`routes`]: no spike segment.
 #[cfg(not(debug_assertions))]
 fn routes() -> impl IntoView {
     let i18n = use_i18n();
@@ -418,8 +413,8 @@ fn routes() -> impl IntoView {
     }
 }
 
-/// Deep-link target proving router navigation and refreshes work under
-/// the runtime base (kept from the M1 spike). Debug builds only (D124).
+/// Deep-link target proving router navigation and refreshes work under the
+/// runtime base (kept from the spike). Debug builds only.
 #[component]
 #[cfg(debug_assertions)]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md

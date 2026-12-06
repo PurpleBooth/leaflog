@@ -117,7 +117,7 @@ fn base_script_tag(base: &IngressPath) -> String {
 /// Content-Security-Policy header value for the served SPA shell.
 ///
 /// The app lives on Home Assistant's origin, where Leaflog XSS would be
-/// HA XSS (docs/THREAT-MODEL.md §2), so the shell bounds what any
+/// HA XSS (docs/THREAT-MODEL.md), so the shell bounds what any
 /// injected markup can do. Every directive allows exactly what the
 /// Trunk-built app and the ingress injection load:
 ///
@@ -146,7 +146,7 @@ fn base_script_tag(base: &IngressPath) -> String {
 ///
 /// No `frame-ancestors` on purpose: HA's ingress panel frames the app
 /// from the HA page, and remote-UI proxy setups must not be bricked by
-/// guesswork; see docs/DECISIONS.md D040.
+/// guesswork.
 #[must_use]
 pub fn content_security_policy(base: &IngressPath, template: &str) -> String {
     use base64::Engine as _;

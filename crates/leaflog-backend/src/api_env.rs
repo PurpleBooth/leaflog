@@ -1,6 +1,5 @@
-//! Environment, lamp advisor and phase coach API routes (M7). All
-//! engine inputs are grow attributes (D075) — no strain record or
-//! space equipment is consulted.
+//! Environment, lamp advisor and phase coach API routes. All engine inputs are
+//! grow attributes — no strain record or space equipment is consulted.
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -29,11 +28,11 @@ pub fn router() -> Router<AppState> {
 /// The environment snapshot for a grow.
 #[derive(Debug, Clone, Serialize)]
 pub struct EnvSnapshot {
-    /// Per-binding drift status (spec §4.1): a binding whose entity is
-    /// unavailable is reported here so the UI marks the dead tile and
-    /// offers the rebind affordance instead of silently missing data.
+    /// Per-binding drift status: a binding whose entity is unavailable is
+    /// reported here so the UI marks the dead tile and offers the rebind
+    /// affordance instead of silently missing data.
     pub bindings: Vec<BindingStatus>,
-    /// The same status for every Reference reading (D196).
+    /// The same status for every Reference reading.
     pub references: Vec<BindingStatus>,
     /// Air temperature, °C (from bound sensor; None when offline).
     pub temperature_c: Option<f64>,
@@ -45,8 +44,8 @@ pub struct EnvSnapshot {
     pub vpd_band: (f64, f64),
     /// The RH window that keeps VPD in band.
     pub rh_window: (f64, f64),
-    /// Temperature alert thresholds (shifted by the grow's heat and
-    /// cold tolerance, D075).
+    /// Temperature alert thresholds (shifted by the grow's heat and cold
+    /// tolerance).
     pub thresholds: TempThresholds,
     /// Current phase label.
     pub phase: String,
@@ -92,8 +91,8 @@ async fn grow_env(
     Ok(Json(response))
 }
 
-/// Computes a grow's environment snapshot (shared by the env route and
-/// the §4.9 alert evaluator).
+/// Computes a grow's environment snapshot (shared by the env route and the
+/// alert evaluator).
 pub(crate) fn snapshot(
     conn: &rusqlite::Connection,
     id: &str,
@@ -241,19 +240,18 @@ pub struct CoachResponse {
     pub light_on: bool,
 }
 
-/// Reads one raw light state the way the chart staircase does:
-/// `"on"` (any case) is lit, `"off"` is dark, and a numeric state
-/// counts as lit by the core rule — any positive value, D093.
-/// Anything else is unknown — except a dead entity
-/// (`unavailable`/`unknown`) under the grow's dead-light stance,
-/// which reads as dark (D159).
+/// Reads one raw light state the way the chart staircase does: `"on"` (any
+/// case) is lit, `"off"` is dark, and a numeric state counts as lit by the core
+/// rule — any positive value. Anything else is unknown — except a dead entity
+/// (`unavailable`/`unknown`) under the grow's dead-light stance, which reads as
+/// dark.
 fn light_state_is_on(state: &str, dead_light_as_off: bool) -> Option<bool> {
     crate::ha::Reading::parse(state)
         .light_value(dead_light_as_off)
         .map(leaflog_core::light_timeline::light_value_is_on)
 }
 
-/// Resolves the coach's light state at call time (spec §4.9, D096):
+/// Resolves the coach's light state at call time:
 ///
 /// 1. **A bound light entity's latest known state wins.** The live
 ///    entity map first (the WebSocket subscription's current
@@ -264,10 +262,9 @@ fn light_state_is_on(state: &str, dead_light_as_off: bool) -> Option<bool> {
 ///    schedule is evaluated for "now"** (also the whole answer when
 ///    nothing is bound).
 /// 3. **No source at all keeps the lights-on assumption** — the same
-///    convention the stepped corridors use for an unknown state
-///    (D094), and the only reading available in the unlit phases.
+///    convention the stepped corridors use for an unknown state, and the only reading available in the unlit phases.
 ///
-/// The grow's dead-light stance (D159) applies to the first two
+/// The grow's dead-light stance applies to the first two
 /// steps only: a dead bound light reads as off instead of unknown,
 /// so the resolution stops there instead of falling through.
 ///

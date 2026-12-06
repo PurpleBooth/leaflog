@@ -1,11 +1,10 @@
-//! The observed Light Cycle reality (grow-page rework, ticket 03).
+//! The observed Light Cycle reality.
 //!
-//! The light-cycle GET derives what the grow's bound light entity
-//! actually does from the same HA history the charts read: the lit
-//! share of the observed span for hours-on, each local day's first
-//! lit start for the on-time (leaflog-core `observed_cycle`, D102).
-//! Computed lazily per request with a short-lived cache that a
-//! binding change invalidates; there is no background job.
+//! The light-cycle GET derives what the grow's bound light entity actually does
+//! from the same HA history the charts read: the lit share of the observed span
+//! for hours-on, each local day's first lit start for the on-time (leaflog-core
+//! `observed_cycle`). Computed lazily per request with a short-lived cache that
+//! a binding change invalidates; there is no background job.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

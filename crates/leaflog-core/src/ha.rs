@@ -1,8 +1,8 @@
-//! The live Home Assistant wire types (D188): one entity's state,
-//! its classified reading and the shared snapshot.
+//! The live Home Assistant wire types: one entity's state, its classified
+//! reading and the shared snapshot.
 //!
-//! The backend serializes them and the frontend deserializes the
-//! same definitions (D174).
+//! The backend serializes them and the frontend deserializes the same
+//! definitions.
 
 use std::collections::BTreeMap;
 
@@ -104,8 +104,8 @@ impl Reading {
         }
     }
 
-    /// The reading under the grow's dead-light stance (D159): a dead
-    /// light reads as off when the grow says so.
+    /// The reading under the grow's dead-light stance: a dead light reads as
+    /// off when the grow says so.
     #[must_use]
     pub const fn under_stance(self, dead_light_as_off: bool) -> Self {
         match self {

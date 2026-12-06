@@ -1,25 +1,24 @@
-//! SQLite storage: a single-connection database guarded for blocking
-//! access, plus schema migrations run by [refinery] (spec §3, D048).
+//! SQLite storage: a single-connection database guarded for blocking access,
+//! plus schema migrations run by [refinery].
 //!
 //! Migration files live in the crate's `migrations/` directory and are
-//! discovered at compile time — adding a `V<n>__<name>.sql` file is the
-//! whole workflow (`just migrate new <name>` creates it). Each file
-//! applies in its own transaction; the applied history in
-//! `refinery_schema_history` is checksum-verified against the embedded
-//! set on every open, and a divergent, gapped, or newer-than-binary
-//! history refuses to start — as does a file whose `PRAGMA quick_check`
-//! does not answer `ok` (D169).
+//! discovered at compile time — adding a `V<n>__<name>.sql` file is the whole
+//! workflow (`just migrate new <name>` creates it). Each file applies in its
+//! own transaction; the applied history in `refinery_schema_history` is
+//! checksum-verified against the embedded set on every open, and a divergent,
+//! gapped, or newer-than-binary history refuses to start — as does a file whose
+//! `PRAGMA quick_check` does not answer `ok`.
 //!
-//! Databases from the earlier hand-rolled runner (D001, table
-//! `schema_migrations`) are adopted once: the versions recorded there
-//! are marked applied via refinery's fake-version target and the legacy
-//! table is dropped — the SQL files themselves never changed, so the
-//! embedded checksums describe exactly what those databases contain.
+//! Databases from the earlier hand-rolled runner (table `schema_migrations`)
+//! are adopted once: the versions recorded there are marked applied via
+//! refinery's fake-version target and the legacy table is dropped — the SQL
+//! files themselves never changed, so the embedded checksums describe exactly
+//! what those databases contain.
 //!
-//! Per `docs/DECISIONS.md` (D001) access goes through `rusqlite`, run
-//! on Tokio's blocking pool via [`Db::with`]. The app is single-user,
-//! so one connection is plenty; it is opened at `/data/leaflog.db`
-//! inside Home Assistant (see [`crate::Config`]).
+//! Per `docs/DECISIONS.md` access goes through `rusqlite`, run on Tokio's
+//! blocking pool via [`Db::with`]. The app is single-user, so one connection is
+//! plenty; it is opened at `/data/leaflog.db` inside Home Assistant (see
+//! [`crate::Config`]).
 //!
 //! [refinery]: https://crates.io/crates/refinery
 
@@ -30,9 +29,9 @@ use refinery::Target;
 use rusqlite::{Connection, Transaction};
 use tracing::{error, info, warn};
 
-/// The embedded SQL migration set (refinery; spec §3). The macro
-/// collects every `migrations/V<n>__<name>.sql` file at compile time;
-/// `embedded::migrations::runner()` serves it.
+/// The embedded SQL migration set (refinery). The macro collects every
+/// `migrations/V<n>__<name>.sql` file at compile time;
+/// `embedded::migrations::runner` serves it.
 // The refinery macro generates the inner module and function; they carry
 // no doc comments of their own (see docs/DECISIONS.md D048).
 #[allow(missing_docs)]
@@ -43,8 +42,8 @@ pub mod embedded {
 /// The applied-history table refinery maintains.
 const HISTORY_TABLE: &str = "refinery_schema_history";
 
-/// The pre-refinery runner's history table (D001), adopted and dropped
-/// on first open with the new runner.
+/// The pre-refinery runner's history table, adopted and dropped on first open
+/// with the new runner.
 const LEGACY_HISTORY_TABLE: &str = "schema_migrations";
 
 /// A storage-layer error.
@@ -61,8 +60,8 @@ pub enum StoreError {
     /// does not know).
     #[error("migration error: {0}")]
     Migration(String),
-    /// `PRAGMA quick_check` did not answer `ok` at open (D169): the
-    /// file is damaged and the app refuses to touch it further.
+    /// `PRAGMA quick_check` did not answer `ok` at open: the file is damaged
+    /// and the app refuses to touch it further.
     #[error("database integrity check failed: {0}")]
     Integrity(String),
     /// A stored timestamp does not parse, so a derived value (a grow
@@ -109,7 +108,7 @@ impl Db {
     /// Opens (creating parent directories and the file as needed) and
     /// migrates the database at `path`. A file that fails
     /// `PRAGMA quick_check` refuses to open; the WAL is checkpointed
-    /// once the migrations have run (D169).
+    /// once the migrations have run.
     ///
     /// # Errors
     ///
@@ -146,7 +145,6 @@ impl Db {
     /// mutex guard never crosses an `.await` — this method guarantees it
     /// by construction. A panic inside a closure surfaces as
     /// [`StoreError::Join`] for that call and never reaches later ones
-    /// (D169).
     ///
     /// # Errors
     ///
@@ -168,7 +166,7 @@ impl Db {
 
     /// Runs `f` inside one transaction: it commits when `f` returns
     /// `Ok`, and rolls back when `f` returns `Err` or panics. This is
-    /// the only place a transaction starts (D172); a store function
+    /// the only place a transaction starts; a store function
     /// that writes more than one row takes the [`Transaction`] it is
     /// handed.
     ///
@@ -194,8 +192,8 @@ impl Db {
         work.await.map_err(|e| E::from(StoreError::from(e)))?
     }
 
-    /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and logs the
-    /// `(busy, log, checkpointed)` row (D169).
+    /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and logs the `(busy, log,
+    /// checkpointed)` row.
     pub fn checkpoint_wal(&self) {
         checkpoint_wal(&lock(&self.0));
     }
@@ -237,15 +235,14 @@ fn open_connection(path: &Path) -> Result<Connection, StoreError> {
     Ok(Connection::open(path)?)
 }
 
-/// Locks the connection, recovering the guard after a poisoned lock
-/// (D169).
+/// Locks the connection, recovering the guard after a poisoned lock.
 fn lock(db: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     db.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Refuses a database file whose `PRAGMA quick_check` does not answer
-/// exactly `ok` (D169); every reported row — or the pragma's own
-/// failure — goes into the error.
+/// Refuses a database file whose `PRAGMA quick_check` does not answer exactly
+/// `ok`; every reported row — or the pragma's own failure — goes into the
+/// error.
 fn quick_check(conn: &Connection) -> Result<(), StoreError> {
     let check = || -> Result<Vec<String>, rusqlite::Error> {
         let mut statement = conn.prepare("PRAGMA quick_check")?;
@@ -320,13 +317,12 @@ fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Adopts the D001 runner's `schema_migrations` table: the versions it
-/// recorded are marked applied with the embedded names and checksums
-/// (the SQL files never changed, so the checksums describe exactly what
-/// those databases contain), and the legacy table is dropped. A no-op
-/// for databases refinery already tracks; the table is also dropped
-/// then, in case an adoption was interrupted between marking and
-/// dropping.
+/// Adopts the runner's `schema_migrations` table: the versions it recorded are
+/// marked applied with the embedded names and checksums (the SQL files never
+/// changed, so the checksums describe exactly what those databases contain),
+/// and the legacy table is dropped. A no-op for databases refinery already
+/// tracks; the table is also dropped then, in case an adoption was interrupted
+/// between marking and dropping.
 fn adopt_legacy_history(conn: &mut Connection) -> Result<(), StoreError> {
     let runner = embedded::migrations::runner();
     let embedded_count =

@@ -1,14 +1,13 @@
-//! The Light Cycle staircase (Light Cycle spec, ticket 07): the
-//! lights-on/off timeline a chart shades its nights by and steps its
-//! Target Band with, and the stepped corridor itself.
+//! The Light Cycle staircase (Light Cycle spec): the lights-on/off timeline a
+//! chart shades its nights by and steps its Target Band with, and the stepped
+//! corridor itself.
 //!
-//! Two sources, by precedence: the bound light entity's readings —
-//! each reading holds until the next — win wherever they exist, and
-//! the grow's Light Cycle schedule fills the stretch before the first
-//! reading, or the whole window when nothing is bound. The schedule
-//! anchors in the grow's canonical timezone and reads the phase in
-//! effect off the forecast windows. Pure: instants in, intervals out;
-//! the timeline observes reality and never actuates (ADR 0002).
+//! Two sources, by precedence: the bound light entity's readings — each reading
+//! holds until the next — win wherever they exist, and the grow's Light Cycle
+//! schedule fills the stretch before the first reading, or the whole window
+//! when nothing is bound. The schedule anchors in the grow's canonical timezone
+//! and reads the phase in effect off the forecast windows. Pure: instants in,
+//! intervals out; the timeline observes reality and never actuates (ADR 0002).
 
 use serde::{Deserialize, Serialize};
 
@@ -154,11 +153,11 @@ fn complete_off_periods(from_epoch: i64, to_epoch: i64, on_periods: &mut Vec<Lig
     *on_periods = complete;
 }
 
-/// Whether a light reading counts as lit (D093).
+/// Whether a light reading counts as lit.
 ///
-/// Any positive value is a lit fixture (a dimmer at 42 % is lit),
-/// exactly zero is dark. The one rule for every light reader — the
-/// chart staircase and the coach's raw-state parse share it.
+/// Any positive value is a lit fixture (a dimmer at 42 % is lit), exactly zero
+/// is dark. The one rule for every light reader — the chart staircase and the
+/// coach's raw-state parse share it.
 #[must_use]
 pub fn light_value_is_on(value: f64) -> bool {
     value > 0.0

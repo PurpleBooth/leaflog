@@ -1,8 +1,7 @@
-//! First-run onboarding wizard (spec §4.12, final two-step shape):
-//! bind sensors → plants (the grow's strain label and photoperiod sit
-//! inline, D075), ending with a first grow running. Every step can be
-//! skipped, the wizard gates nothing (all screens stay reachable), and
-//! dismissing it leaves the normal dashboard.
+//! First-run onboarding wizard (final two-step shape): bind sensors → plants
+//! (the grow's strain label and photoperiod sit inline), ending with a first
+//! grow running. Every step can be skipped, the wizard gates nothing (all
+//! screens stay reachable), and dismissing it leaves the normal dashboard.
 
 use std::collections::BTreeMap;
 

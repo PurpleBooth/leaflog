@@ -1,9 +1,9 @@
-//! The theme look (D181): every colour the charts draw with, read
-//! from the root element's theme variables with the light `leaflog`
-//! literals from `tailwind.css` as the fallbacks — one table for both.
-//! zrender parses only hex and `rgb()/rgba()/hsl()/hsla()` strings and
-//! silently drops anything else (D135), so a variable in a wider-gamut
-//! notation falls back to its literal instead of blanking a line.
+//! The theme look: every colour the charts draw with, read from the root
+//! element's theme variables with the light `leaflog` literals from
+//! `tailwind.css` as the fallbacks — one table for both. zrender parses only
+//! hex and `rgb/rgba/hsl/hsla` strings and silently drops anything else, so a
+//! variable in a wider-gamut notation falls back to its literal instead of
+//! blanking a line.
 
 use leaflog_core::Phase;
 
@@ -96,12 +96,11 @@ pub const fn phase_color(phase: Phase) -> &'static str {
     }
 }
 
-/// The colour grammar the chart renderer's own parser accepts: hex
-/// forms and the functional `rgb()/rgba()/hsl()/hsla()` notations
-/// (zrender has no `oklch()`/`color-mix()`/`lab()` support and
-/// silently skips unparseable strokes and fills). Anything else is
-/// rejected so an exotic adopted-theme format can never blank the
-/// charts — the literal takes over (D135).
+/// The colour grammar the chart renderer's own parser accepts: hex forms and
+/// the functional `rgb/rgba/hsl/hsla` notations (zrender has no
+/// `oklch`/`color-mix`/`lab` support and silently skips unparseable strokes and
+/// fills). Anything else is rejected so an exotic adopted-theme format can
+/// never blank the charts — the literal takes over.
 #[must_use]
 pub fn chart_safe_color(colour: &str) -> bool {
     let body = colour.trim().to_ascii_lowercase();

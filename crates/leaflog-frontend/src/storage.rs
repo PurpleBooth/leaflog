@@ -1,6 +1,6 @@
-//! The browser's localStorage keys the frontend owns (D179): one typed
-//! read and write per encoding, tolerant of a missing, locked-down or
-//! corrupt area — a value that cannot be read is the same as none.
+//! The browser's localStorage keys the frontend owns: one typed read and write
+//! per encoding, tolerant of a missing, locked-down or corrupt area — a value
+//! that cannot be read is the same as none.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -9,10 +9,9 @@ use serde::de::DeserializeOwned;
 /// wire contract the e2e suite reads back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageKey {
-    /// The last quick-add picks, most recent first, as the actions' wire
-    /// keys (D127).
+    /// The last quick-add picks, most recent first, as the actions' wire keys.
     QuickAddRecents,
-    /// The structured values logged last per action type (D167).
+    /// The structured values logged last per action type.
     QuickAddLast,
     /// The shared chart window as a bare wire label (`day` / `week` /
     /// `month`).

@@ -1,17 +1,15 @@
-//! History charts (spec §3): a series over the shaded recommended-band
-//! corridor, fed by the grow history endpoint, with rolling chart
-//! windows (24 h / 7 d / 30 d) owned by the Environment section's one
-//! shared control. Every card — the continuous-role lines (temperature,
-//! humidity, VPD, CO₂, light, soil moisture) and the pH/EC pair
-//! scatters — renders through `ECharts` (SVG renderer) via the
-//! option-builder seam, and every mounted chart joins one connect
-//! group so a hover anywhere shows the crosshair everywhere. The
-//! card-visibility rule: a role with
-//! no binding (or, for the pH/EC log-detail roles, no entries) renders
-//! no card at all. A dead binding is `bound: true`, so its card stays
-//! and the env dashboard's No-data banner names it. A bound role whose
-//! history fetch fails keeps its card too, in a degraded presentation
-//! naming the failure — only unbound and dataless roles hide.
+//! History charts: a series over the shaded recommended-band corridor, fed by
+//! the grow history endpoint, with rolling chart windows (24 h / 7 d / 30 d)
+//! owned by the Environment section's one shared control. Every card — the
+//! continuous-role lines (temperature, humidity, VPD, CO₂, light, soil
+//! moisture) and the pH/EC pair scatters — renders through `ECharts` (SVG
+//! renderer) via the option-builder seam, and every mounted chart joins one
+//! connect group so a hover anywhere shows the crosshair everywhere. The
+//! card-visibility rule: a role with no binding (or, for the pH/EC log-detail
+//! roles, no entries) renders no card at all. A dead binding is `bound: true`,
+//! so its card stays and the env dashboard's No-data banner names it. A bound
+//! role whose history fetch fails keeps its card too, in a degraded
+//! presentation naming the failure — only unbound and dataless roles hide.
 
 use crate::Locale;
 use crate::api;
@@ -311,13 +309,13 @@ pub(crate) fn WindowToggles(
     }
 }
 
-/// The `ECharts`-drawn chart (ticket 02): a stable container div plus a
-/// mount effect that feeds each loaded history response through the
-/// pure option builder and drives `window.echarts` (SVG renderer) over
-/// it. The axis and tooltip formatters are wasm closures handed to
-/// `ECharts` through `Closure::into_js_value`, so the JS side owns their
-/// lifetime and the GC reclaims them when the chart is disposed. No
-/// application JavaScript exists — `js_sys` carries every call.
+/// The `ECharts`-drawn chart: a stable container div plus a mount effect that
+/// feeds each loaded history response through the pure option builder and
+/// drives `window.echarts` (SVG renderer) over it. The axis and tooltip
+/// formatters are wasm closures handed to `ECharts` through
+/// `Closure::into_js_value`, so the JS side owns their lifetime and the GC
+/// reclaims them when the chart is disposed. No application JavaScript exists —
+/// `js_sys` carries every call.
 #[component]
 fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) -> impl IntoView {
     let container = NodeRef::<leptos::html::Div>::new();
@@ -437,17 +435,16 @@ fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
     });
 }
 
-/// One grow's day sparkline (D199; since D202 it rides a running
-/// grow's card on the Grows page): the Day mean line of the role's
-/// day history, the Reference reading's mean beside it and a hairline
-/// Day/Night strip under it, mounted through the same path as the big
-/// charts and hovering through the same tooltip. An optional caption
-/// (the role's tile label) sits above the picture. The history is
-/// fetched once when the component mounts; while the fetch is in
-/// flight the tile holds the mounted height so a row of sparklines
-/// keeps the card's layout, and a failed or empty fetch renders
-/// nothing at all — caption included — so a grow with nothing bound
-/// shows no row. Live pushes leave the picture alone.
+/// One grow's day sparkline (; since it rides a running grow's card on the
+/// Grows page): the Day mean line of the role's day history, the Reference
+/// reading's mean beside it and a hairline Day/Night strip under it, mounted
+/// through the same path as the big charts and hovering through the same
+/// tooltip. An optional caption (the role's tile label) sits above the picture.
+/// The history is fetched once when the component mounts; while the fetch is in
+/// flight the tile holds the mounted height so a row of sparklines keeps the
+/// card's layout, and a failed or empty fetch renders nothing at all — caption
+/// included — so a grow with nothing bound shows no row. Live pushes leave the
+/// picture alone.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub(crate) fn Sparkline(
@@ -554,13 +551,12 @@ pub(crate) fn Sparkline(
     }
 }
 
-/// The connect-group id the section's history charts share: hovering
-/// any chart moves the axis pointer and shows the role-scoped tooltip
-/// on every chart in the group at the same timestamp. The shared
-/// y-label gutter the option builder emits keeps the pixel broadcast
-/// aligned across the plots.
-/// The Light Cycle editor's preview (D201): one phase's planned day
-/// from the draft, rebuilt as the grower types.
+/// The connect-group id the section's history charts share: hovering any chart
+/// moves the axis pointer and shows the role-scoped tooltip on every chart in
+/// the group at the same timestamp. The shared y-label gutter the option
+/// builder emits keeps the pixel broadcast aligned across the plots. The Light
+/// Cycle editor's preview: one phase's planned day from the draft, rebuilt as
+/// the grower types.
 #[component]
 pub(crate) fn LightPreview(
     cycle: Memo<leaflog_core::light_cycle::LightCycle>,
@@ -1027,12 +1023,12 @@ fn tooltip_entry(entry: &JsValue) -> Option<TooltipEntry> {
     })
 }
 
-/// Lays the tooltip out (D193, D197, D198): the hovered time with its
-/// Day/Night word when the chart has a light timeline; then per entry
-/// the tent reading's mean and raw lines, the Reference reading's lines
-/// under its catalogue name, the pair's `Input: 6.3` lines (the stamp
-/// heads the tooltip now), and the bare event word for a marker tick —
-/// its y position is placement geometry, not a reading.
+/// Lays the tooltip out: the hovered time with its Day/Night word when the
+/// chart has a light timeline; then per entry the tent reading's mean and raw
+/// lines, the Reference reading's lines under its catalogue name, the pair's
+/// `Input: 6.3` lines (the stamp heads the tooltip now), and the bare event
+/// word for a marker tick — its y position is placement geometry, not a
+/// reading.
 #[must_use]
 pub fn render_tooltip(
     entries: &[TooltipEntry],

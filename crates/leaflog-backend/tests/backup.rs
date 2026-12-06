@@ -1,10 +1,9 @@
-//! Backup→restore integration test (spec §13, "Done means").
+//! Backup→restore integration test ("Done means").
 //!
-//! Creates data (DB rows + photo files), simulates a HA backup by
-//! copying the `/data` tree (DB + photos/originals; thumbnails are
-//! excluded by `backup_exclude`), then simulates a restore by
-//! rebuilding from the backup and proving data + photos survive while
-//! thumbnails regenerate.
+//! Creates data (DB rows + photo files), simulates a HA backup by copying the
+//! `/data` tree (DB + photos/originals; thumbnails are excluded by
+//! `backup_exclude`), then simulates a restore by rebuilding from the backup
+//! and proving data + photos survive while thumbnails regenerate.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

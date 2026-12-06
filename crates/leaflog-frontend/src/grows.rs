@@ -1,8 +1,7 @@
-//! Grows UI (spec §4.2, §4.3, §4.15): the Grows page — the app's home
-//! (D202): grow list/creation, the history band and each grow's accuracy
-//! and sparklines — and the grow detail page with the quick-add bar (D167),
-//! the entry draft it opens (D178), the timeline, plant management and the
-//! photo gallery (uploads ride the Foto form, D144).
+//! Grows UI: the Grows page — the app's home: grow list/creation, the history
+//! band and each grow's accuracy and sparklines — and the grow detail page with
+//! the quick-add bar, the entry draft it opens, the timeline, plant management
+//! and the photo gallery (uploads ride the Foto form).
 
 use crate::phase_pick::{self, picker_phases};
 use crate::quick_add::{QuickAddBar, QuickAddDialog, pickers};
@@ -41,12 +40,11 @@ use crate::ui::{CardTitle, Chip, EmptyState, Fact, FactGrid, UndoBanner};
 /// entry moves focus here.
 pub const PHASE_PICKER_ID: &str = "phase-picker";
 
-/// The Grows page — the app's home since D202 (it absorbed the former
-/// History page): the history summary band, one card per grow (running
-/// grows carry their day sparklines, every grow its plan accuracy and
-/// "start next run") and the yield aggregates below. Creating
-/// a grow stays a header action; with no grows at all the page is the
-/// onboarding wizard.
+/// The Grows page — the app's home since (it absorbed the former History page):
+/// the history summary band, one card per grow (running grows carry their day
+/// sparklines, every grow its plan accuracy and "start next run") and the yield
+/// aggregates below. Creating a grow stays a header action; with no grows at
+/// all the page is the onboarding wizard.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowsPage() -> impl IntoView {
@@ -205,8 +203,8 @@ pub fn GrowsPage() -> impl IntoView {
     }
 }
 
-/// The roles a running grow's card charts: the environment strip's
-/// five tiles, in strip order (D199, on the card since D202).
+/// The roles a running grow's card charts: the environment strip's five tiles,
+/// in strip order (on the card since).
 const SPARKLINE_ROLES: [Role; 5] = [
     Role::Temperature,
     Role::Humidity,
@@ -215,13 +213,12 @@ const SPARKLINE_ROLES: [Role; 5] = [
     Role::SoilMoisture,
 ];
 
-/// A running grow's day sparklines (D199, on the card since D202): the
-/// five charted roles side by side, each under its environment-tile
-/// label, mounted once the card scrolls into view (the landing opens
-/// with one card per grow, and five day-history requests per card
-/// below the fold are not worth a first paint). A role without a bound
-/// sensor or without a day of readings leaves an empty cell instead of
-/// a picture.
+/// A running grow's day sparklines (on the card since): the five charted roles
+/// side by side, each under its environment-tile label, mounted once the card
+/// scrolls into view (the landing opens with one card per grow, and five
+/// day-history requests per card below the fold are not worth a first paint). A
+/// role without a bound sensor or without a day of readings leaves an empty
+/// cell instead of a picture.
 #[component]
 fn RunningSparklines(grow_id: String) -> impl IntoView {
     let i18n = use_i18n();
@@ -352,8 +349,8 @@ pub fn GrowsRoute() -> impl IntoView {
     view! { <GrowDetail grow_id /> }
 }
 
-/// The grow overview page's bundle: one load cycle fetches all four
-/// requests and takes the first failure (D180).
+/// The grow overview page's bundle: one load cycle fetches all four requests
+/// and takes the first failure.
 #[derive(Debug, Clone)]
 struct Detail {
     grow: Grow,
@@ -375,12 +372,11 @@ impl Detail {
     }
 }
 
-/// The grow overview page: logging loop, environment (live tiles and
-/// history charts under one shared window control, env-section
-/// ticket 01), forecast, feed schedule, timeline, plants and the photo
-/// gallery (upload through the quick-add Foto form, D144).
-/// Configuration lives on the edit page (grow-page rework ticket 01),
-/// reached through the header's Edit control.
+/// The grow overview page: logging loop, environment (live tiles and history
+/// charts under one shared window control, env-section), forecast, feed
+/// schedule, timeline, plants and the photo gallery (upload through the
+/// quick-add Foto form). Configuration lives on the edit page, reached through
+/// the header's Edit control.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
@@ -658,10 +654,9 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
     }
 }
 
-/// The create/edit form fields for one grow (spec §4.2): identity,
-/// strain label, photoperiod, substrate, start date, status and
-/// notes. Used by the grows page (create) and the grow edit page
-/// (edit, grow-page rework ticket 01).
+/// The create/edit form fields for one grow: identity, strain label,
+/// photoperiod, substrate, start date, status and notes. Used by the grows page
+/// (create) and the grow edit page (edit, grow-page rework).
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowForm(draft: RwSignal<GrowInput>) -> impl IntoView {
@@ -1067,9 +1062,8 @@ fn clamp_int<T: TryFrom<i64>>(value: Option<f64>) -> Option<T> {
     value.and_then(|value| T::try_from(value.round() as i64).ok())
 }
 
-/// One row of the type's fact table as a form field: a textarea for
-/// text, a number input otherwise, both bound to the field through
-/// the draft's details (D177).
+/// One row of the type's fact table as a form field: a textarea for text, a
+/// number input otherwise, both bound to the field through the draft's details.
 fn fact_field(
     i18n: leptos_i18n::I18nContext<Locale>,
     units: Signal<leaflog_core::units::UnitSystem>,
@@ -1179,12 +1173,11 @@ pub fn empty_grow() -> GrowInput {
     }
 }
 
-/// Strips the backend-filled fields (id, grow, phase, grow day,
-/// timestamps) from a timeline entry, leaving exactly the
-/// [`ActionInput`] a fresh create would carry. Every input field is
-/// carried over verbatim, so an undo replay re-POSTs the same payload
-/// and the backend re-derives phase and grow day from the same
-/// `occurred_at` (docs/DECISIONS.md D126).
+/// Strips the backend-filled fields (id, grow, phase, grow day, timestamps)
+/// from a timeline entry, leaving exactly the [`ActionInput`] a fresh create
+/// would carry. Every input field is carried over verbatim, so an undo replay
+/// re-POSTs the same payload and the backend re-derives phase and grow day from
+/// the same `occurred_at` (docs/DECISIONS.md).
 #[must_use]
 pub fn entry_to_input(entry: &ActionEntry) -> ActionInput {
     ActionInput {

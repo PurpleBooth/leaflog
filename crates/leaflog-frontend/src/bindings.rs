@@ -1,9 +1,8 @@
-//! Entity bindings for one grow (grow-page rework ticket 01): the
-//! pickers for the seven binding roles, relocated from the overview's
-//! live panel to the grow edit page — the single home for binding
-//! setup. Onboarding step 1 (D078) picks the first bindings when a
-//! grow is created; everything after that happens here. Writes go to
-//! the unchanged bindings endpoint.
+//! Entity bindings for one grow: the pickers for the seven binding roles,
+//! relocated from the overview's live panel to the grow edit page — the single
+//! home for binding setup. Onboarding step 1 picks the first bindings when a
+//! grow is created; everything after that happens here. Writes go to the
+//! unchanged bindings endpoint.
 
 use std::collections::BTreeMap;
 
@@ -17,9 +16,8 @@ use crate::ui::CardTitle;
 use leaflog_core::role::Role;
 use leptos::prelude::*;
 
-/// The bindings endpoint's response: the role→entity map, the
-/// optional Reference readings (D196), and the grow's dead-light
-/// stance (D159).
+/// The bindings endpoint's response: the role→entity map, the optional
+/// Reference readings, and the grow's dead-light stance.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct BindingsView {
     /// The role→entity-id map the pickers edit.
@@ -44,9 +42,9 @@ pub struct EntityList {
     pub entities: Vec<serde_json::Value>,
 }
 
-/// The Entity bindings section of the grow edit page: one picker per
-/// role, and under it the optional Reference reading picker (D196). A
-/// change saves both maps immediately.
+/// The Entity bindings section of the grow edit page: one picker per role, and
+/// under it the optional Reference reading picker. A change saves both maps
+/// immediately.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl IntoView {

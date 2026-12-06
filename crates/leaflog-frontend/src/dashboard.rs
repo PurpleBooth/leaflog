@@ -1,4 +1,4 @@
-//! Environment, lamp and coach dashboard tiles (M7).
+//! Environment, lamp and coach dashboard tiles.
 
 use crate::ErrorIf;
 use crate::api::{ApiFailure, CoachTip, TipCode};
@@ -27,9 +27,9 @@ pub struct BindingStatus {
 /// The env snapshot from /api/grows/{id}/env.
 #[derive(Debug, Clone, Deserialize)]
 pub struct EnvSnapshot {
-    /// Per-binding drift status (spec §4.1).
+    /// Per-binding drift status.
     pub bindings: Vec<BindingStatus>,
-    /// The same status for every Reference reading (D196).
+    /// The same status for every Reference reading.
     #[serde(default)]
     pub references: Vec<BindingStatus>,
     /// Air temperature, °C.
@@ -168,10 +168,10 @@ fn length_range(
     )
 }
 
-/// One coach tip's lines from the catalogue, keyed by the tip's code
-/// (D195). A parameter the response does not carry (older responses,
-/// e2e mocks) falls back to the value the frontend computed itself
-/// before the wire carried parameters.
+/// One coach tip's lines from the catalogue, keyed by the tip's code. A
+/// parameter the response does not carry (older responses, e2e mocks) falls
+/// back to the value the frontend computed itself before the wire carried
+/// parameters.
 fn coach_tip_lines(
     locale: Locale,
     phase: Phase,
@@ -292,8 +292,8 @@ fn temperature_range(
     )
 }
 
-/// The phase coach card: the heading names the phase and every tip
-/// renders from the catalogue by its code (D195).
+/// The phase coach card: the heading names the phase and every tip renders from
+/// the catalogue by its code.
 #[component]
 #[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
 pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
@@ -327,19 +327,17 @@ pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
     }
 }
 
-/// The combined env + lamp + coach dashboard for one grow.
-/// One environment-strip tile: the uppercase micro-label, the big
-/// value and an optional quiet band footnote (the day sparklines
-/// moved to the Grows page's running-grow cards in D202). The tile is
-/// a wrapping flex row: the label and the warning mark share the
-/// first line, and the value/band carry `w-full` to force their own
-/// lines. The caller decides the
-/// tile recipe (plain [`ui::tile`] vs the live threshold colouring). A
-/// dead binding renders a small warning mark beside the label (spec
-/// §4.1's "no data, never in range", surfaced per tile since D146): the
-/// mark is a link to the grow edit page — where the binding flow lives
-/// — and its tooltip names the dead entity id, so the data the tile is
-/// missing stays one hover away.
+/// The combined env + lamp + coach dashboard for one grow. One
+/// environment-strip tile: the uppercase micro-label, the big value and an
+/// optional quiet band footnote (the day sparklines moved to the Grows page's
+/// running-grow cards in). The tile is a wrapping flex row: the label and the
+/// warning mark share the first line, and the value/band carry `w-full` to
+/// force their own lines. The caller decides the tile recipe (plain
+/// [`ui::tile`] vs the live threshold colouring). A dead binding renders a
+/// small warning mark beside the label ('s "no data, never in range", surfaced
+/// per tile since): the mark is a link to the grow edit page — where the
+/// binding flow lives — and its tooltip names the dead entity id, so the data
+/// the tile is missing stays one hover away.
 #[component]
 #[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
 pub(crate) fn EnvTile(
@@ -349,15 +347,15 @@ pub(crate) fn EnvTile(
     label: String,
     /// The merged or snapshot value, already formatted.
     value: String,
-    /// Optional corridor footnote under the value (D136).
+    /// Optional corridor footnote under the value.
     #[prop(optional)]
     band: Option<String>,
     /// The dead binding's entity id, when this tile's role is bound
     /// but its entity currently reports no data. `None` renders no
     /// mark — always passed (the strip computes it per role).
     dead_entity: Option<String>,
-    /// The role's live Reference reading, already formatted (D196);
-    /// `None` when no reference is bound or it reports nothing.
+    /// The role's live Reference reading, already formatted; `None` when no
+    /// reference is bound or it reports nothing.
     #[prop(optional_no_strip)]
     reference: Option<String>,
     /// Where the warning mark leads: the grow edit page, where the
@@ -403,7 +401,7 @@ pub(crate) fn EnvTile(
     }
 }
 
-/// The dashboard's three requests as one load cycle (D180).
+/// The dashboard's three requests as one load cycle.
 #[derive(Debug, Clone)]
 struct Dashboard {
     env: EnvSnapshot,

@@ -1,4 +1,4 @@
-//! Unit-aware display helpers (spec §2, "unit-aware" rule).
+//! Unit-aware display helpers ("unit-aware" rule).
 //!
 //! Storage uses canonical metric units. Convert at the HA sensor and
 //! presentation boundaries.
@@ -130,8 +130,8 @@ impl ReadingUnit {
         }
     }
 
-    /// Formats one reading in its unit and the locale's decimal
-    /// style (D123); the system only matters for temperature.
+    /// Formats one reading in its unit and the locale's decimal style; the
+    /// system only matters for temperature.
     #[must_use]
     pub fn format(self, value: f64, system: UnitSystem, style: DecimalStyle) -> String {
         match self {

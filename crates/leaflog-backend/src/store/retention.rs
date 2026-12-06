@@ -1,9 +1,8 @@
-//! Sensor-snapshot retention (spec §4.2).
+//! Sensor-snapshot retention.
 //!
-//! Auto-captured snapshots would accumulate forever, so a
-//! settings-configurable prune (default 24 months) thins old rows to
-//! at most one per hour, always keeping the first and last row of
-//! each day and every excursion-linked row.
+//! Auto-captured snapshots would accumulate forever, so a settings-configurable
+//! prune (default 24 months) thins old rows to at most one per hour, always
+//! keeping the first and last row of each day and every excursion-linked row.
 
 use rusqlite::Connection;
 
@@ -13,11 +12,11 @@ use crate::db::StoreError;
 /// The settings key holding the retention window in months.
 pub const RETENTION_SETTING: &str = "snapshot_retention_months";
 
-/// The default retention window (spec §4.2).
+/// The default retention window.
 pub const DEFAULT_RETENTION_MONTHS: u32 = 24;
 
-/// The smallest retention window the API accepts (audit D145): `0`
-/// would make the prune cutoff "now" and wipe all history.
+/// The smallest retention window the API accepts: `0` would make the prune
+/// cutoff "now" and wipe all history.
 pub const MIN_RETENTION_MONTHS: u32 = 1;
 
 /// Reads the configured retention window in months, floored at

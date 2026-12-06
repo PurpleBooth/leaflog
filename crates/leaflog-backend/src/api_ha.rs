@@ -1,6 +1,6 @@
-//! HA-related API routes (M4): entity list, history passthrough, the
-//! live SSE stream, per-grow sensor bindings, and auto-capture of
-//! bound sensors into log entries.
+//! HA-related API routes: entity list, history passthrough, the live SSE
+//! stream, per-grow sensor bindings, and auto-capture of bound sensors into log
+//! entries.
 
 use std::collections::BTreeMap;
 
@@ -34,7 +34,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Default, Deserialize)]
 struct EntitiesQuery {
     /// Keep only entities whose `device_class` attribute matches (the
-    /// sensor-item picker of spec §4.1 filters temperature/humidity).
+    /// sensor-item picker of filters temperature/humidity).
     device_class: Option<String>,
 }
 
@@ -115,17 +115,16 @@ async fn live_stream(
 }
 
 #[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
-/// The bindings endpoint's response: the role→entity map together
-/// with the grow's dead-light stance (D159), so the binding row's
-/// toggle renders one request after load.
+/// The bindings endpoint's response: the role→entity map together with the
+/// grow's dead-light stance, so the binding row's toggle renders one request
+/// after load.
 #[derive(Debug, serde::Serialize)]
 struct BindingsView {
     /// Role → Home Assistant entity id.
     bindings: BTreeMap<String, String>,
-    /// Role → entity id of its Reference reading (D196).
+    /// Role → entity id of its Reference reading.
     references: BTreeMap<String, String>,
-    /// Whether the bound Light entity's dead states read as
-    /// lights-off (spec §4.1, D159).
+    /// Whether the bound Light entity's dead states read as lights-off.
     light_unavailable_as_off: bool,
 }
 
@@ -228,9 +227,9 @@ async fn put_bindings(
     Ok(Json(view))
 }
 
-/// Captures the bound entities' live states into a log entry's
-/// snapshots (auto-capture, spec §4.2). Called by the action create
-/// path; failures never block the log entry.
+/// Captures the bound entities' live states into a log entry's snapshots
+/// (auto-capture). Called by the action create path; failures never block the
+/// log entry.
 pub async fn capture_into(state: &AppState, grow_id: &str, action_log_id: &str) {
     let live = state.ha.live_now();
     let db = state.db.clone();

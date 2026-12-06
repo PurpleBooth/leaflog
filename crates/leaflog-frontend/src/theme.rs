@@ -1,13 +1,12 @@
-//! Parent Home Assistant theme adoption (ticket 07, D100/D101).
+//! Parent Home Assistant theme adoption (/).
 //!
-//! Inside HA's ingress iframe the app reads the parent frontend's
-//! theme variables off the parent's root element, maps them onto the
-//! daisyUI semantic variables (the mapping itself is
-//! [`leaflog_core::theme::adopt`]), and re-applies them whenever the
-//! parent theme changes. Every step is fallible: a missing parent, a
-//! cross-origin parent, or an incomplete variable set silently leaves
-//! the built-in theme in place — the fallback is mandatory, not a
-//! user-visible state.
+//! Inside HA's ingress iframe the app reads the parent frontend's theme
+//! variables off the parent's root element, maps them onto the daisyUI semantic
+//! variables (the mapping itself is [`leaflog_core::theme::adopt`]), and
+//! re-applies them whenever the parent theme changes. Every step is fallible: a
+//! missing parent, a cross-origin parent, or an incomplete variable set
+//! silently leaves the built-in theme in place — the fallback is mandatory, not
+//! a user-visible state.
 
 use js_sys::Reflect;
 use leaflog_core::theme::{self, HaTheme};

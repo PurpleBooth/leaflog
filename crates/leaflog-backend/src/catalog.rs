@@ -1,24 +1,21 @@
-//! The backend message catalog (D112): a hand-rolled string catalog
-//! keyed by locale and message.
+//! The backend message catalog: a hand-rolled string catalog keyed by locale
+//! and message.
 //!
-//! It covers the environment-alert notification templates and the
-//! five standard error wrapper phrases (not found, bad request,
-//! conflict, internal error, service unavailable). The catalog is an
-//! exhaustive `match` over
-//! `(locale, message)` with `format!` interpolation — no runtime
-//! fetches, no new dependencies. EN↔DE key parity is compile-time: a
-//! message missing in one locale is a non-exhaustive-match build
-//! error, the backend analogue of the frontend catalogs' parity panic.
+//! It covers the environment-alert notification templates and the five standard
+//! error wrapper phrases (not found, bad request, conflict, internal error,
+//! service unavailable). The catalog is an exhaustive `match` over `(locale,
+//! message)` with `format!` interpolation — no runtime fetches, no new
+//! dependencies. EN↔DE key parity is compile-time: a message missing in one
+//! locale is a non-exhaustive-match build error, the backend analogue of the
+//! frontend catalogs' parity panic.
 //!
-//! The locale is the Home Assistant config `language` (D112) with
-//! English fallback for unsupported or absent tags. Two readers: the
-//! alert path reads the bridge's cached language, and the API error
-//! wrappers — whose response conversion has no state access — read
-//! the process-global language published by the same config fetch
-//! (one HA instance per process, so the language is app-wide; D113).
-//! Deep interpolated detail text (store errors, alert kinds, grow
-//! names) stays English by decision: the templates interpolate it
-//! as-is.
+//! The locale is the Home Assistant config `language` with English fallback for
+//! unsupported or absent tags. Two readers: the alert path reads the bridge's
+//! cached language, and the API error wrappers — whose response conversion has
+//! no state access — read the process-global language published by the same
+//! config fetch (one HA instance per process, so the language is app-wide).
+//! Deep interpolated detail text (store errors, alert kinds, grow names) stays
+//! English by decision: the templates interpolate it as-is.
 
 use std::sync::{PoisonError, RwLock};
 
@@ -45,9 +42,8 @@ impl Locale {
     }
 }
 
-/// One catalog message. The English detail payloads (alert kinds,
-/// grow names, store errors) ride inside the message and stay English
-/// by decision (D112).
+/// One catalog message. The English detail payloads (alert kinds, grow names,
+/// store errors) ride inside the message and stay English by decision.
 #[derive(Debug, Clone, Copy)]
 pub enum Message<'a> {
     /// The standard 404 wrapper.

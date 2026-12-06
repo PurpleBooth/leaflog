@@ -1,14 +1,14 @@
-//! Support plumbing for the browser-run component tests (D139):
-//! mounting views into a per-test container, stubbing `window.fetch`
-//! with scripted API responses, waiting for async renders, and small
-//! DOM helpers. All helpers are crate-private to the test tree.
+//! Support plumbing for the browser-run component tests: mounting views into a
+//! per-test container, stubbing `window.fetch` with scripted API responses,
+//! waiting for async renders, and small DOM helpers. All helpers are
+//! crate-private to the test tree.
 //!
 //! The fetch stub lives in a small JS snippet installed once per page
-//! (`window.__testApi`): it records `{method, url, body}` for every
-//! call and delegates the response to a Rust closure set per test.
-//! Request bodies of `web_sys::Request` objects (how gloo-net sends
-//! JSON POSTs) are drained through `new Response(request.body)`, so
-//! POST payloads are visible to the tests.
+//! (`window.__testApi`): it records `{method, url, body}` for every call and
+//! delegates the response to a Rust closure set per test. Request bodies of
+//! `web_sys::Request` objects (how gloo-net sends JSON POSTs) are drained
+//! through `new Response(request.body)`, so POST payloads are visible to the
+//! tests.
 
 use js_sys::{Array, Object, Reflect};
 use leptos::mount::mount_to;

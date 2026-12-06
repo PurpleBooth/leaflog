@@ -190,9 +190,9 @@ pub struct ProductDoses {
     /// The VEG column dose (repeated across the whole veg segment).
     #[serde(default)]
     pub veg: Option<Dose>,
-    /// One dose per flowering week, 0-based (index 0 = WK 1). A stored
-    /// schedule carries exactly `flower_weeks` cells (D173); a shorter
-    /// vector reads as "no dose" for the missing weeks.
+    /// One dose per flowering week, 0-based (index 0 = WK 1). A stored schedule
+    /// carries exactly `flower_weeks` cells; a shorter vector reads as "no
+    /// dose" for the missing weeks.
     #[serde(default)]
     pub flower: Vec<Option<Dose>>,
     /// The WATER tail dose (usually none: the tail is plain water).
@@ -295,11 +295,11 @@ impl FeedSchedule {
         Ok(())
     }
 
-    /// The first step of every write path (D173): trimmed texts, the
-    /// week count clamped to its valid range, blank-name products
-    /// dropped, and every product's flower cells padded with blank
-    /// doses or truncated to the week count. No dose value changes;
-    /// what this returns is what gets validated, fitted and stored.
+    /// The first step of every write path: trimmed texts, the week count
+    /// clamped to its valid range, blank-name products dropped, and every
+    /// product's flower cells padded with blank doses or truncated to the week
+    /// count. No dose value changes; what this returns is what gets validated,
+    /// fitted and stored.
     #[must_use]
     pub fn normalized(&self) -> Self {
         let flower_weeks = self.flower_weeks.clamp(1, Self::MAX_FLOWER_WEEKS);
@@ -673,8 +673,8 @@ pub fn this_week(days: &[FeedPlanDay], today: u16) -> Option<ThisWeek> {
     })
 }
 
-/// A substrate profile (spec §5.3, §4.8): pH, EC bands, watering
-/// style, flush length — all sourced, editable ranges.
+/// A substrate profile: pH, EC bands, watering style, flush length — all
+/// sourced, editable ranges.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubstrateProfile {
     /// Label: `soil`, `coco`, `hydro`, or a user-defined name.
@@ -691,8 +691,8 @@ pub struct SubstrateProfile {
     pub flush_days_max: u16,
     /// Runoff check frequency.
     pub runoff_check: String,
-    /// Seed EC bands per phase (µS/cm, from spec §5.3; contested —
-    /// the user should default to the lower half).
+    /// Seed EC bands per phase (µS/cm, from; contested — the user should
+    /// default to the lower half).
     pub ec_bands: EcBands,
     /// Source citation.
     pub source: String,
@@ -717,8 +717,8 @@ pub struct EcBands {
     pub flush: (u32, u32),
 }
 
-/// TDS meter scales (spec §5.3): the same solution reads different
-/// ppm on different scales. EC (µS/cm) is canonical; TDS is derived.
+/// TDS meter scales: the same solution reads different ppm on different scales.
+/// EC (µS/cm) is canonical; TDS is derived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TdsScale {
@@ -764,7 +764,7 @@ impl TdsScale {
     }
 }
 
-/// The built-in substrate presets (spec §5.3, sourced ranges).
+/// The built-in substrate presets (sourced ranges).
 #[must_use]
 pub fn substrate_presets() -> Vec<SubstrateProfile> {
     vec![

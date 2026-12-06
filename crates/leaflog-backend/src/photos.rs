@@ -1,11 +1,10 @@
-//! Photo storage pipeline (spec §4.3).
+//! Photo storage pipeline.
 //!
-//! Originals are rotated upright, then re-encoded without EXIF/GPS
-//! under `photos/originals/<grow>/`, WebP thumbnails under
-//! `photos/thumbnails/<grow>/` (the thumbnail tree is excluded from
-//! backups and regenerated on demand). `originals/` and `thumbnails/`
-//! are top-level so the app `backup_exclude` entry `photos/thumbnails`
-//! covers every grow at once.
+//! Originals are rotated upright, then re-encoded without EXIF/GPS under
+//! `photos/originals/<grow>/`, WebP thumbnails under
+//! `photos/thumbnails/<grow>/` (the thumbnail tree is excluded from backups and
+//! regenerated on demand). `originals/` and `thumbnails/` are top-level so the
+//! app `backup_exclude` entry `photos/thumbnails` covers every grow at once.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -15,13 +14,13 @@ use image::{DynamicImage, ImageEncoder as _, ImageFormat};
 /// Thumbnail edge length in pixels (aspect preserved).
 const THUMBNAIL_EDGE: u32 = 512;
 
-/// The longest accepted edge on either axis of an uploaded photo
-/// (threat-model R1, D169), enforced by the decoder's limits on every
-/// decode path — upload and thumbnail regeneration alike.
+/// The longest accepted edge on either axis of an uploaded photo (threat-model
+/// R1), enforced by the decoder's limits on every decode path — upload and
+/// thumbnail regeneration alike.
 const MAX_PHOTO_EDGE: u32 = 9504;
 
-/// The decoded pixel budget in MiB (D169): a 9504x6336 8-bit RGB
-/// decode is ~181 MB; 16-bit input at that size is rejected on purpose.
+/// The decoded pixel budget in MiB: a 9504x6336 8-bit RGB decode is ~181 MB;
+/// 16-bit input at that size is rejected on purpose.
 const MAX_DECODE_MIB: u64 = 256;
 
 /// JPEG re-encode quality for stripped originals.
@@ -188,7 +187,7 @@ impl PhotoStore {
     }
 
     /// Reads a thumbnail, regenerating it from the original when the
-    /// file is missing (backup restores skip thumbnails; spec §4.3).
+    /// file is missing (backup restores skip thumbnails).
     ///
     /// # Errors
     ///
@@ -307,7 +306,7 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage, PhotoError> {
     })
 }
 
-/// The decoder limits for every decode path (D169).
+/// The decoder limits for every decode path.
 fn decode_limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_PHOTO_EDGE);

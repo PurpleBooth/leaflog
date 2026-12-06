@@ -1,12 +1,10 @@
-//! The grow edit page (grow-page rework ticket 01): the single home
-//! for grow configuration — the grow form with its Advanced
-//! disclosure, the Entity bindings for all seven roles, the Light
-//! Cycle editor and the delete danger zone. The overview's header
-//! Edit control links here; saving or deleting returns to the
-//! overview. Nothing here actuates (ADR 0002): every write goes to
-//! the same endpoints the overview's old inline surfaces used.
-//! Leaving a dirty form asks first (D125); a clean form and a
-//! successful save never do.
+//! The grow edit page: the single home for grow configuration — the grow form
+//! with its Advanced disclosure, the Entity bindings for all seven roles, the
+//! Light Cycle editor and the delete danger zone. The overview's header Edit
+//! control links here; saving or deleting returns to the overview. Nothing here
+//! actuates (ADR 0002): every write goes to the same endpoints the overview's
+//! old inline surfaces used. Leaving a dirty form asks first; a clean form and
+//! a successful save never do.
 
 use leaflog_core::grows::{Grow, GrowInput, GrowStatus, PhotoperiodType, Tolerance};
 use leptos::prelude::*;
@@ -147,11 +145,10 @@ pub fn GrowEditRoute() -> impl IntoView {
     view! { <GrowEditPage grow_id /> }
 }
 
-/// The grow edit page. Loads the grow, hosts the form, the bindings,
-/// the Light Cycle editor and the danger zone. While the form is
-/// dirty, leaving it (nav links, Cancel, reload) asks first (D125);
-/// a clean form and a successful save never do, and the delete flow
-/// keeps its own confirmation.
+/// The grow edit page. Loads the grow, hosts the form, the bindings, the Light
+/// Cycle editor and the danger zone. While the form is dirty, leaving it (nav
+/// links, Cancel, reload) asks first; a clean form and a successful save never
+/// do, and the delete flow keeps its own confirmation.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {

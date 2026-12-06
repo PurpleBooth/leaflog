@@ -71,8 +71,8 @@ const CONNECT_LABEL_WIDTH: f64 = 96.0;
 /// word sits inside a 10 px block with a hairline of air above and
 /// below it.
 pub const STRIP_HEIGHT_PX: f64 = 10.0;
-/// The Day/Night strip's height under a sparkline (D199): a hairline
-/// with no room for a word, a hairline of air above it.
+/// The Day/Night strip's height under a sparkline: a hairline with no room for
+/// a word, a hairline of air above it.
 pub const SPARKLINE_STRIP_HEIGHT_PX: f64 = 3.0;
 /// The sparkline plot's bottom inset: the hairline strip plus the air
 /// above it.
@@ -80,22 +80,21 @@ const SPARKLINE_GRID_BOTTOM_PX: f64 = SPARKLINE_STRIP_HEIGHT_PX + 3.0;
 /// The strip's inset from the chart's bottom edge; the x tick labels
 /// take the 20 px beneath it.
 const STRIP_BOTTOM_PX: f64 = 24.0;
-/// The plot's bottom inset: the strip, a 4 px gap under the axis
-/// line, and the tick-label line beneath (D198). The e2e helpers
-/// read the same inset as the plot's lower edge.
+/// The plot's bottom inset: the strip, a 4 px gap under the axis line, and the
+/// tick-label line beneath. The e2e helpers read the same inset as the plot's
+/// lower edge.
 pub const GRID_BOTTOM_PX: f64 = 38.0;
 /// The x tick labels' offset from the axis line: clear of the strip
 /// (4 px gap + 10 px strip + 4 px air).
 const AXIS_LABEL_MARGIN_PX: f64 = 18.0;
-/// The narrowest block that still gets its Day/Night word: "Night"
-/// at the strip's 8 px font is about 24 px wide, plus air on both
-/// sides. Narrower blocks draw unlabelled — the block itself says
-/// which level it is (D198).
+/// The narrowest block that still gets its Day/Night word: "Night" at the
+/// strip's 8 px font is about 24 px wide, plus air on both sides. Narrower
+/// blocks draw unlabelled — the block itself says which level it is.
 const STRIP_LABEL_MIN_PX: f64 = 36.0;
 /// The strip words' font size in px (CSS px in the SVG).
 pub const STRIP_FONT_PX: f64 = 8.0;
-/// The faint raw line's opacity: the reading is visible under the
-/// smoothed main line without competing with it (D197).
+/// The faint raw line's opacity: the reading is visible under the smoothed main
+/// line without competing with it.
 pub const RAW_LINE_OPACITY: f64 = 0.35;
 /// The pair charts' main dots, px.
 pub const MAIN_DOT_PX: i64 = 8;
@@ -224,13 +223,12 @@ pub fn history_option(
     })
 }
 
-/// The option for one environment tile's sparkline (D199): the Day
-/// mean as the main line, the Reference reading's mean beside it when
-/// one is bound with points, over a bare plot — no axes, no raw line,
-/// no band wash, no markers — with a hairline Day/Night strip under
-/// it. The axis tooltip stays the big charts' formatter. An empty Day
-/// mean yields no series at all; `sparkline_is_empty` says so ahead
-/// of time so the caller can leave the tile bare.
+/// The option for one environment tile's sparkline: the Day mean as the main
+/// line, the Reference reading's mean beside it when one is bound with points,
+/// over a bare plot — no axes, no raw line, no band wash, no markers — with a
+/// hairline Day/Night strip under it. The axis tooltip stays the big charts'
+/// formatter. An empty Day mean yields no series at all; `sparkline_is_empty`
+/// says so ahead of time so the caller can leave the tile bare.
 #[must_use]
 pub fn sparkline_option(
     chart: &GrowHistory,
@@ -284,10 +282,9 @@ pub fn sparkline_option(
     })
 }
 
-/// Whether `sparkline_option` has a line to draw: the Day mean carries
-/// at least one point.
-/// The Light Cycle editor's planned day (D201): the draft's staircase
-/// over the Day/Night strip, nothing else.
+/// Whether `sparkline_option` has a line to draw: the Day mean carries at least
+/// one point. The Light Cycle editor's planned day: the draft's staircase over
+/// the Day/Night strip, nothing else.
 #[must_use]
 pub fn light_preview_option(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
     let (x_min, x_max) = window_bounds(chart);
@@ -357,14 +354,13 @@ pub fn window_is_empty(chart: &GrowHistory) -> bool {
         && chart.bands.is_empty()
 }
 
-/// Whether the loaded window holds no readings on either series —
-/// the main series or its pair (ticket 07). This is the card hint's
-/// question ("no readings in this window"), and the Target Bands
-/// never answer it: they ride every temperature, humidity, VPD and
-/// soil window regardless of data, so [`window_is_empty`] — the
-/// quiet-axis question, "nothing drawable" — is a stricter test
-/// the hint cannot key on. A banded window with zero readings keeps
-/// its labelled axis and still says the quiet is data, not breakage.
+/// Whether the loaded window holds no readings on either series — the main
+/// series or its pair. This is the card hint's question ("no readings in this
+/// window"), and the Target Bands never answer it: they ride every temperature,
+/// humidity, VPD and soil window regardless of data, so [`window_is_empty`] —
+/// the quiet-axis question, "nothing drawable" — is a stricter test the hint
+/// cannot key on. A banded window with zero readings keeps its labelled axis
+/// and still says the quiet is data, not breakage.
 #[must_use]
 pub fn series_is_empty(chart: &GrowHistory) -> bool {
     chart.series.points.is_empty()
@@ -374,10 +370,10 @@ pub fn series_is_empty(chart: &GrowHistory) -> bool {
             .is_none_or(|compare| compare.points.is_empty())
 }
 
-/// The light staircase as a line: width-2 accent stroke, the Target
-/// Band regions as `markArea`, and the staircase semantics — each
-/// value holds until the next reading's x, then jumps. The schedule
-/// is drawn as it is; nothing smooths it (D197).
+/// The light staircase as a line: width-2 accent stroke, the Target Band
+/// regions as `markArea`, and the staircase semantics — each value holds until
+/// the next reading's x, then jumps. The schedule is drawn as it is; nothing
+/// smooths it.
 fn step_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
     let raw = points_ms_data(&chart.series);
     let mut series = main_series(SeriesName::Readings, look, &raw);
@@ -385,12 +381,11 @@ fn step_series(chart: &GrowHistory, look: &ChartLook) -> serde_json::Value {
     series
 }
 
-/// A sensor role's lines (D197): the raw readings first — the same
-/// accent at one pixel and a third of the ink — then the smoothed
-/// main line over them, each with its wire id so the tooltip can tell
-/// them apart. The Target Band regions ride the main line. A main
-/// line without points (a response from before the mean existed)
-/// draws no second series.
+/// A sensor role's lines: the raw readings first — the same accent at one pixel
+/// and a third of the ink — then the smoothed main line over them, each with
+/// its wire id so the tooltip can tell them apart. The Target Band regions ride
+/// the main line. A main line without points (a response from before the mean
+/// existed) draws no second series.
 fn reference_series_name(locale: Locale, role: Role) -> String {
     td_string!(
         locale,
@@ -516,8 +511,8 @@ fn scatter_series(chart: &GrowHistory, look: &ChartLook, locale: Locale) -> Vec<
     series
 }
 
-/// One scatter series of the pH/EC pairs: the main dots at full size
-/// and the raw dots small and faint beneath them (D197).
+/// One scatter series of the pH/EC pairs: the main dots at full size and the
+/// raw dots small and faint beneath them.
 fn scatter(
     id: SeriesName,
     name: &str,
@@ -554,12 +549,11 @@ fn points_ms_data(series: &ChartSeries) -> Vec<(i64, f64)> {
         .collect()
 }
 
-/// The axis bounds: the raw series, the pair compare, the Reference
-/// reading and the band range padded 10 % — at least half a unit — so
-/// nothing touches the frame. The old SVG geometry used the same
-/// padding, and the compare series shares the scale (the runoff dots
-/// must never sit off-axis); the reference line stays on the same
-/// axis so the two readings compare at a glance (D196).
+/// The axis bounds: the raw series, the pair compare, the Reference reading and
+/// the band range padded 10 % — at least half a unit — so nothing touches the
+/// frame. The old SVG geometry used the same padding, and the compare series
+/// shares the scale (the runoff dots must never sit off-axis); the reference
+/// line stays on the same axis so the two readings compare at a glance.
 fn padded_range(chart: &GrowHistory) -> (f64, f64) {
     let mut values: Vec<f64> = chart
         .series
@@ -716,17 +710,16 @@ pub struct TooltipEntry {
     pub reading: f64,
 }
 
-/// The wire ids the option builder gives its own series — tokens
-/// `ECharts` hands back in the tooltip (`seriesId`), never displayed.
-/// Every series carries one so the tooltip routes by id, not by a
-/// displayed name: the Reference reading's displayed name is the
-/// catalogue's "<Role> · reference" (the legend line), the pairs'
-/// names are the catalogue's Input/Runoff, and `ECharts` fills
-/// synthetic `seriesN` names for unnamed series, which used to leak
-/// into the tooltip as a bogus prefix (D135). The markers travel under
-/// [`SeriesName::Events`] so the tooltip names the event instead of
-/// formatting the tick's placement y as a reading. The strip's id
-/// exists for the e2e selectors and debugging; its tooltip is off.
+/// The wire ids the option builder gives its own series — tokens `ECharts`
+/// hands back in the tooltip (`seriesId`), never displayed. Every series
+/// carries one so the tooltip routes by id, not by a displayed name: the
+/// Reference reading's displayed name is the catalogue's "<Role> · reference"
+/// (the legend line), the pairs' names are the catalogue's Input/Runoff, and
+/// `ECharts` fills synthetic `seriesN` names for unnamed series, which used to
+/// leak into the tooltip as a bogus prefix. The markers travel under
+/// [`SeriesName::Events`] so the tooltip names the event instead of formatting
+/// the tick's placement y as a reading. The strip's id exists for the e2e
+/// selectors and debugging; its tooltip is off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeriesName {
     /// The smoothed main line of a sensor chart (and the staircase).
@@ -793,15 +786,14 @@ pub struct StripPiece {
     pub on: bool,
 }
 
-/// The Day/Night strip as a `custom` series on the second grid
-/// (D198): one rectangle per Lights-On/Off Period, Night filled in
-/// the base-300 tone and Day left transparent, each carrying its
-/// Day/Night word when its block is at least `STRIP_LABEL_MIN_PX`
-/// wide at the laid-out plot width. The data rows are
-/// `[start_ms, end_ms, on, labelled]`; the wasm `renderItem` the
-/// component attaches draws them. The series is silent and kept out
-/// of the axis tooltip — the hover's own line says Day or Night
-/// instead. `None` without a light timeline.
+/// The Day/Night strip as a `custom` series on the second grid: one rectangle
+/// per Lights-On/Off Period, Night filled in the base-300 tone and Day left
+/// transparent, each carrying its Day/Night word when its block is at least
+/// `STRIP_LABEL_MIN_PX` wide at the laid-out plot width. The data rows are
+/// `[start_ms, end_ms, on, labelled]`; the wasm `renderItem` the component
+/// attaches draws them. The series is silent and kept out of the axis tooltip —
+/// the hover's own line says Day or Night instead. `None` without a light
+/// timeline.
 #[must_use]
 #[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64; see docs/DECISIONS.md
 pub fn strip_series(
@@ -1740,9 +1732,8 @@ mod tests {
         assert_eq!(region[1]["yAxis"].as_f64(), Some(25.0), "band bottom");
     }
 
-    /// A night segment and a day segment with the germ-phase VPD
-    /// ranges the backend emits (env-section ticket 06): different
-    /// ranges, stepping at the boundary.
+    /// A night segment and a day segment with the germ-phase VPD ranges the
+    /// backend emits (env-section): different ranges, stepping at the boundary.
     fn stepped_bands() -> Vec<BandSegment> {
         vec![
             BandSegment {

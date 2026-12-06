@@ -1,9 +1,8 @@
-//! The grow overview's feeding section: the fitted plan rendered
-//! from plan days alone (the schedule itself lives in the Schedules
-//! library; finished grows keep their frozen plan — ADR 0004).
-//! Without a plan the section hides behind one quiet row — or, when
-//! a schedule is assigned but its flowering window is not forecast
-//! yet (a photoperiod grow pre-flip), one pending card (D130).
+//! The grow overview's feeding section: the fitted plan rendered from plan days
+//! alone (the schedule itself lives in the Schedules library; finished grows
+//! keep their frozen plan — ADR 0004). Without a plan the section hides behind
+//! one quiet row — or, when a schedule is assigned but its flowering window is
+//! not forecast yet (a photoperiod grow pre-flip), one pending card.
 
 use leaflog_core::feed::{self, Dose, FeedPlan, FeedPlanDay, FeedSchedule, FittedPhase};
 use leaflog_core::format::DecimalStyle;
@@ -131,7 +130,7 @@ fn row_slot(day: &FeedPlanDay, cell_count: usize) -> Option<usize> {
     }
 }
 
-/// The feed section's requests as one load cycle (D180).
+/// The feed section's requests as one load cycle.
 #[derive(Debug, Clone)]
 struct FeedLoad {
     plan: Option<FeedPlan>,
