@@ -155,30 +155,30 @@ Spacing: xs 0.25rem, sm 0.5rem, md 1rem, card-x 1.25rem, card-y 1rem, tile-x 1re
 Radius: field 0.5rem, selector 0.5rem, box 0.875rem, chart-bar 6px, feed-bar 2px, focus 4px
 North Star: "The Cultivation Bench"
 Rules:
-- The Two-Theme Rule. Every colour decision lands in both `leaflog` and
+- The Two-Theme Rule. Every colour decision lands in both `leaflog` and `leaflogdark` at the same moment; one-theme-only is a bug.
 - The Phase Accent Rule. Strong hue is chart data, never chrome.
-- The Adopted Palette Rule. Inside Home Assistant the palette is the
-- The Contrast Floor Rule. Muted text, placeholders and form captions
+- The Adopted Palette Rule. Inside Home Assistant the palette is the host's: only daisyUI semantic variables adopt the parent theme (`theme.rs`); literal hex belongs only to chart data and ECharts fallbacks.
+- The Contrast Floor Rule. Muted text, placeholders and form captions sit at 70% ink or above in both themes (60% measured 3.95:1 — under the promised 4.5:1).
 - The System Stack Rule. No downloaded fonts, ever.
-- The Thumb Rule. On coarse pointers every small control grows to 44px
+- The Thumb Rule. On coarse pointers every small control grows to 44px (`min-height: 2.75rem`) — the bench is worked at arm's length; desktop keeps the dense rhythm.
 - The Hairline Rule. Separation is `base-300` borders and tonal steps.
 Elevation:
 - Card rest: shadow-sm
 - Modal lift: 0 25px 50px -12px oklch(0% 0 0/0.25)
 Don't:
-- Don't add shadows beyond the card-rest `shadow-sm` (and the native
-- Don't load webfonts or any CDN asset at runtime — local-first is a
-- Don't let chrome borrow chart hues: no phase purple outside
-- Don't paint chrome with a literal colour: it survives Home
-- Don't drift the palette hue-by-hue — it is owner-endorsed as-is
-- Don't build dark-only or light-only styling; a `prefers-color-scheme`
-- Don't add motion beyond daisyUI's colour transitions and the entry
+- Don't add shadows beyond the card-rest `shadow-sm` (and the native modal's lift); if depth doesn't read, fix the tonal steps.
+- Don't load webfonts or any CDN asset at runtime — local-first is a product constraint, not a preference.
+- Don't let chrome borrow chart hues: no phase purple outside charts, no Marker Red outside the today-marker and destructive feedback.
+- Don't paint chrome with a literal colour: it survives Home Assistant theme adoption as a foreign swatch.
+- Don't drift the palette hue-by-hue — it is owner-endorsed as-is (2026-11-18) precisely because it tracks the Home Assistant theme; change it as one deliberate redesign, not accumulated exceptions.
+- Don't build dark-only or light-only styling; a `prefers-color-scheme` media query is a smell — the daisyUI `--prefersdark` theme switch is the mechanism.
+- Don't add motion beyond daisyUI's colour transitions and the entry flash; the bench never animates to decorate.
 Do:
-- Do style everything through daisyUI semantic roles and theme
-- Do check every visual choice in both themes before calling it
-- Do use the `.facts` grid for state display, the `.statband` for
-- Do keep phase colours for phase data; reuse the exact `phase_color`
-- Do mark the active nav state with the `aria-current` underline
-- Do keep muted text, placeholders and captions at or above 70% ink,
-- Do put the next logging action on the bar (Water · Feed · Photo ·
+- Do style everything through daisyUI semantic roles and theme variables — both themes come free and Home Assistant adoption repaints them; raw hex only in chart geometry and ECharts fallbacks.
+- Do check every visual choice in both themes before calling it done (The Two-Theme Rule).
+- Do use the `.facts` grid for state display, the `.statband` for ledger figures, and `btn-sm` / `text-sm` density for data-heavy surfaces.
+- Do keep phase colours for phase data; reuse the exact `phase_color` values when a new chart needs phase meaning.
+- Do mark the active nav state with the `aria-current` underline pattern and keep focus outlines at 3px / offset 2px.
+- Do keep muted text, placeholders and captions at or above 70% ink, and let small controls grow to 44px on coarse pointers rather than shrinking the desktop rhythm.
+- Do put the next logging action on the bar (Water · Feed · Photo · Note · More…) and pre-fill its form from the last logged values.
 Full: .impeccable/design-full.md (read a section when you need its detail)

@@ -1,6 +1,9 @@
 //! Mock Home Assistant Supervisor binary: serves the fake REST + WS
 //! surface on `MOCK_HA_PORT` (default `8098`) for `just dev` and tests.
-//! The application (and lint block) live in the library crate root.
+//! `MOCK_HA_LANGUAGE` sets the user language `GET /core/api/config`
+//! reports (default `en`; an empty value reports no language, which
+//! sends the frontend down its browser-locale fallback). The
+//! application (and lint block) live in the library crate root.
 
 use std::net::SocketAddr;
 

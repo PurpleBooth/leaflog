@@ -267,6 +267,7 @@ pub fn snapshot_reference_with_unit(
 }
 
 #[allow(clippy::too_many_arguments)]
+// a flat 8-column INSERT mapping, not a discoverable parameter object
 fn insert_snapshot(
     conn: &Connection,
     action_log_id: &str,
