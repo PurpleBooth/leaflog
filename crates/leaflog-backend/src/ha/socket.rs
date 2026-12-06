@@ -23,7 +23,7 @@ use super::{HaBridge, HaError, SupervisorToken, Update};
 pub struct StateChange {
     /// The entity whose state changed.
     pub entity_id: String,
-    /// The new raw state string ("on", "unavailable", ...).
+    /// The new raw state string ("on", "unavailable",...).
     pub state: String,
 }
 
@@ -263,7 +263,7 @@ impl ConfigRefresh {
     }
 }
 
-/// The reconnect backoff schedule: 1, 2, 4, ... capped at 60 seconds,
+/// The reconnect backoff schedule: 1, 2, 4,... capped at 60 seconds,
 /// reset after a connection that authenticated successfully.
 fn backoff_for(attempt: u32) -> Duration {
     let seconds = 2_u64.saturating_pow(attempt.min(6)).max(1);
@@ -345,7 +345,7 @@ where
 /// compact dialect (websocket `messages.py::_state_diff_event`) has
 /// three shapes:
 ///
-/// - `event.a` seeds full compressed states `{entity: {s, a, ...}}` —
+/// - `event.a` seeds full compressed states `{entity: {s, a,...}}` —
 ///   the initial batch after subscribing and entities added while
 ///   subscribed;
 /// - `event.c` carries per-entity diffs: `+` additions (a new state

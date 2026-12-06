@@ -1,4 +1,4 @@
-// Adopted-theme charts (D135): an adopted Home Assistant theme must
+// Adopted-theme charts: an adopted Home Assistant theme must
 // not blank the charts. The app used to adopt the parent palette as
 // oklch() custom properties — which the CSS engine wears happily but
 // the chart renderer's own colour parser cannot read, so every
@@ -87,8 +87,7 @@ test('an adopted hex theme strokes the chart lines', async ({
   const appRoot = frame.locator('html');
 
   // The adoption wears sRGB — exactly the converted parent colours,
-  // never the oklch() serialization that blanked the charts (D100
-  // amendment).
+  // never the oklch() serialization that blanked the charts).
   await expect
     .poll(() => appRoot.getAttribute('style'))
     .toContain('--color-primary: rgb(124, 77, 255)');

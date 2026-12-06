@@ -1,4 +1,4 @@
-// The landing route (ticket 11, D202): '/' is the Grows page — every
+// The landing route: '/' is the Grows page — every
 // grow's card, the newest first, no single grow's overview — and
 // /grows/:id deep links keep rendering the overview.
 

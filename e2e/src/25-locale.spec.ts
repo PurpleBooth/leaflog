@@ -1,4 +1,4 @@
-// Locale chain (D112, ticket 01): a German-forced browser renders the
+// Locale chain: a German-forced browser renders the
 // seeded catalog strings in German, and the default (English) locale
 // keeps English. The e2e mock Supervisor reports no language
 // (`MOCK_HA_LANGUAGE=""` in the justfile), so the browser-fallback
@@ -21,7 +21,7 @@ test.describe('german-forced browser', () => {
 
     // Navigation labels (catalog nav.*): the bench bar carries the
     // three sections — no Home link since the nav rework (the brand
-    // wordmark is the home link), and since D202 the grows page and
+    // wordmark is the home link), and the grows page and
     // the history page are one page under its German name.
     const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
     await expect(
@@ -121,15 +121,15 @@ test.describe('german-forced browser', () => {
   });
 
   test('sweep surfaces render german', async ({ page }) => {
-    // Ticket 04 sweep: the nav landmark label and the history report
+    // The sweep: the nav landmark label and the history report
     // join the keyed surfaces. The ingress spike is a debug-only page
-    // since D124, so it has no release surface to sweep.
+    // with no release surface to sweep.
 
     // The Grows page is the landing fallback for a grow-less instance
     // (nav rework 2026-11-22); sibling specs create grows in the
     // shared throwaway DB, so pin the empty list to reach the empty
     // banner, then unpin it for the history surfaces, which only
-    // render once a grow exists (D202).
+    // render once a grow exists.
     await page.route('**/api/grows', (route) =>
       route.fulfill({
         status: 200,
@@ -213,7 +213,7 @@ test.describe('german-forced browser', () => {
 
     await page.goto(url(`/grows/${growId}/edit`));
 
-    // The form surface (ticket 03): page heading plus keyed field
+    // The form surface: page heading plus keyed field
     // labels and buttons (catalog form.*, grows.save).
     await expect(
       page.getByRole('heading', { name: 'Anbau bearbeiten' }),
@@ -256,7 +256,7 @@ test.describe('default locale', () => {
 
     // The bench-bar nav (nav rework 2026-11-22) has no Home link;
     // assert the section links, one localised to de by the
-    // forced-german spec above. The History link is gone since D202:
+    // forced-german spec above. The History link is gone:
     // the Grows page carries the history.
     await expect(
       page.getByRole('link', { name: 'Grows', exact: true }),
@@ -276,12 +276,12 @@ test.describe('default locale', () => {
   });
 
   test('sweep surfaces stay english', async ({ page }) => {
-    // Ticket 04 sweep on the default (English) locale: nav label,
+    // The sweep on the default (English) locale: nav label,
     // grows empty copy and history report keep their English strings.
-    // The ingress spike is a debug-only page since D124.
+    // The ingress spike is a debug-only page.
     // The Grows page is the landing fallback for a grow-less instance
     // (nav rework 2026-11-22); pin the empty list to reach the empty
-    // banner, then unpin it for the history surfaces (D202).
+    // banner, then unpin it for the history surfaces.
     await page.route('**/api/grows', (route) =>
       route.fulfill({
         status: 200,

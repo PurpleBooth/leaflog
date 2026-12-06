@@ -85,7 +85,7 @@ async fn history(State(state): State<AppState>) -> Result<Json<HistoryReport>, A
                 // Accuracy compares the *plan* — the forecast without
                 // actuals — against the logged days; feeding the
                 // actuals in would pin the boundaries and zero every
-                // delta. The plan reads the grow's photoperiod (D075).
+                // delta. The plan reads the grow's photoperiod.
                 let input = leaflog_core::forecast::input_for(
                     grow.photoperiod,
                     grow.planned_veg_weeks,
@@ -140,7 +140,7 @@ pub struct PlantView {
     pub timezone: String,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn plant_view(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -171,7 +171,7 @@ async fn plant_view(
 /// strain label, photoperiod, substrate and feed template from this one (the
 /// label travels as the free text it is; there is no catalogue entry left to
 /// reference).
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn next_run(
     State(state): State<AppState>,
     Path(id): Path<String>,

@@ -2,7 +2,7 @@
 //! with its Advanced disclosure, the Entity bindings for all seven roles, the
 //! Light Cycle editor and the delete danger zone. The overview's header Edit
 //! control links here; saving or deleting returns to the overview. Nothing here
-//! actuates (ADR 0002): every write goes to the same endpoints the overview's
+//! actuates: every write goes to the same endpoints the overview's
 //! old inline surfaces used. Leaving a dirty form asks first; a clean form and
 //! a successful save never do.
 
@@ -150,14 +150,14 @@ pub fn GrowEditRoute() -> impl IntoView {
 /// links, Cancel, reload) asks first; a clean form and a successful save never
 /// do, and the delete flow keeps its own confirmation.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
     let i18n = use_i18n();
     let draft = RwSignal::<GrowInput>::new(empty_grow());
     let deleted = RwSignal::<bool>::new(false);
     let bindings_epoch = RwSignal::<u64>::new(0);
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
-    // The pristine baseline of the unsaved-changes guard (D125):
+    // The pristine baseline of the unsaved-changes guard:
     // anchored when the grow loads, re-anchored after a successful
     // save, so the guard always compares the live draft against the
     // last saved truth.
@@ -217,7 +217,7 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
                 // already read clean if anything pokes the form during
                 // the transition.
                 pristine.set_value(Some(FormSnapshot::from_input(&input)));
-                // The plain route path: navigate() resolves it
+                // The plain route path: navigate resolves it
                 // against the router base itself — a base-prefixed
                 // path would double the ingress prefix.
                 let navigate = navigate.get_value();
@@ -262,7 +262,7 @@ pub fn GrowEditPage(grow_id: Signal<String>) -> impl IntoView {
         );
     };
 
-    // The unsaved-changes guard (D125). leptos_router 0.8 ships no
+    // The unsaved-changes guard. leptos_router 0.8 ships no
     // navigation blocker, so a dirty page answers for itself:
     //
     // - A document-level capture-phase click listener runs before

@@ -436,7 +436,7 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
 }
 
 /// A bridge pointed at an unroutable address: REST/WS fail fast and the
-/// app must still work (spec: works with HA unreachable).
+/// app must still work with HA unreachable.
 fn offline_bridge() -> std::sync::Arc<leaflog_backend::ha::HaBridge> {
     std::sync::Arc::new(leaflog_backend::ha::HaBridge::spawn(
         "http://127.0.0.1:1".to_owned(),
@@ -1578,7 +1578,7 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .expect("the golden grow is in the history");
     assert!(
         row.get("name").is_none() && row.get("strain").is_none(),
-        "the row carries the id alone; the list has the display fields (D202): {row}"
+        "the row carries the id alone; the list has the display fields: {row}"
     );
     let boundaries = row["boundaries"].as_array().unwrap();
     assert_eq!(boundaries.len(), 2, "flip and harvest are both logged");

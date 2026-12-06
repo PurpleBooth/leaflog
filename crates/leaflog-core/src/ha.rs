@@ -16,7 +16,7 @@ use crate::units;
 pub struct LiveEntity {
     /// Entity id, for example `sensor.grow_temperature`.
     pub entity_id: String,
-    /// Raw state string ("24.3", "on", ...).
+    /// Raw state string ("24.3", "on",...).
     pub state: String,
     /// Attributes worth showing (unit, friendly name).
     pub attributes: BTreeMap<String, Value>,

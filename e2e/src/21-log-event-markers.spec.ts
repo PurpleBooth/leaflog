@@ -1,4 +1,4 @@
-// Log-event markers on the environment charts (ticket 04): the
+// Log-event markers on the environment charts: the
 // history response carries the role-relevant action-log events inside
 // the window as `markers`, each chart draws them as quiet vertical
 // ticks near the axis floor, the tooltip names the event instead of a

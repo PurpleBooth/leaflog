@@ -1,4 +1,4 @@
-// Bundle verification for the ECharts build pipeline (D088).
+// Bundle verification for the ECharts build pipeline.
 //
 // Checks the built bundle at the build-artifact seam: the tree-shaken
 // module composition (metafile), local-only loading (no CDN hosts, no
@@ -127,7 +127,7 @@ function verifyComposition() {
   check(
     "markArea component included",
     contributing.some((p) => p.includes("/echarts/lib/component/marker/")),
-    "the band regions render as markArea (ticket 02)",
+    "the band regions render as markArea",
   );
 
   const contributingCanvas = contributing

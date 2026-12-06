@@ -188,7 +188,7 @@ pub fn HistoryChart(
     });
     Effect::new(move |_| {
         // Keyed on the cycle ending, not on the error: a failed fallback
-        // raises the same banner and must not ask again (D193).
+        // raises the same banner and must not ask again.
         page.loading().get();
         if page.loading().get_untracked() {
             return;
@@ -241,7 +241,7 @@ pub fn HistoryChart(
                         // A window without readings renders an honest
                         // hint, not a frame of silence: the card says
                         // the quiet is data, not breakage. Target Bands
-                        // never count as readings (ticket 07), so a
+                        // never count as readings, so a
                         // banded-but-dataless window says so too.
                         {move || {
                             data.get()
@@ -377,7 +377,7 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
             // gutter gives every plot the same pixel scale; a
             // different-scale card would translate the same pixels
             // to a different timestamp (the full-width light card
-            // that once opted out is retired — D110).
+            // that once opted out is retired).
             join_connect_group(&mounted);
         }
     });
@@ -446,7 +446,7 @@ fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
 /// included — so a grow with nothing bound shows no row. Live pushes leave the
 /// picture alone.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub(crate) fn Sparkline(
     grow_id: String,
     role: Role,
@@ -677,7 +677,7 @@ fn preview_history(intervals: &[(i64, i64, bool)]) -> GrowHistory {
 
 /// The browser's local midnight as epoch seconds: the preview's day
 /// starts where the grower's does.
-#[allow(clippy::cast_possible_truncation)] // epoch seconds fit an i64; see docs/DECISIONS.md
+#[allow(clippy::cast_possible_truncation)] // epoch seconds fit an i64
 fn local_midnight() -> i64 {
     let now = js_sys::Date::new_0();
     now.set_hours(0);
@@ -707,7 +707,7 @@ fn join_connect_group(instance: &JsValue) {
     let _ = connect.call1(&echarts, &group);
 }
 
-/// The one mount path of every chart (ADR 0001): the option becomes
+/// The one mount path of every chart: the option becomes
 /// plain JS objects, the formatter closures attach, and an existing
 /// instance takes `setOption` (after its strip is emptied) while a fresh
 /// container gets the SVG renderer and a labelled svg root. Returns the
@@ -738,7 +738,7 @@ fn mount_chart(
     let mounted = if let Some(existing) = instance.get_value() {
         // The strip empties before the option replaces it: ECharts keeps
         // a stale block of a custom series that shrank under
-        // setOption(notMerge) (D198).
+        // setOption(notMerge).
         let clear =
             serde_json::json!({ "series": [{ "id": SeriesName::Strip.wire(), "data": [] }] });
         if let Ok(clear_js) = clear.serialize(&serializer) {

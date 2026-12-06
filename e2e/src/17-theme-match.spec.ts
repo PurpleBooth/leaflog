@@ -1,4 +1,4 @@
-// Theme matching (ticket 07): the app must wear the parent Home
+// Theme matching: the app must wear the parent Home
 // Assistant frontend's theme — adoption inside the harness iframe,
 // live re-adoption when the parent theme flips without a reload, and
 // the mandatory silent built-in fallback when there is no readable
@@ -114,9 +114,8 @@ test('adopts the harness theme inside the iframe', async ({ page }) => {
   // Cards adopt the parent card background, the body text the parent
   // text colour, and the semantic primary the parent primary (which
   // reaches the app through the var() indirection on the harness root).
-  // The classes probed are the ones the stylesheet emits: since D181
-  // no element wears `text-primary`, so the primary is probed on
-  // `bg-primary`.
+  // The classes probed are the ones the stylesheet emits: no element
+  // wears `text-primary`, so the primary is probed on `bg-primary`.
   const card = await probeColor(frame, 'bg-base-100', 'background-color');
   expectCloseTo(parseColor(card), oklchOfHex(HARNESS.light.card));
   const text = await frame.evaluate('getComputedStyle(document.body).color');

@@ -1,4 +1,4 @@
-# Language-complexity gate (D065): no sentence may run past 50
+# Language-complexity gate: no sentence may run past 50
 # words. Long sentences are the visible half of LLM-sounding prose
 # ("walls of text"). 50 is a wall, not a style preference — the
 # existing corpus sits densely below it, so anything over is either

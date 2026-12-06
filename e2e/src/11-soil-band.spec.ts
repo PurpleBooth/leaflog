@@ -1,8 +1,8 @@
-// The soil-moisture band preset (ticket 07): editable on the grow
+// The soil-moisture band preset: editable on the grow
 // overview, persisted under settings, reset back to the sourced
-// default. Since ticket 03 the editor lives inside the Soil moisture
+// default. The editor lives inside the Soil moisture
 // chart card, so every assertion scopes to that card — the accessible
-// field labels are unchanged. Since ticket 04 the card only renders
+// field labels are unchanged. The card only renders
 // when the role is bound, so the flow runs on a dedicated grow with
 // the mock sensor bound (the landing page's pick is not deterministic
 // under the parallel suite).
@@ -25,7 +25,7 @@ test('soil band saves, persists and resets to the default', async ({
   await page.goto(url(`/grows/${growId}`));
   await revealRootZone(page);
 
-  // The editor renders inside the soil moisture card (ticket 03).
+  // The editor renders inside the soil moisture card.
   const soilCard = page.locator('.card', {
     has: page.getByRole('heading', { name: 'Soil moisture' }),
   });

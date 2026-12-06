@@ -19,7 +19,7 @@ categories = ["web-programming", "science"]
 
 [workspace.dependencies]
 leaflog-core = { path = "crates/leaflog-core" }
-# Compile-time i18n catalogs (D112): en + de JSON locale files in the
+# Compile-time i18n catalogs: en + de JSON locale files in the
 # frontend crate; build.rs fails the build on EN↔DE key drift.
 leptos_i18n = "0.6.3"
 axum = "0.8"
@@ -27,19 +27,19 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # SHA-256 + base64 for the CSP hash-source over the injected inline
-# base script (docs/DECISIONS.md D040).
+# base script.
 sha2 = "0.11"
 base64 = "0.23"
 # Time zones: the `tzdb-bundle-always` feature embeds the IANA tz
 # database in the binary, so zone lookups never need /usr/share/zoneinfo
 # (the scratch image ships none; without it every zone lookup fails
-# closed: no chart bands, UTC nights and grow days — D163).
+# closed: no chart bands, UTC nights and grow days).
 jiff = { version = "1.1", features = ["js", "tzdb-bundle-always"] }
-# Structured logging (D158): tracing macros on both sides of the wasm
+# Structured logging: tracing macros on both sides of the wasm
 # boundary — stdout subscriber in the backend, devtools console layer
 # in the frontend.
 tracing = "0.1"
-# Property-based tests for leaflog-core's pure domain engines (D205):
+# Property-based tests for leaflog-core's pure domain engines:
 # dev-dependency only, never on the wasm side.
 proptest = "1"
 
@@ -49,7 +49,6 @@ proptest = "1"
 # wasm-bindgen unable to detect enabled features (it then runs its own
 # wasm-opt, which chokes on bulk-memory ops) — and the server builds
 # with `[profile.server]` below, so this profile is wasm-only
-# (docs/DECISIONS.md D009, D160).
 [profile.release]
 opt-level = "s"   # Optimize for size ('z' for even smaller, but potentially slower)
 lto = true         # Enable Link Time Optimization
@@ -59,7 +58,7 @@ debug = false      # Disable debug info for smaller binaries
 # Backend (the server in the container, `cargo build --profile server`
 # in leaflog/Dockerfile): maximum optimization — the binary ships
 # inside the image and never pays a download cost, so speed wins over
-# size; `strip` stays in the Dockerfile (D009, D160).
+# size; `strip` stays in the Dockerfile.
 [profile.server]
 inherits = "release"
 opt-level = 3

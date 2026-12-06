@@ -6,8 +6,8 @@
 # Each pushed digest is scanned with Trivy and signed with cosign
 # (keyless, Sigstore) before the merge; the merge job signs the final
 # index too. Verification is pinned to this workflow's identity, so a
-# verifier only needs the repository and the issuer
-# (docs/DECISIONS.md D162). Authentication uses only the built-in
+# verifier only needs the repository and the issuer.
+# Authentication uses only the built-in
 # GITHUB_TOKEN — no custom secrets (the repository is public; nothing
 # secret may appear here).
 

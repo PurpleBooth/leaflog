@@ -1,4 +1,4 @@
-// Tree-shaken ECharts entry (D088). Imports only the chart types and
+// Tree-shaken ECharts entry. Imports only the chart types and
 // components the app renders with, forces the SVG renderer, and
 // registers them at load time. esbuild bundles this file as an iife
 // under the `echarts` global name, so `window.echarts` carries the
@@ -28,7 +28,7 @@ import { install as SVGRenderer } from "echarts/lib/renderer/installSVGRenderer.
 echarts.use([
   LineChart,
   ScatterChart,
-  // The Day/Night strip under every chart's time axis (D198): the
+  // The Day/Night strip under every chart's time axis: the
   // custom series draws its blocks from a wasm `renderItem`.
   CustomChart,
   GridComponent,

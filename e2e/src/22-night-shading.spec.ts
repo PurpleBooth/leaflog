@@ -1,4 +1,4 @@
-// The Day/Night strip under every chart (ticket 05, D198): the light
+// The Day/Night strip under every chart: the light
 // story rides the charts as a two-level strip along the time axis —
 // the bound light's observed history when a light entity is bound,
 // the Light Cycle schedule otherwise — on the Air and the Root-zone

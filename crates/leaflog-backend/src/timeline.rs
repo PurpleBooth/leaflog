@@ -135,7 +135,7 @@ pub fn phase_on_day(conn: &Connection, grow: &Grow, day: u16) -> Result<Phase, S
     Ok(phase_at(&windows(conn, grow)?, i64::from(day)))
 }
 
-/// Whether a write of this action type moves the timeline (ADR 0004):
+/// Whether a write of this action type moves the timeline:
 /// a flip, harvest or phase pin re-anchors the forecast windows, so
 /// the Fitted schedule re-fits and every cached phase is re-derived.
 #[must_use]

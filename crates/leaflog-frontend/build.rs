@@ -54,7 +54,7 @@ fn assert_key_parity() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     panic!(
-        "i18n key parity violated (en is the key source of truth, D112): \
+        "i18n key parity violated (en is the key source of truth): \
          missing in de: {missing_in_de:?}; missing in en: {missing_in_en:?}"
     );
 }

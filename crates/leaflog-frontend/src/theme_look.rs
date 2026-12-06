@@ -186,7 +186,7 @@ mod tests {
         assert!(chart_safe_color("#6fcf9780"));
         assert!(chart_safe_color("hsl(140, 56%, 62%)"));
         // The wide-gamut and functional notations the renderer cannot
-        // parse (D135: oklch vars silently blanked every line).
+        // parse (oklch vars silently blanked every line).
         assert!(!chart_safe_color("oklch(0.72 0.19 149.6)"));
         assert!(!chart_safe_color("color-mix(in srgb, red, blue)"));
         assert!(!chart_safe_color("lab(52% 40 59)"));

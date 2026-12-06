@@ -5,7 +5,7 @@ workflow (`.github/workflows/release.yml`), which gates on CI,
 regenerates both changelogs, syncs the version files, creates the
 GitHub Release and publishes the multi-arch image. The authoritative
 statements of that flow are the header comment on `release.yml` and
-the `changelog` recipe in the `justfile` (D042, D062). This page is
+the `changelog` recipe in the `justfile`. This page is
 the runbook form of the same facts.
 
 ## Steps
@@ -55,10 +55,8 @@ goes in the GitHub Release notes instead
 release-history context, such as the v0.5.1 note that the false "No
 data" banner shipped in v0.4.0 but stayed invisible until v0.4.1.
 
-Upgrade notes are the same kind of content. They live in
-`docs/releases/`, one file per release that needs one (for example
-`docs/releases/v0.7.0-upgrade.md`), and are pasted into the GitHub
-Release notes alongside the changelog body.
+Upgrade notes are the same kind of content: they are pasted into the
+GitHub Release notes alongside the changelog body.
 
 ## Serving the notes to Home Assistant
 

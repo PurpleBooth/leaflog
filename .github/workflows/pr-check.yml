@@ -1,6 +1,6 @@
 # PR validation: conventional-commit format check via cocogitto, plus a
 # guard that the changelogs, when touched, match `just changelog` output
-# (D042, D062) and that the HA-facing one keeps sliceable version
+# and that the HA-facing one keeps sliceable version
 # headings. Runs on every pull request; blocks merge on non-conventional
 # commits and hand-maintained changelogs.
 
@@ -46,20 +46,20 @@ jobs:
 
       - name: Changelogs must be `just changelog` output, HA-sliceable
         run: |
-          # Only inspect the files when the PR touches either (D042, D062).
+          # Only inspect the files when the PR touches either.
           if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" -- CHANGELOG.md leaflog/CHANGELOG.md | grep -q .; then
             # Regenerate; a clean diff means the committed files are
             # exactly recipe output. Any residue is a hand edit.
             just changelog
             if ! git diff --exit-code -- CHANGELOG.md leaflog/CHANGELOG.md; then
-              echo "::error::CHANGELOG.md or leaflog/CHANGELOG.md differs from 'just changelog' output. Both files are generated at release time (D042, D062) — run 'just changelog' instead of editing them."
+              echo "::error::CHANGELOG.md or leaflog/CHANGELOG.md differs from 'just changelog' output. Both files are generated at release time — run 'just changelog' instead of editing them."
               exit 1
             fi
           fi
           # Home Assistant serves leaflog/CHANGELOG.md verbatim from the
           # app directory and slices release notes on headings that are
-          # exactly "## <version>" (hassio update.py, async_release_notes;
-          # D062). Checked on every PR so a cocogitto template change
+          # exactly "## <version>" (hassio update.py, async_release_notes).
+          # Checked on every PR so a cocogitto template change
           # cannot silently undo the heading rewrite in the recipe.
           python3 - <<'EOF'
           import pathlib

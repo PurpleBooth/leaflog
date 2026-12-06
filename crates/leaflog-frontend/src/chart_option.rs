@@ -795,7 +795,7 @@ pub struct StripPiece {
 /// the hover's own line says Day or Night instead. `None` without a light
 /// timeline.
 #[must_use]
-#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64; see docs/DECISIONS.md
+#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64
 pub fn strip_series(
     chart: &GrowHistory,
     look: &ChartLook,
@@ -883,7 +883,7 @@ pub fn strip_pieces(chart: &GrowHistory) -> Vec<StripPiece> {
 /// Whether the lights were on at an epoch-ms instant, per the strip's
 /// blocks; `None` outside every block or without a light timeline.
 #[must_use]
-#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64; see docs/DECISIONS.md
+#[allow(clippy::cast_precision_loss)] // epoch ms always fit an f64
 pub fn lights_on_at(pieces: &[StripPiece], at_ms: f64) -> Option<bool> {
     if !at_ms.is_finite() {
         return None;
@@ -2486,7 +2486,7 @@ mod tests {
     #[test]
     fn the_main_line_travels_under_its_wire_id() {
         // Unnamed, the renderer fills a synthetic `seriesN` name and
-        // the tooltip used to leak that token as a prefix (D135). Every
+        // the tooltip used to leak that token as a prefix. Every
         // builder series carries a wire id the tooltip routes by.
         let option = history_option(
             &sensor_history(Role::Temperature),

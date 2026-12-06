@@ -1,6 +1,6 @@
 # [Glossary](#glossary)
 
-This Glossary contains the canonical list of terms for is project.
+This Glossary contains the canonical list of terms for this project.
 
 ## [Term](#term)
 

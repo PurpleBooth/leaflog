@@ -1,10 +1,10 @@
-// The Light Cycle editor (ticket 05): set, persist and reset the
+// The Light Cycle editor: set, persist and reset the
 // per-grow lights-on time and hours-on per phase, with the cited
 // preset defaults as placeholders (photoperiod 12 h flower vs an
 // autoflower's long days) and clear errors for out-of-range hours.
 // The editor lives on the grow edit page since the grow-page rework
-// (ticket 01). When a light entity is bound, a caption reports the
-// pattern learned from its history (grow-page rework, ticket 03) —
+// When a light entity is bound, a caption reports the
+// pattern learned from its history (grow-page rework) —
 // display only, the fields stay editable defaults.
 
 import { test, expect, type Locator } from '@playwright/test';
@@ -95,7 +95,7 @@ test('photoperiod defaults show, the cycle saves, persists and resets', async ({
 });
 
 // Undoing a reset re-PUTs the values the form showed before the
-// reset, through the same save endpoint (D126).
+// reset, through the same save endpoint.
 test('a reset raises the undo banner and Undo restores the values', async ({
   page,
   request,
@@ -171,7 +171,7 @@ test('the bound light captions the editor with its learned reality', async ({
   );
 
   // The learned values stay display-only: blanks still mean the
-  // defaults, never a write-back from reality (ADR 0002).
+  // defaults, never a write-back from reality.
   await expect(page.getByLabel('Lights on time (local)')).toHaveValue('');
   await expect(page.getByLabel('Vegetative hours on')).toHaveValue('');
 });

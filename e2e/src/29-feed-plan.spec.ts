@@ -1,4 +1,4 @@
-// Feeding-section layout containment (D143). The feeding section owns
+// Feeding-section layout containment. The feeding section owns
 // the two widest things on the grow page — the this-week dose list and
 // the fitted plan table — and both used to size the page: the section
 // grid sized its single track to the table's max-content, so the whole
@@ -43,7 +43,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 /** Creates an active photoperiod grow on a fitted schedule.
  *
  * The grow carries `planned_veg_weeks`, so its forecast completes
- * without any phase events and create-time fitting (ADR 0004) stores
+ * without any phase events and create-time fitting stores
  * the plan from the grow's first day. It starts in the propagation
  * segment (seedling window is 14–21 days), where two products carry a
  * propagation dose — the multi-row this-week card where a dose can
@@ -100,7 +100,7 @@ async function createFittedGrow(
   );
   expect(
     plan!.days.length,
-    'create-time fit stored the plan (ADR 0004)',
+    'create-time fit stored the plan',
   ).toBeGreaterThan(0);
   return grow!.id;
 }

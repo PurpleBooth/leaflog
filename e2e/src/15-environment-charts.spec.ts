@@ -1,10 +1,10 @@
-// Environment charts (ticket 03): humidity, VPD and soil moisture
+// Environment charts: humidity, VPD and soil moisture
 // render through the ECharts option-builder seam — a value axis
 // named with the role's unit, time tick labels, and a hover tooltip
 // with value, unit, and UTC time. CO₂ has no mock
-// sensor, so it asserts the ticket 04 card-visibility rule: an
+// sensor, so it asserts the card-visibility rule: an
 // unbound role renders no card at all. The pH/EC pair scatters are
-// ticket 04's own flow (12-ph-ec.spec.ts). Ticket 06 adds the bare
+// their own flow (12-ph-ec.spec.ts); another spec adds the bare
 // counter-case: a bound CO₂ chart draws no Target Band at all. The
 // light binding still feeds the Air charts' night shading, but the
 // standalone Light card is gone — 22-night-shading.spec.ts owns
@@ -60,7 +60,7 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     }, { timeout: 10_000 })
     .toBe(true);
 
-  // Three log entries auto-capture every bound role (spec §4.2), so
+  // Three log entries auto-capture every bound role, so
   // each chart gets in-window points.
   for (const note of ['first', 'second', 'third']) {
     await api(request, 'POST', `api/grows/${growId}/actions`, {
@@ -80,7 +80,7 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     page.locator('.card', { has: page.locator(`svg[aria-label="${label}"]`) });
 
   // Humidity: the % axis name plus tick labels, then a tooltip with
-  // the UTC time and the percent mean and raw values (D197).
+  // the UTC time and the percent mean and raw values.
   const humiditySvg = page.locator('svg[aria-label="humidity history"]');
   await expect(humiditySvg).toBeVisible();
   expect(
@@ -96,7 +96,7 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
   await expect(cardOf('humidity history').getByText(/raw [\d.,]+ %/)).toBeVisible();
 
   // The data line itself is stroked, and no tooltip ever names a
-  // synthetic series (D135: an unparseable adopted-theme colour
+  // synthetic series (an unparseable adopted-theme colour
   // silently blanked every line, and unnamed series leaked the
   // renderer's "series0" filler into the tooltip).
   await expect(
@@ -128,9 +128,9 @@ test('humidity, vpd and soil charts draw axes and tooltips', async ({
     cardOf('soil_moisture history').getByLabel('Band min %'),
   ).toBeVisible();
 
-  // This grow leaves CO₂ unbound (the mock serves a CO₂ sensor
-  // since ticket 02, but nothing here binds it): the card-visibility
-  // rule (ticket 04) renders no card at all for the unbound role —
+  // This grow leaves CO₂ unbound (the mock serves a CO₂ sensor,
+  // but nothing here binds it): the card-visibility
+  // rule renders no card at all for the unbound role —
   // no heading, no svg, no placeholder text anywhere on the page.
   await expect(
     page.locator('.card', {
@@ -146,8 +146,8 @@ test('the CO₂ chart stays bare (no Target Band)', async ({
   page,
   request,
 }) => {
-  // Ticket 06: CO₂ reads stay bare — a line and its axis, no shaded
-  // band. The mock serves a CO₂ sensor (ticket 02), so binding it
+  // CO₂ reads stay bare — a line and its axis, no shaded
+  // band. The mock serves a CO₂ sensor, so binding it
   // renders the card; the history payload and the SVG both carry no
   // band regions.
   const growId = await createGrow(request, 'E2E CO₂ Bare');

@@ -46,7 +46,7 @@ pub struct EntityList {
 /// under it the optional Reference reading picker. A change saves both maps
 /// immediately.
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl IntoView {
     let bindings = RwSignal::<BTreeMap<String, String>>::new(BTreeMap::new());
     let references = RwSignal::<BTreeMap<String, String>>::new(BTreeMap::new());

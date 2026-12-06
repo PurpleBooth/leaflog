@@ -1,9 +1,7 @@
 # Leaflog Architecture
 
-This file records the structural decisions behind Leaflog. One-off
-choices live in [`DECISIONS.md`](DECISIONS.md); the product spec is
-[`SPEC.md`](SPEC.md); the threat model is
-[`THREAT-MODEL.md`](THREAT-MODEL.md).
+This file records the structural decisions behind Leaflog. The
+threat model is [`THREAT-MODEL.md`](THREAT-MODEL.md).
 
 ## Crate graph
 
@@ -16,7 +14,7 @@ choices live in [`DECISIONS.md`](DECISIONS.md); the product spec is
                 │ JSON REST + one WS/SSE channel (relative URLs)
 ┌───────────────▼────────────────────────────────────────────┐
 │                     leaflog-backend (native)                │
-│   Axum + Tokio; serves the SPA; SQLite in /data (M2);      │
+│   Axum + Tokio; serves the SPA; SQLite in /data           │
 │   the only component allowed to talk to HA Supervisor      │
 └───────┬──────────────────────────────────┬─────────────────┘
         │ depends on                       │ SUPERVISOR_TOKEN (Bearer)
@@ -32,25 +30,24 @@ choices live in [`DECISIONS.md`](DECISIONS.md); the product spec is
   feed-fit, VPD, lamp-height, recommendations, chart series merge,
   appearance vocabulary). No I/O, unit-testable, compiles for native
   and `wasm32-unknown-unknown`. It also owns the wire types the other
-  two crates serialize and deserialize (D174), the live HA wire types
-  included (D188), the `Role` table (D176), the history endpoint's
-  pure chart pipeline (D176), the per-action fact table (D177), the
-  Light Cycle staircase (`light_timeline`, D190) and the input rules
-  the API enforces (`GrowInput::validate`, `ActionInput::validate`,
-  D191).
+  two crates serialize and deserialize, the live HA wire types
+  included, the `Role` table, the history endpoint's
+  pure chart pipeline, the per-action fact table, the
+  Light Cycle staircase (`light_timeline`) and the input rules
+  the API enforces (`GrowInput::validate`, `ActionInput::validate`).
 - **`leaflog-backend`**: Axum server. Serves the compiled SPA, the
-  JSON API, and (from M2) SQLite persistence in `/data`. The only
+  JSON API, and SQLite persistence in `/data`. The only
   component that ever holds `SUPERVISOR_TOKEN`; it must work fully
   with HA unreachable. `ha/` is the one Supervisor adapter (`ha` is
-  the typed bridge, `ha::socket` the WebSocket dialect, D175/D186),
+  the typed bridge, `ha::socket` the WebSocket dialect),
   `store/` maps rows to core types, `db.rs` owns the connection and
-  every transaction (D172), and `timeline.rs` owns the phase on a
-  grow day (D171) and every write that moves it (D184).
+  every transaction, and `timeline.rs` owns the phase on a
+  grow day and every write that moves it.
 - **`leaflog-frontend`**: Leptos CSR mode SPA built with Trunk. Never
   talks to Home Assistant directly. Every page fetches through
-  `loader` (D180); the grow overview's entry form is `entry_draft`
-  (D178); `storage` owns the localStorage keys (D179); `theme_look`
-  is the chart palette (D181).
+  `loader`; the grow overview's entry form is `entry_draft`;
+  `storage` owns the localStorage keys; `theme_look`
+  is the chart palette.
 - **`mock-ha`**: an Axum app that fakes the Supervisor API surface
   (`/core/api/...`) with canned sensor data, so `just dev` needs no
   real HA.
@@ -58,13 +55,13 @@ choices live in [`DECISIONS.md`](DECISIONS.md); the product spec is
 ## Module map
 
 The layering rule the modules encode: `leaflog-core` holds every type
-that crosses a crate boundary (D174) and every pure computation; a
+that crosses a crate boundary and every pure computation; a
 backend handler stays thin over the store; a frontend page states its
-fetch and its view (D180).
+fetch and its view.
 
 **`leaflog-core`**: `forecast`, `feed`, `env`, `light_cycle`, `chart`,
 `units`, `format`, `tz`, `appearance`, `theme`, `history`, `story`,
-and the modules the post-M8 refactors added or reshaped (the core
+and the modules the later refactors added or reshaped (the core
 crate root lists them alphabetically; the bullets follow the
 dependencies):
 
@@ -72,40 +69,40 @@ dependencies):
   binding form's seven; `Role::CHARTABLE` adds the derived VPD and the
   pH/EC pairs; `Role::spec()` is the one per-role table (source roles,
   unit, band strategy, marker kinds, chart group, and the display
-  columns `display_order` / `chips_when_unbound`, D192).
+  columns `display_order` / `chips_when_unbound`).
   `Role::card_order()` derives the Environment section's card list
   from it; `label()` is the wire name and `from_label` is called only
-  at the wire edge (D176).
+  at the wire edge.
 - `chart_pipeline` — the pure half of the history endpoint: it folds a
   role's fetched source series into the charted series, projects the
   backend's timeline windows to `PhaseSpan` boundaries once per request
-  (`phase_spans`, D189), resolves the window's light-state timeline and
+  (`phase_spans`), resolves the window's light-state timeline and
   builds the Target Band segments. An HA outage degrades to
   snapshot-only (`degraded: true`) instead of an error, per the Dead
-  binding rule (D176).
+  binding rule.
 - `light_timeline` — the Light Cycle staircase: the window's lights-on/off
   timeline from the grow's schedule and the bound light's readings, resolved
-  by precedence, and the light-stepped Target Band segments (D190).
+  by precedence, and the light-stepped Target Band segments.
 - `chart` — the window and series arithmetic over the `PhaseSpan`s, the
-  plain Target Bands, the VPD derivation and the markers (D190).
+  plain Target Bands, the VPD derivation and the markers.
 - `actions` — `ActionType::facts()` is the fact table (GLOSSARY: Fact):
   `FactField`, `FactUnit`, `FactValue` and `FactSpec` (field, unit,
   step, minimum) drive the entry form, the timeline's fact grid and the
-  last-used memory alike (D177). `ActionType::group()` answers an
+  last-used memory alike. `ActionType::group()` answers an
   `ActionGroup` whose membership and order are the quick-add dialog's
-  five groups (D192).
+  five groups.
 - `env` — the VPD/lamp engines, and `coach_tips(phase, substrate)`,
   which answers `CoachTip { code: TipCode, params: TipParams }`: the
   core names the tip and the numbers it interpolates, the frontend
-  catalogue (`env.tip.<code>`, ADR 0003) carries every sentence (D195).
+  catalogue (`env.tip.<code>`) carries every sentence.
 - `forecast` — the phase windows from the logged actuals; `phase_at`
-  is the one lookup of a grow day's phase (D189).
+  is the one lookup of a grow day's phase.
 - `grows` — `Grow`, `Plant`, their inputs and `ActionInput`, each input
-  carrying its own `validate()` → `InputError` (D191).
+  carrying its own `validate()` → `InputError`.
 - `ha` — the live wire types `LiveEntity`, `Reading` and `LiveData`,
-  declared once for both crates (D188).
+  declared once for both crates.
 - `tz` — the grow's local date and Day count arithmetic under a named
-  zone (D189).
+  zone.
 
 **`leaflog-backend`**: `app` (router and the two ingress middlewares),
 the `api_*` route modules, `photos`, `alerts`, `catalog`, `assets`,
@@ -117,18 +114,18 @@ the `api_*` route modules, `photos`, `alerts`, `catalog`, `assets`,
   actuals. `apply(tx, &TimelineMove, tz)` is the only way a handler
   logs, edits or deletes an entry or creates or edits a grow: row
   write → re-date → `rederive_phases` → `fit_or_clear`, in one
-  transaction (D171, D184). The former `api_phase` module is gone.
-- `db` — `Db::open` (quick-check, WAL checkpoint, D169), `Db::with`
-  and `Db::with_tx` (D172), the only place a transaction starts; a
+  transaction. The former `api_phase` module is gone.
+- `db` — `Db::open` (quick-check, WAL checkpoint), `Db::with`
+  and `Db::with_tx`, the only place a transaction starts; a
   store write takes the `Transaction` it is handed, and a poisoned
   lock is recovered rather than propagated.
 - `store/` — `actions`, `feeds`, `grows`, `photos`, `sensors`,
   `retention`, `settings`: SQL rows ⇄ core types. `dated_rows`
   (crate-private) names a dated table (`action_log`, `photo`) so its
   `redate` / `rephase` / `earliest_timestamp` / `list_in_interval`
-  exist once (D185). `feeds::fit_or_clear` is the only function that
-  writes a plan (D173); `StoreError` reaches the browser as a fixed
-  phrase (D170).
+  exist once. `feeds::fit_or_clear` is the only function that
+  writes a plan; `StoreError` reaches the browser as a fixed
+  phrase.
 - `ha/` — `ha` is the typed `HaBridge` the handlers use: REST with the
   Bearer token, `history()` and `history_between()` returning typed
   `HistoryPoint`s, the cached timezone/language/units, and
@@ -136,13 +133,13 @@ the `api_*` route modules, `photos`, `alerts`, `catalog`, `assets`,
   applies. `ha::socket` is the only place that speaks the Supervisor
   WebSocket dialect (auth handshake, `subscribe_entities`, ping,
   reconnect backoff); its REST getters retry a transient Supervisor
-  failure once after a second (D203). The bridge reads HA and writes
+  failure once after a second. The bridge reads HA and writes
   nothing; `mock-ha` is the second adapter on the other side of this
-  seam (D175, D186).
+  seam.
 - `alerts` — every HA-sourced write and notification: environment
   alert routing under the opt-in, and the light auto-log, which drains
   `state_changes()` and writes one `lights` entry per bound grow
-  through `timeline::apply` (D187).
+  through `timeline::apply`.
 
 **`leaflog-frontend`**: the pages (`grows` = list, creation and the
 Grow overview, `edit`, `history`, `onboarding`, `schedules`,
@@ -151,29 +148,29 @@ environment, lamp and coach tiles, `env_section`, `feed`,
 `light_cycle`, `quick_add`, `bindings`, `live`, `story`), the phase
 picker's pure logic (`phase_pick`), the charts (`chart`,
 `chart_option` with `SeriesName` — the names a tooltip or click
-routes on, D193 — `gantt`), the shared surface (`ui`, `theme`), and:
+routes on — `gantt`), the shared surface (`ui`, `theme`), and:
 
 - `api` — the JSON client over relative paths; `failure_text` is the
   one error-formatting place.
 - `loader` — `Loader<T>`, the page-level fetch → data / error / loading
   loop (`load`, `refresh`, `retry`, `run`, `side_get`, `fail`);
   `loader::get` is the only GET path and retries once after a 10 s
-  timeout (D180). A page's second and third requests go through
+  timeout. A page's second and third requests go through
   `side_get` under the page's own cycle: a side failure raises the same
-  banner and Retry re-issues every request (D193).
+  banner and Retry re-issues every request.
 - `entry_draft` — `EntryDraft`, the grow overview's Entry draft
   (GLOSSARY) as one `Copy` handle; every entry point opens it through
-  `open`/`open_feed`, `save` is the one posting path (D178), and it
+  `open`/`open_feed`, `save` is the one posting path, and it
   owns the quick-add dialog's open flag and the Phase pick
-  (`open_phase_pick`, `close_phase_pick`) beside the draft (D194).
-- `storage` — `StorageKey` and the only localStorage reads and writes
-  (D179); `last_used`, the quick-add recents and the Environment
+  (`open_phase_pick`, `close_phase_pick`) beside the draft.
+- `storage` — `StorageKey` and the only localStorage reads and
+  writes: `last_used`, the quick-add recents and the Environment
   section's window parse what it returns.
 - `labels` — the localised display labels for the core enums, kept as
-  `match` arms because the catalogs key at compile time only (D182).
+  `match` arms because the catalogs key at compile time only.
 - `theme_look` — `ChartLook::resolve()` reads each `--color-*` slot off
   the root element with the `tailwind.css` literal as its fallback;
-  `phase_color` is the Gantt's phase table (D181).
+  `phase_color` is the Gantt's phase table.
 
 ## Ingress: how serving works
 
@@ -227,44 +224,29 @@ The dev backend prints a URL like
 real ingress (arbitrary prefix, header injection, deep links) without
 a Home Assistant instance.
 
-## Milestone map
+## Grow overview redesign
 
-| Milestone | Adds |
-|---|---|
-| M1 | workspace, ingress-correct SPA serving, HA packaging, CI |
-| M2 | SQLite schema + migrations, equipment, strains |
-| M3 | action log, photo pipeline (EXIF strip, WebP thumbs) |
-| M4 | Supervisor client (REST + WS), live data, history charts |
-| M5 | phase forecast engine + Gantt timeline |
-| M6 | feed templates + fit-to-timeline, substrate profiles |
-| M7 | VPD/env engine, lamp advisor, phase coach, dashboard |
-| M8 | hardening, docs, screenshots, accessibility |
+Three subsystems and one rule:
 
-## Grow overview redesign (post-M8, spec 2fe2dcc)
-
-Three subsystems and one rule, per D073/D074:
-
-- **Phases are events.** The phase picker, a quick-add chip since
-  D148, records Flip / Harvest / Phase-change actions; the forecast
+- **Phases are events.** The phase picker, a quick-add chip, records Flip / Harvest / Phase-change actions; the forecast
   pins its boundaries from the same event stream (latest event per
   boundary wins) and re-anchors: bands, coach, lamp advice and the
   day-count target follow. The design keeps no override state
   anywhere. The entry and photo `phase` columns are a cache of the
-  same windows: `timeline::phase_on_day` (core `forecast::phase_at`,
-  D189) derives them, and `timeline::apply` re-derives them inside
-  the moving write's own transaction (D171, D184).
+  same windows: `timeline::phase_on_day` (core `forecast::phase_at`) derives them, and `timeline::apply` re-derives them inside
+  the moving write's own transaction.
 - **Charts are one endpoint plus a pure core merge.**
   `GET /api/grows/{id}/history` merges HA history with Leaflog's own
   log-time snapshots per role (the pure half is
-  `leaflog_core::chart_pipeline`, D176); the corridor (temperature,
+  `leaflog_core::chart_pipeline`); the corridor (temperature,
   RH window, VPD, soil band) comes from phase-keyed presets in core.
   The frontend renders charts with ECharts' SVG renderer, driven from
-  Rust; the bundle is a build-time artifact (ADR 0001, D088). HA
+  Rust; the bundle is a build-time artifact. HA
   outages degrade to snapshot-only, per the Dead binding rule.
 - **The app lands on the active grow's overview**, not a marketing
   page; fresh installs still meet the onboarding wizard.
 
-## Feeding schedules (ADR 0004, D128–D129)
+## Feeding schedules
 
 Feeding is a product-dose grid, not an EC plan. A **feeding schedule**
 owns its product rows (free-text name/group/note, `ml/L` or `g/L`) and
@@ -276,7 +258,7 @@ at week granularity and freezes the result into `feed_plan` +
 finished grow keeps its plan even if the schedule later disappears.
 Schedules live in a global library (`/schedules`), outlive grows and
 ignore the grow's medium; deleting one nulls the grows' references and
-leaves their frozen plans untouched (integrity in Rust, D129: no
+leaves their frozen plans untouched (integrity in Rust: no
 database FK, because migrations run under `foreign_keys=ON` inside
 refinery's per-migration transaction, so a rebuild is impossible in
 place).
@@ -287,7 +269,7 @@ masquerade as authority). The library ships empty and users enter real
 charts. Refits run on assign, on timeline changes and on schedule
 edits (the editor refits every grow that uses the schedule on save).
 
-## Localisation (D112, ADR 0003)
+## Localisation
 
 The app speaks English and German. Strings live in compile-time
 catalogs (`leptos_i18n` 0.6.3): `crates/leaflog-frontend/locales/en.json`
@@ -302,7 +284,7 @@ config endpoint on every reconnect), then the browser locale, then
 English. Tags map by prefix (`de*` → de, `en*` → en); anything else
 falls through. No picker, no persistence.
 
-The backend has its own small catalog (D113) for the strings it owns:
+The backend has its own small catalog for the strings it owns:
 the environment-alert notification templates and the five standard
 error wrapper phrases (not found, bad request, conflict, internal
 error, service unavailable). `crates/leaflog-backend/src/catalog.rs`

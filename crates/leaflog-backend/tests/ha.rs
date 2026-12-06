@@ -1859,8 +1859,8 @@ async fn coach_tips_follow_the_bound_light_state() {
     let vpd = tip_by_code(&coach, "vpd_band");
     assert_eq!(vpd["params"]["vpd_min_kpa"], json!(0.4));
     assert_eq!(vpd["params"]["vpd_max_kpa"], json!(0.8));
-    assert_eq!(vpd["title"], Value::Null, "the tip carries no prose (D195)");
-    assert_eq!(vpd["why"], Value::Null, "the tip carries no prose (D195)");
+    assert_eq!(vpd["title"], Value::Null, "the tip carries no prose");
+    assert_eq!(vpd["why"], Value::Null, "the tip carries no prose");
 
     mock.room.lock().await.toggle_light();
     for _ in 0..40 {

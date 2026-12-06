@@ -295,7 +295,7 @@ fn temperature_range(
 /// The phase coach card: the heading names the phase and every tip renders from
 /// the catalogue by its code.
 #[component]
-#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract
 pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
     let i18n = use_i18n();
     let units = crate::presentation_units();
@@ -339,7 +339,7 @@ pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
 /// binding flow lives — and its tooltip names the dead entity id, so the data
 /// the tile is missing stays one hover away.
 #[component]
-#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]; see docs/DECISIONS.md
+#[allow(clippy::must_use_candidate)] // #[component] macro drops #[must_use]
 pub(crate) fn EnvTile(
     /// Full class list for the tile div (recipe + colouring).
     class: String,
@@ -411,9 +411,9 @@ struct Dashboard {
 
 #[component]
 #[allow(clippy::too_many_lines)]
-// declarative view code, not logic; see docs/DECISIONS.md
+// declarative view code, not logic
 // Component prop; Leptos takes owned props.
-#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract
 pub fn EnvDashboard(grow_id: String) -> impl IntoView {
     let units = crate::presentation_units();
     let i18n = use_i18n();
@@ -469,7 +469,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     let temp_class = tile_class(v.temp_ok);
                     let humidity_class = tile_class(v.humidity_ok);
                     let vpd_class = tile_class(v.vpd_ok);
-                    // Entity drift, per tile (spec §4.1, D146): a role
+                    // Entity drift, per tile: a role
                     // whose bound entity is dead marks its own tile
                     // instead of a page-wide banner. VPD derives from
                     // temperature + humidity, so either of those marks
@@ -480,7 +480,7 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                     let dead_co2 = dead_entity(&e.bindings, Role::Co2);
                     let dead_soil = dead_entity(&e.bindings, Role::SoilMoisture);
                     // The phase's RH window rides under the LF reading
-                    // the same way the VPD band rides under VPD (D136):
+                    // the same way the VPD band rides under VPD:
                     // one tile per quantity, the corridor as a footnote.
                     // No RH can satisfy the band at this temperature
                     // (cold room): a dash, not "0–0 %".

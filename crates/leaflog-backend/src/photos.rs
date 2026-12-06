@@ -291,7 +291,7 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage, PhotoError> {
             "unsupported format {format:?}; use JPEG, PNG or WebP"
         )));
     }
-    // (D169) The decoder enforces the limits; the header dimensions are
+    // The decoder enforces the limits; the header dimensions are
     // read with an unlimited reader first so a rejection can name them.
     let mut probe = image::ImageReader::with_format(Cursor::new(bytes), format);
     probe.limits(image::Limits::no_limits());
@@ -361,13 +361,13 @@ fn exif_timestamp(bytes: &[u8]) -> Option<String> {
     };
     let value = std::str::from_utf8(ascii.first()?).ok()?.trim();
     // EXIF format: "YYYY:MM:DD HH:MM:SS" (local camera time; no zone
-    // in DateTimeOriginal - stored as naive UTC, documented in D018).
+    // in DateTimeOriginal - stored as naive UTC).
     let mut parts = value.split_whitespace();
     let mut date = parts.next()?.split(':');
     let mut clock = parts.next()?.split(':');
     let (year, month, day) = (date.next()?, date.next()?, date.next()?);
     let (hour, minute, second) = (clock.next()?, clock.next()?, clock.next()?);
-    // (D169): an unset camera clock writes zeros.
+    // An unset camera clock writes zeros.
     let date = time::Date::from_calendar_date(
         year.parse().ok()?,
         time::Month::try_from(month.parse::<u8>().ok()?).ok()?,

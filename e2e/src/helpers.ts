@@ -26,7 +26,7 @@ export function uniqueName(prefix: string): string {
   return `${prefix} ${Date.now().toString(36)}-${counter}`;
 }
 
-// The D061 regression guard. A native form submit (the bug: a listener
+// The no-reload regression guard. A native form submit (the bug: a listener
 // name the DOM never dispatches, so the browser submits and reloads)
 // wipes this marker with the document. Arm it right before clicking a
 // submit button; assert it right after the expected UI change and
@@ -41,7 +41,7 @@ export async function armNoReloadGuard(page: Page): Promise<void> {
 /** Asserts the marker survived: no native form submission happened. */
 export async function expectNoReload(page: Page): Promise<void> {
   expect(await page.evaluate(`window.${MARKER} === true`), [
-    'the page reloaded — the form did a native submit (the D061 bug class)',
+    'the page reloaded — the form did a native submit (the native-submit-reload bug class)',
   ]).toBe(true);
 }
 
@@ -186,8 +186,8 @@ async function plotBox(svg: Locator): Promise<{ height: number; bottom: number }
   return { height: box!.height - 74, bottom: box!.y + box!.height - 38 };
 }
 
-/** The log-event tick glyphs on one chart's ECharts svg (ticket
- *  04): narrow filled rect paths, 2px wide and 12px tall, in the
+/** The log-event tick glyphs on one chart's ECharts svg: narrow filled
+ *  rect paths, 2px wide and 12px tall, in the
  *  muted gridline colour — geometry, not a new hue. Width at most
  *  4px separates them from scatter dots (8px) and Target Band shading
  *  (viewport-wide); the 8–16px height window keeps grid strokes
@@ -209,7 +209,7 @@ export async function markerTicks(
     .map((box) => ({ x: box.x, y: box.y, height: box.height }));
 }
 
-/** The Night blocks of one chart's Day/Night strip (D198): filled
+/** The Night blocks of one chart's Day/Night strip: filled
  *  paths in the 10 px lane under the time axis — at least 8px and at
  *  most 12px tall, starting at or below the plot's bottom edge. Day
  *  blocks paint nothing, so the strip's blocks are its nights.
@@ -226,7 +226,7 @@ export async function nightBlocks(
     .map((box) => ({ x: box.x, width: box.width, height: box.height }));
 }
 
-/** The "Day"/"Night" words a chart's strip prints (D198): the svg
+/** The "Day"/"Night" words a chart's strip prints: the svg
  *  text elements inside the strip's lane — a block wears its word
  *  only when it is wider than the word. */
 export async function stripLabels(svg: Locator): Promise<string[]> {
@@ -262,7 +262,7 @@ export async function bandRegions(
 }
 
 /** Scroll the Root zone group into view so its lazily mounted chart
- *  grid renders (ticket 07): the group waits below the fold for its
+ *  grid renders: the group waits below the fold for its
  *  first intersection before fetching or drawing anything. The label
  *  is the group's structural scroll target — it always renders. */
 export async function revealRootZone(page: Page): Promise<void> {

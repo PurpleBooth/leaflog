@@ -1,4 +1,4 @@
-// Undoable timeline entry deletes (D126): the × on a timeline row
+// Undoable timeline entry deletes: the × on a timeline row
 // deletes with no confirmation and raises an undo banner; Undo replays
 // the entry under a new id (the payload is what is captured, the
 // backend mints the id), and letting the 8 s window lapse keeps the

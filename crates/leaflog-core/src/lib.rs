@@ -49,7 +49,7 @@ pub mod units;
 
 /// A phase of a cannabis grow, in chronological order.
 ///
-/// The forecast engine (milestone) derives start/end dates for each phase; the
+/// The forecast engine derives start/end dates for each phase; the
 /// phase coach and recommendation engines key off the current phase. `Harvest`
 /// is modelled as a logged *event* that ends the [`Phase::Flower`] phase, not
 /// as a phase of its own.

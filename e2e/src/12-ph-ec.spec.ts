@@ -1,4 +1,4 @@
-// pH/EC event scatter charts (ticket 04): feed-entry measurements
+// pH/EC event scatter charts: feed-entry measurements
 // plot as ECharts scatter dots — the input series plus the runoff
 // compare series in a distinct colour, on a value axis named with the
 // role's unit, with a hover tooltip naming both readings. The aria
@@ -16,11 +16,11 @@ test.beforeAll(async ({ request }) => {
 /** The dot fills on one chart, de-duplicated (input vs runoff). The
  * SVG renderer draws scatter symbols as filled paths; the chart's
  * other paths (grid, axes) carry fill="none", so the non-none fills
- * are the dots. The log-event tick glyphs (ticket 04) are narrow 2px
+ * are the dots. The log-event tick glyphs  are narrow 2px
  * rect paths in the muted colour — this spec's feed entry is a
  * root-zone event, so its ticks draw too; shapes at most 4px wide
  * are ticks, not dots, and drop out. The Day/Night strip paints its
- * Night blocks under the plot (D198), 38px above the SVG's bottom
+ * Night blocks under the plot, 38px above the SVG's bottom
  * edge; shapes starting below that line drop out too. */
 async function dotFills(svg: Locator): Promise<string[]> {
   const box = await svg.boundingBox();

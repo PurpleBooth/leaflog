@@ -1,5 +1,5 @@
-// The Reference reading (D196) beside the smoothed main line (D197)
-// and the Day/Night strip (D198): a Role's optional second binding
+// The Reference reading beside the smoothed main line
+// and the Day/Night strip: a Role's optional second binding
 // outside the tent draws a second main line with its raw line under
 // it, named "<Role> · reference" in the tooltip, and leaves nothing
 // behind once unbound; the tent's line is the mean with the raw

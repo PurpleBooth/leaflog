@@ -33,7 +33,7 @@ use tracing::{error, info, warn};
 /// `migrations/V<n>__<name>.sql` file at compile time;
 /// `embedded::migrations::runner` serves it.
 // The refinery macro generates the inner module and function; they carry
-// no doc comments of their own (see docs/DECISIONS.md D048).
+// no doc comments of their own.
 #[allow(missing_docs)]
 pub mod embedded {
     refinery::embed_migrations!("./migrations");
@@ -49,7 +49,7 @@ const LEGACY_HISTORY_TABLE: &str = "schema_migrations";
 /// A storage-layer error.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    /// A SQLite error (syntax, constraint, busy, ...).
+    /// A SQLite error (syntax, constraint, busy,...).
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     /// An I/O error while opening the database file.

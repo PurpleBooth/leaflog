@@ -17,5 +17,5 @@ serde_json.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]
-# Property-based tests for the pure domain engines (D205); native only.
+# Property-based tests for the pure domain engines; native only.
 proptest.workspace = true

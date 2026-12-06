@@ -1,4 +1,4 @@
-# LLM-tell vocabulary (D065). Deliberately surgical: a word is only
+# LLM-tell vocabulary. Deliberately surgical: a word is only
 # listed when it has no legitimate meaning in this repo's domain
 # (grow science, Rust, Home Assistant, STRIDE threat modelling).
 # Conspicuously absent: "harness" (test harness), "unlock" (LUKS
@@ -6,7 +6,7 @@
 # "elevation" (STRIDE), "robust" (normal engineering word).
 extends: existence
 message: "Reword '%s' — filler vocabulary, not information."
-link: https://github.com/PurpleBooth/leaflog/blob/main/docs/DECISIONS.md
+link: https://github.com/PurpleBooth/leaflog/blob/main/.vale/styles/Prose/llm-speak.yml
 level: error
 ignorecase: true
 tokens:

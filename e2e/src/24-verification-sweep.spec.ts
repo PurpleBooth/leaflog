@@ -1,4 +1,4 @@
-// The verification sweep (ticket 07): the shared window, the marker
+// The verification sweep: the shared window, the marker
 // ticks, the night shading and the Target Bands have all landed —
 // this pass proves they stay quiet together. Marker ticks stay
 // single-glyph across window switches (no doubled glyphs at a shared

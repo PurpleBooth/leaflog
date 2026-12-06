@@ -1,5 +1,5 @@
 //! Leaflog backend: the Axum server that hosts the ingress-correct SPA,
-//! the JSON API, and (from milestone) the Home Assistant Supervisor
+//! the JSON API, and the Home Assistant Supervisor
 //! link.
 //!
 //! # Ingress

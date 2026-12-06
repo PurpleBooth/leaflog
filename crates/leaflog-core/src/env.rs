@@ -144,27 +144,27 @@ pub const fn temperature_corridor(phase: Phase) -> TemperatureCorridor {
         Phase::Germination | Phase::Seedling => TemperatureCorridor {
             min_c: 21.1,
             max_c: 26.7,
-            source: "spec §5.2 seedling/clone 70–80 °F (germination reuses the row)",
+            source: "Seedling/clone 70–80 °F (germination reuses the row)",
         },
         Phase::Vegetative => TemperatureCorridor {
             min_c: 21.1,
             max_c: 29.4,
-            source: "spec §5.2 veg 70–85 °F",
+            source: "Veg 70–85 °F",
         },
         Phase::Flower => TemperatureCorridor {
             min_c: 18.3,
             max_c: 26.7,
-            source: "spec §5.2 flower 65–80 °F",
+            source: "Flower 65–80 °F",
         },
         Phase::Drying => TemperatureCorridor {
             min_c: 15.6,
             max_c: 20.0,
-            source: "spec §5.2 dry 60–68 °F",
+            source: "Dry 60–68 °F",
         },
         Phase::Curing => TemperatureCorridor {
             min_c: 18.0,
             max_c: 25.0,
-            source: "spec §5.2 room temp; 18–25 °C convention, unverified",
+            source: "Room temp; 18–25 °C convention, unverified",
         },
     }
 }
@@ -473,7 +473,7 @@ pub const DEFAULT_FIXTURE_WATTS: u32 = 330;
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 // the guard routes zero, negative and NaN inputs to the 1 W floor
 // (NaN fails every comparison), and f64-to-u32 casts saturate,
-// never wrap (see docs/DECISIONS.md D044)
+// never wrap
 pub fn advisor_watts(real_watts: Option<f64>) -> u32 {
     let Some(watts) = real_watts else {
         return DEFAULT_FIXTURE_WATTS;

@@ -1,4 +1,4 @@
-# Migration tooling (spec §3, D048). Files in
+# Migration tooling. Files in
 # crates/leaflog-backend/migrations are discovered at compile time by
 # refinery — creating the next numbered file is the whole workflow.
 # Recipes run from the repository root (the module file's directory).

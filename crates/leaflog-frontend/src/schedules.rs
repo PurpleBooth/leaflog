@@ -1,5 +1,5 @@
 //! The Schedules library: the global list of reusable feeding
-//! schedules (ADR 0004) and the product–dose grid editor. Schedules
+//! schedules  and the product–dose grid editor. Schedules
 //! live independently of grows — finished grows keep their fitted
 //! plan, so one schedule serves run after run.
 
@@ -146,7 +146,7 @@ fn parse_cell(cells: &[String], index: usize, unit: DoseUnit) -> Option<Dose> {
 
 /// The Schedules library page (`/schedules`).
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn SchedulesPage() -> impl IntoView {
     let i18n = use_i18n();
     let armed = RwSignal::<Option<String>>::new(None);
@@ -336,8 +336,8 @@ pub fn ScheduleNewRoute() -> impl IntoView {
 /// the product–dose grid. Saving a stored schedule re-fits every
 /// grow that uses it (the refit note).
 #[component]
-#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract; see docs/DECISIONS.md
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Leptos component prop contract
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 pub fn ScheduleEditorPage(
     /// `Some(id)` when editing a stored schedule.
     existing: Option<String>,
@@ -697,7 +697,7 @@ fn move_row(rows: &mut [RowDraft], index: usize, up: bool) -> bool {
 /// chart column. The group input lives in the product cell (the
 /// grid keeps the chart's product order).
 #[component]
-#[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
+#[allow(clippy::too_many_lines)] // declarative view code, not logic
 fn EditorGrid(rows: RwSignal<Vec<RowDraft>>, weeks: RwSignal<u8>) -> impl IntoView {
     let i18n = use_i18n();
 

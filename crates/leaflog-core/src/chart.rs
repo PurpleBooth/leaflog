@@ -1,4 +1,4 @@
-//! Chart series engine (spec 2fe2dcc).
+//! Chart series engine.
 //!
 //! Merges Home Assistant history points with Leaflog's own `sensor_snapshot`
 //! rows into one windowed series per sensor role, and builds the per-phase band
@@ -411,13 +411,13 @@ pub fn derive_vpd_series(
 }
 
 /// One log-event marker: an action-log event a chart annotates with a tick
-/// glyph (spec 2fe2dcc).
+/// glyph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventMarker {
     /// When the event happened, RFC 3339 UTC.
     pub at: String,
     /// What happened: the action's stable `snake_case` wire label
-    /// (`water`, `lights`, ...). The chart tooltip names the event via
+    /// (`water`, `lights`,...). The chart tooltip names the event via
     /// the UI caption for that label.
     pub kind: String,
 }

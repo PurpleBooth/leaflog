@@ -1,8 +1,7 @@
-/* Leaflog stylesheet — Tailwind v4 + daisyUI 5 (D064).
+/* Leaflog stylesheet — Tailwind v4 + daisyUI 5.
  *
  * Input for the Trunk-managed Tailwind standalone CLI (no Node; the
- * daisyUI plugin bundles are vendored under `tailwind/`, see
- * docs/DECISIONS.md for versions, checksums and licence). Class tokens
+ * daisyUI plugin bundles are vendored under `tailwind/`). Class tokens
  * are scanned out of the Rust sources, so utilities used in `view!`
  * macros must appear as literals there.
  *
@@ -139,7 +138,7 @@ p {
   margin-block: 0.5rem;
 }
 
-/* Unlayered: daisyUI's nested utilities layers outrank components (D150). */
+/* Unlayered: daisyUI's nested utilities layers outrank components. */
 .fieldset-label {
   color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
 }
@@ -149,7 +148,7 @@ p {
  * unscoped primary-color rule here overrode it — dark theme rendered
  * green text on the identical green background, an invisible CTA.
  *
- * These rules sit in `base` on purpose (D150). Unlayered CSS beats
+ * These rules sit in `base` on purpose. Unlayered CSS beats
  * every @layer, so as bare rules they outranked daisyUI's components
  * *and* Tailwind's utilities on any non-button anchor: `.link-warning`
  * could never paint its colour and `.font-bold` never applied. In the
@@ -181,9 +180,9 @@ p {
   }
 }
 
-/* Dead-binding warning mark (D146), the ⚠ beside a dead tile's
+/* Dead-binding warning mark, the ⚠ beside a dead tile's
  * caption. It references a missing sensor, so it must read as a
- * caveat and stay legible at 12px (D150).
+ * caveat and stay legible at 12px.
  *
  * `--color-warning` is a FILL colour: daisyUI pairs it with the
  * near-black `--color-warning-content` so text sits *on* the amber,
@@ -198,7 +197,7 @@ p {
  * guarantee 4.5:1 for every third-party palette — a muted one can
  * still land near 3.9:1 — but it clears the default pair with room
  * and stays on the warning hue everywhere. */
-/* In `components`, not loose (D150): above the `base` element
+/* In `components`, not loose: above the `base` element
  * default so it wins the caption colour, below `utilities` so a
  * `text-*` utility can still override it per instance. */
 @layer components {
@@ -357,7 +356,7 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
-/* Gantt forecast (M5): bar and range geometry is inline-styled from
+/* Gantt forecast: bar and range geometry is inline-styled from
  * Rust; --color comes per phase from `phase_color`. The chart's
  * padding, gutter and label column are declared once below; the
  * today-marker overlay derives the track area from them. */
@@ -484,7 +483,7 @@ pre {
   font-weight: 700;
 }
 
-/* Feed-fit bar chart (M6): heights are inline-styled from Rust. */
+/* Feed-fit bar chart: heights are inline-styled from Rust. */
 .feed-chart {
   display: flex;
   align-items: flex-end;

@@ -73,7 +73,7 @@ pub const MAX_RUN_HOURS: i64 = 24 * 366;
 /// Query of `GET /api/grows/{id}/history`.
 #[derive(Debug, Default, Deserialize)]
 struct HistoryQuery {
-    /// Sensor role to chart (`temperature`, ...); required. The
+    /// Sensor role to chart (`temperature`,...); required. The
     /// derived `vpd` role computes from the temperature and humidity
     /// series.
     role: Option<String>,
@@ -358,7 +358,7 @@ pub(crate) fn series_points(series: &ChartSeries) -> Vec<(i64, f64)> {
         .collect()
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn grow_history(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -566,13 +566,13 @@ mod tests {
 
     #[test]
     fn dead_light_states_follow_the_grow_stance() {
-        // Stance off (D159's default): a dead state is no reading —
+        // Stance off: a dead state is no reading —
         // today's behaviour, hold-last-state staircases included.
         assert_eq!(parse_value(Role::Light, "unavailable", false), None);
         assert_eq!(parse_value(Role::Light, "unknown", false), None);
         // Stance on: the bound light's dead states read as
         // lights-off (the plug hardware that drops its radio while
-        // off, spec §4.2).
+        // off).
         assert_eq!(parse_value(Role::Light, "unavailable", true), Some(0.0));
         assert_eq!(parse_value(Role::Light, "unknown", true), Some(0.0));
         assert_eq!(parse_value(Role::Light, "on", true), Some(1.0));

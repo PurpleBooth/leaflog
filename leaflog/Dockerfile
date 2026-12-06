@@ -2,7 +2,7 @@
 # Leaflog app image. Each architecture builds natively (per-arch CI
 # runners, or plain Podman locally); no cross toolchain involved. The
 # musl build happens inside the container, so the Devbox environment
-# needs no musl targets (spec §7 / docs/DECISIONS.md D007).
+# needs no musl targets.
 
 ARG TARGETARCH
 
@@ -11,7 +11,7 @@ ARG TARGETARCH
 # Debian (glibc), not Alpine: Trunk's [tools] fetch of the Tailwind
 # standalone CLI brings a glibc binary that cannot exec on musl
 # (relocation errors even under gcompat), and this stage only produces
-# dist/ files — no static-musl requirement (D064). Tool triplets differ
+# dist/ files — no static-musl requirement. Tool triplets differ
 # per upstream: trunk ships gnu builds, wasm-bindgen linux builds are
 # musl-only — and being static, they run on glibc too. --retry: the
 # release downloads truncate now and then behind this network. Every
@@ -31,7 +31,7 @@ ARG WASM_BINDGEN_SHA256_AARCH64=99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc6
 ARG JUST_VERSION=1.40.0
 ARG JUST_SHA256_AMD64=181b91d0ceebe8a57723fb648ed2ce1a44d849438ce2e658339df4f8db5f1263
 ARG JUST_SHA256_AARCH64=d065d0df1a1f99529869fba8a5b3e0a25c1795b9007099b00dfabe29c7c1f7b6
-# nodejs + npm run the ECharts bundle step (D088): build-time only,
+# nodejs + npm run the ECharts bundle step: build-time only,
 # this stage's outputs are dist/ files and the app stage below never
 # sees Node. Debian bookworm ships node 18 — esbuild needs >=18, and
 # the npm project pins exact echarts/esbuild versions via the
@@ -62,7 +62,7 @@ COPY crates crates
 # The daisyUI bundles are gitignored (fetched, never vendored); the
 # same pinned+verified recipe that `just dev`/`just ci` run fetches
 # them here too. The ECharts bundle builds the same way: npm ci from
-# the committed lockfile, then the verified esbuild bundle (D088).
+# the committed lockfile, then the verified esbuild bundle.
 RUN just tailwind-daisyui
 RUN just build-echarts
 RUN cd crates/leaflog-frontend \
@@ -86,10 +86,10 @@ RUN --mount=type=cache,target=/build/target \
     && cp target/server/leaflog-backend /leaflog-backend
 
 # ---------------------------------------------------------------------------
-# Stage 3: the app image — `FROM scratch` (D161).
+# Stage 3: the app image — `FROM scratch`.
 # The backend is a static musl binary with the frontend embedded
-# (embed-assets, D003). It needs none of what a base image ships: no
-# shell, no tzdata (the IANA database is compiled in, D163), and no CA
+# (embed-assets). It needs none of what a base image ships: no
+# shell, no tzdata (the IANA database is compiled in), and no CA
 # bundle (reqwest has no TLS feature — the Supervisor API is plain
 # HTTP on the internal network). No s6 overlay either: `config.yaml`
 # keeps the default `init: true`, so Docker's init process reaps and

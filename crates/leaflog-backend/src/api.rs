@@ -141,7 +141,7 @@ fn setting_shape_ok(key: &str, value: &Value) -> bool {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn put_settings(
     State(state): State<AppState>,
     Json(body): Json<Value>,

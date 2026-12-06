@@ -24,7 +24,7 @@ use crate::ingress::{IngressPath, content_security_policy, render_index};
 /// connects from. In production mode it is the only accepted peer.
 pub const SUPERVISOR_INGRESS_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
 
-/// Request body limit: photo uploads (milestone) must fit through ingress.
+/// Request body limit: photo uploads must fit through ingress.
 /// Revisited when `ingress_stream` lands.
 const BODY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 
@@ -120,8 +120,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/", get(index))
         .merge(crate::api::router());
-    // The theme harness is a dev/test host for the e2e suite (ticket
-    // 07); it must never exist in the production image.
+    // The theme harness is a dev/test host for the e2e suite; it must
+    // never exist in the production image.
     let router = if state.mode == Mode::Dev {
         router.route("/theme-harness", get(crate::theme_harness::harness_page))
     } else {
@@ -141,7 +141,7 @@ pub fn build_router(state: AppState) -> Router {
             HeaderValue::from_static("no-store"),
         ))
         .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT_BYTES))
-        // Outermost so the gate's rejections are logged too (D158). One
+        // Outermost so the gate's rejections are logged too. One
         // INFO line per request: method, path, status, latency; headers
         // never — the Supervisor token rides the Authorization header.
         .layer(
@@ -205,7 +205,7 @@ pub fn service(state: AppState) -> DevPrefixService<Router> {
 }
 
 /// `GET /api/health` — liveness and mode reporting.
-#[allow(clippy::unused_async)] // Axum handlers must be async fns; see docs/DECISIONS.md
+#[allow(clippy::unused_async)] // Axum handlers must be async fns
 async fn health(State(state): State<AppState>) -> Json<Health> {
     Json(Health {
         status: "ok",
@@ -227,7 +227,7 @@ pub struct Health {
 
 /// `GET /` — the SPA entry point with the runtime base injected.
 // Handler extractors are taken by value because Axum requires it.
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn index(State(state): State<AppState>, headers: HeaderMap) -> Response {
     serve_index(&state, &headers).await
 }
@@ -235,7 +235,7 @@ async fn index(State(state): State<AppState>, headers: HeaderMap) -> Response {
 /// SPA fallback: serve real assets, the app shell for deep links, and a
 /// plain 404 for unknown API paths.
 // Handler extractors are taken by value because Axum requires it.
-#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract
 async fn fallback(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -324,7 +324,7 @@ async fn serve_index(state: &AppState, headers: &HeaderMap) -> Response {
         || {
             (
                 StatusCode::SERVICE_UNAVAILABLE,
-                "frontend not built; run `trunk build` (docs/DEV_SETUP.md)",
+                "frontend not built; run `trunk build`",
             )
                 .into_response()
         },
@@ -394,7 +394,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
 /// Production connection gate: outside development, only Home
 /// Assistant's ingress proxy address may talk to this server. No
 /// login screen exists: HA has already authenticated the user.
-#[allow(clippy::needless_pass_by_value)] // Axum middleware extractor contract; see docs/DECISIONS.md
+#[allow(clippy::needless_pass_by_value)] // Axum middleware extractor contract
 async fn supervisor_gate(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,

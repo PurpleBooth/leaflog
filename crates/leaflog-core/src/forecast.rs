@@ -1,4 +1,4 @@
-//! Phase forecast engine (milestone).
+//! Phase forecast engine.
 //!
 //! A pure function from a grow's inputs (start date, photoperiod toggle,
 //! planned veg weeks or auto age, and any logged actual events) to a list of
@@ -482,7 +482,7 @@ fn add_vegetative(
 
 /// Appends a window and returns it; retro-truncates the previous phase
 /// when an actual start lands earlier than its predicted end.
-#[allow(clippy::too_many_arguments)] // grouping would obscure the call sites; see docs/DECISIONS.md
+#[allow(clippy::too_many_arguments)] // grouping would obscure the call sites
 fn add(
     windows: &mut Vec<PhaseWindow>,
     phase: Phase,

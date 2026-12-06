@@ -86,7 +86,7 @@ proptest! {
         prop_assert!(approx(inches_to_cm(cm_to_inches(value)), value));
     }
 
-    /// The `label()` of a unit system is exactly its serde wire form.
+    /// The `label` of a unit system is exactly its serde wire form.
     #[test]
     fn wire_label_matches_serde(system in any_system()) {
         let wire = serde_json::to_string(&system).expect("unit systems always serialize");
