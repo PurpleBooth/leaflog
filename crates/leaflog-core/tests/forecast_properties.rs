@@ -247,6 +247,32 @@ fn a_logged_flip_marks_vegetative_as_actual() {
     );
 }
 
+/// A pinned vegetative start marks the window actual all by itself:
+/// no flip and no flower start are needed.
+#[test]
+fn a_pinned_vegetative_start_marks_vegetative_as_actual() {
+    let input = ForecastInput {
+        photoperiod: PhotoperiodType::Photoperiod,
+        planned_veg_weeks: Some(1),
+        auto_total_days: None,
+        flower_days_override: None,
+        defaults: PhaseDefaults::default(),
+        actuals: Actuals {
+            vegetative_start: Some(20),
+            ..Actuals::default()
+        },
+    };
+    let windows = forecast(&input);
+    let veg = windows
+        .iter()
+        .find(|window| window.phase == Phase::Vegetative)
+        .expect("a planned photoperiod has a vegetative window");
+    assert!(
+        veg.actual_start,
+        "the vegetative pin alone marks the window actual"
+    );
+}
+
 /// The autoflower cap and a logged trichome check settle the flower
 /// end together: the cap wins when it is the later claim.
 #[test]

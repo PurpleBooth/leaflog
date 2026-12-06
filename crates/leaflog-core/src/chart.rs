@@ -771,6 +771,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn bands_average_segment_points_into_a_mean_dependent_corridor() {
+        // Every segment emits its band — even a zero-length one — and
+        // the corridor tracks each segment's own mean: points exactly
+        // on a segment edge count for that segment, points outside the
+        // window count for nobody.
+        let spans = [
+            span("2026-11-12T00:00:00Z", Phase::Vegetative),
+            span("2026-11-14T00:00:00Z", Phase::Flower),
+            span("2026-11-16T00:00:00Z", Phase::Curing),
+        ];
+        let from = parse_epoch("2026-11-12T00:00:00Z").expect("parseable");
+        let flower_start = parse_epoch("2026-11-14T00:00:00Z").expect("parseable");
+        let points = [
+            (from - 3600, 12.0),
+            (from, 24.0),
+            (from + 3600, 26.0),
+            (flower_start, 22.0),
+            (flower_start + 3600, 26.0),
+        ];
+        let corridor = |phase: Phase, mean: Option<f64>| match (phase, mean) {
+            (Phase::Vegetative, Some(mean)) => Some((mean - 2.0, mean + 2.0)),
+            (Phase::Flower, Some(mean)) => Some((mean - 1.0, mean + 1.0)),
+            (Phase::Curing, None) => Some((5.0, 9.0)),
+            _ => None,
+        };
+        let bands = build_bands(
+            "2026-11-12T00:00:00Z",
+            "2026-11-16T00:00:00Z",
+            &points,
+            &spans,
+            corridor,
+        );
+        assert_eq!(
+            bands.len(),
+            3,
+            "even the zero-length segment keeps its corridor"
+        );
+        // Vegetative mean (24 + 26 + 22) / 3 = 24: the pre-window
+        // point (12.0) and the post-segment point (26.0 at +1 h past
+        // the flower edge) stay out of it.
+        assert_eq!((bands[0].min, bands[0].max), (22.0, 26.0));
+        // Flower mean (22 + 26) / 2 = 24 — the edge point counts for
+        // both segments it borders.
+        assert_eq!((bands[1].min, bands[1].max), (23.0, 25.0));
+        // The zero-length curing band at the window end keeps its
+        // static corridor even though no reading falls inside it.
+        assert_eq!(bands[2].phase, Phase::Curing);
+        assert_eq!(bands[2].start, bands[2].end);
+        assert_eq!((bands[2].min, bands[2].max), (5.0, 9.0));
+    }
+
     // ── Log-event markers (ticket 5a8eb6a) ──────────────────────────
 
     fn entry(
