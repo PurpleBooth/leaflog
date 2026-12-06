@@ -1,9 +1,10 @@
 //! The backend message catalog (D112): a hand-rolled string catalog
 //! keyed by locale and message.
 //!
-//! It covers the environment-alert notification templates and the four
-//! standard error wrapper phrases (not found, bad request, conflict,
-//! internal error). The catalog is an exhaustive `match` over
+//! It covers the environment-alert notification templates and the
+//! five standard error wrapper phrases (not found, bad request,
+//! conflict, internal error, service unavailable). The catalog is an
+//! exhaustive `match` over
 //! `(locale, message)` with `format!` interpolation — no runtime
 //! fetches, no new dependencies. EN↔DE key parity is compile-time: a
 //! message missing in one locale is a non-exhaustive-match build
