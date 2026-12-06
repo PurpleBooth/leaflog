@@ -203,3 +203,49 @@ proptest! {
         prop_assert_eq!(serde_json::from_str::<LightCycle>(&json).ok(), Some(cycle));
     }
 }
+
+/// An on-time with minutes offsets the on block by 6:30, not 6:00 —
+/// the minute part of the clock time carries into the schedule.
+#[test]
+fn an_on_time_with_minutes_offsets_by_the_minute_part() {
+    let cycle = LightCycle {
+        lights_on: Some(ClockTime {
+            hour: 6,
+            minute: 30,
+        }),
+        hours_on: PhaseHours {
+            vegetative: Some(18),
+            ..PhaseHours::default()
+        },
+    };
+    let intervals = day_light_intervals(&cycle, Phase::Vegetative, PhotoperiodType::Photoperiod, 0);
+    let first_on = 6 * 3_600 + 30 * 60;
+    assert_eq!(
+        intervals,
+        vec![
+            (0, 30 * 60, true),
+            (30 * 60, first_on, false),
+            (first_on, DAY, true)
+        ],
+        "the 18 h block starting 06:30 spills 00:00-00:30 from yesterday"
+    );
+}
+
+/// An on block that starts at midnight and runs all day tiles the
+/// day edge-to-edge without zero-length padding intervals.
+#[test]
+fn a_midnight_on_time_tiles_without_padding() {
+    let cycle = LightCycle {
+        lights_on: Some(ClockTime { hour: 0, minute: 0 }),
+        hours_on: PhaseHours {
+            vegetative: Some(12),
+            ..PhaseHours::default()
+        },
+    };
+    let intervals = day_light_intervals(&cycle, Phase::Vegetative, PhotoperiodType::Photoperiod, 0);
+    assert_eq!(
+        intervals,
+        vec![(0, 12 * 3_600, true), (12 * 3_600, DAY, false)],
+        "exactly two intervals: on then off, no zero-length ends"
+    );
+}
