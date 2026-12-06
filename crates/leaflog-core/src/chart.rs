@@ -488,6 +488,8 @@ pub fn event_markers(
 /// tooltip prints, UTC to the minute so every chart of a grow agrees.
 #[must_use]
 #[allow(clippy::cast_possible_truncation)]
+// the rounded value fits i64 for every millisecond jiff accepts, and
+// anything else is rejected by `from_millisecond` below
 pub fn utc_minute_stamp(epoch_ms: f64) -> Option<String> {
     if !epoch_ms.is_finite() {
         return None;
