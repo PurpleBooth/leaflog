@@ -1,7 +1,7 @@
 # Leaflog Architecture
 
-This file records the structural decisions behind Leaflog. One-off choices
-live in [`DECISIONS.md`](DECISIONS.md); the product spec is
+This file records the structural decisions behind Leaflog. One-off
+choices live in [`DECISIONS.md`](DECISIONS.md); the product spec is
 [`SPEC.md`](SPEC.md); the threat model is
 [`THREAT-MODEL.md`](THREAT-MODEL.md).
 
@@ -28,31 +28,32 @@ live in [`DECISIONS.md`](DECISIONS.md); the product spec is
 └──────────────────────┘        └────────────────────────────┘
 ```
 
-- **`leaflog-core`** — shared domain types and pure engines (forecast,
+- **`leaflog-core`**: shared domain types and pure engines (forecast,
   feed-fit, VPD, lamp-height, recommendations, chart series merge,
-  appearance vocabulary). No I/O, unit-testable, compiles for native and
-  `wasm32-unknown-unknown`. It also owns the wire types the other two
-  crates serialize and deserialize (D174) — the live HA wire types
-  included (D188) — the `Role` table (D176), the history endpoint's
+  appearance vocabulary). No I/O, unit-testable, compiles for native
+  and `wasm32-unknown-unknown`. It also owns the wire types the other
+  two crates serialize and deserialize (D174), the live HA wire types
+  included (D188), the `Role` table (D176), the history endpoint's
   pure chart pipeline (D176), the per-action fact table (D177), the
   Light Cycle staircase (`light_timeline`, D190) and the input rules
   the API enforces (`GrowInput::validate`, `ActionInput::validate`,
   D191).
-- **`leaflog-backend`** — Axum server. Serves the compiled SPA, the JSON
-  API, and (from M2) SQLite persistence in `/data`. The only component
-  that ever holds `SUPERVISOR_TOKEN`; it must work fully with HA
-  unreachable. `ha/` is the one Supervisor adapter (`ha` = the typed
-  bridge, `ha::socket` = the WebSocket dialect, D175/D186), `store/`
-  maps rows to core types, `db.rs` owns the connection and every
-  transaction (D172), and `timeline.rs` owns the phase on a grow day
-  (D171) and every write that moves it (D184).
-- **`leaflog-frontend`** — Leptos CSR mode SPA built with Trunk. Never
-  talks to Home Assistant directly. Every page fetches through `loader`
-  (D180); the grow overview's entry form is `entry_draft` (D178);
-  `storage` owns the localStorage keys (D179); `theme_look` is the chart
-  palette (D181).
-- **`mock-ha`** — an Axum app that fakes the Supervisor API surface
-  (`/core/api/...`) with canned sensor data so `just dev` needs no real HA.
+- **`leaflog-backend`**: Axum server. Serves the compiled SPA, the
+  JSON API, and (from M2) SQLite persistence in `/data`. The only
+  component that ever holds `SUPERVISOR_TOKEN`; it must work fully
+  with HA unreachable. `ha/` is the one Supervisor adapter (`ha` is
+  the typed bridge, `ha::socket` the WebSocket dialect, D175/D186),
+  `store/` maps rows to core types, `db.rs` owns the connection and
+  every transaction (D172), and `timeline.rs` owns the phase on a
+  grow day (D171) and every write that moves it (D184).
+- **`leaflog-frontend`**: Leptos CSR mode SPA built with Trunk. Never
+  talks to Home Assistant directly. Every page fetches through
+  `loader` (D180); the grow overview's entry form is `entry_draft`
+  (D178); `storage` owns the localStorage keys (D179); `theme_look`
+  is the chart palette (D181).
+- **`mock-ha`**: an Axum app that fakes the Supervisor API surface
+  (`/core/api/...`) with canned sensor data, so `just dev` needs no
+  real HA.
 
 ## Module map
 
@@ -61,10 +62,11 @@ that crosses a crate boundary (D174) and every pure computation; a
 backend handler stays thin over the store; a frontend page states its
 fetch and its view (D180).
 
-**`leaflog-core`** — `forecast`, `feed`, `env`, `light_cycle`, `chart`,
-`units`, `format`, `tz`, `appearance`, `theme`, `history`, `story`, and
-the modules the post-M8 refactors added or reshaped (the core crate
-root lists them alphabetically; the bullets follow the dependencies):
+**`leaflog-core`**: `forecast`, `feed`, `env`, `light_cycle`, `chart`,
+`units`, `format`, `tz`, `appearance`, `theme`, `history`, `story`,
+and the modules the post-M8 refactors added or reshaped (the core
+crate root lists them alphabetically; the bullets follow the
+dependencies):
 
 - `role` — the `Role` type (GLOSSARY: Role). `Role::BINDABLE` is the
   binding form's seven; `Role::CHARTABLE` adds the derived VPD and the
@@ -105,10 +107,9 @@ root lists them alphabetically; the bullets follow the dependencies):
 - `tz` — the grow's local date and Day count arithmetic under a named
   zone (D189).
 
-**`leaflog-backend`** — `app` (router and the two ingress
-middlewares), the `api_*` route modules, `photos`, `alerts`,
-`catalog`, `assets`, `ingress`, `seed`, `observed`, `theme_harness`,
-and:
+**`leaflog-backend`**: `app` (router and the two ingress middlewares),
+the `api_*` route modules, `photos`, `alerts`, `catalog`, `assets`,
+`ingress`, `seed`, `observed`, `theme_harness`, and:
 
 - `timeline` — the grow day and local date of an instant, and
   `phase_on_day`, the one rule behind every stored `phase` column: the
@@ -135,15 +136,15 @@ and:
   applies. `ha::socket` is the only place that speaks the Supervisor
   WebSocket dialect (auth handshake, `subscribe_entities`, ping,
   reconnect backoff); its REST getters retry a transient Supervisor
-  failure once after a second (D203). The bridge reads HA and writes nothing;
-  `mock-ha` is the second adapter on the other side of this seam
-  (D175, D186).
+  failure once after a second (D203). The bridge reads HA and writes
+  nothing; `mock-ha` is the second adapter on the other side of this
+  seam (D175, D186).
 - `alerts` — every HA-sourced write and notification: environment
   alert routing under the opt-in, and the light auto-log, which drains
   `state_changes()` and writes one `lights` entry per bound grow
   through `timeline::apply` (D187).
 
-**`leaflog-frontend`** — the pages (`grows` = list, creation and the
+**`leaflog-frontend`**: the pages (`grows` = list, creation and the
 Grow overview, `edit`, `history`, `onboarding`, `schedules`,
 `settings`), the Grow overview's sections (`dashboard` = the
 environment, lamp and coach tiles, `env_section`, `feed`,
@@ -179,26 +180,27 @@ routes on, D193 — `gantt`), the shared surface (`ui`, `theme`), and:
 Home Assistant serves the app under
 `/api/hassio_ingress/<token>/`. Everything below follows from that:
 
-1. **Build time** — Trunk builds the SPA with a *relative* public URL
+1. **Build time.** Trunk builds the SPA with a *relative* public URL
    (`public_url = "./"` in `Trunk.toml`), so every asset reference in
    `index.html` is relative (`./leaflog-frontend-*.js` and friends,
    content-hashed at the dist root). No base path is ever baked into
-   the build — Trunk emits no `<base>` tag at all under a relative
+   the build; Trunk emits no `<base>` tag at all under a relative
    public URL.
-2. **Serve time** — the backend reads the `X-Ingress-Path` request header
-   (set by HA's ingress proxy) and injects, into the served `index.html`:
-   - `<base href="{path}/">` so the browser resolves relative asset and
-     route URLs under the ingress prefix, and
+2. **Serve time.** The backend reads the `X-Ingress-Path` request
+   header (set by HA's ingress proxy) and injects, into the served
+   `index.html`:
+   - `<base href="{path}/">` so the browser resolves relative asset
+     and route URLs under the ingress prefix, and
    - `window.__LEAFLOG_BASE__ = "{path}"` so the Leptos router can set
      its base at runtime (`<Router base=…>`, leptos_router 0.8).
-3. **Asset embedding** — release builds embed `dist/` in the backend
+3. **Asset embedding.** Release builds embed `dist/` in the backend
    binary (`include_dir`), so the container ships a single static
-   binary. Dev builds serve `dist/` from disk so `trunk watch` rebuilds
-   are picked up without recompiling the backend.
-4. **Security** — in production mode (a Supervisor environment is
+   binary. Dev builds serve `dist/` from disk so `trunk watch`
+   rebuilds are picked up without recompiling the backend.
+4. **Security.** In production mode (a Supervisor environment is
    detected) the backend accepts connections only from HA's ingress
-   proxy address `172.30.32.2`; there is no login screen because HA has
-   already authenticated the user.
+   proxy address `172.30.32.2`; there is no login screen because HA
+   has already authenticated the user.
 
 ```
 Browser                    Backend                      HA Supervisor
@@ -222,8 +224,8 @@ trunk watch (rebuilds dist/ on change)
 
 The dev backend prints a URL like
 `http://127.0.0.1:8099/api/hassio_ingress/<random>/` that behaves like
-real ingress (arbitrary prefix, header injection, deep links) without a
-Home Assistant instance.
+real ingress (arbitrary prefix, header injection, deep links) without
+a Home Assistant instance.
 
 ## Milestone map
 
@@ -242,22 +244,22 @@ Home Assistant instance.
 
 Three subsystems and one rule, per D073/D074:
 
-- **Phases are events.** The phase picker — a quick-add chip since
-  D148 — records Flip / Harvest / Phase-change actions; the forecast
+- **Phases are events.** The phase picker, a quick-add chip since
+  D148, records Flip / Harvest / Phase-change actions; the forecast
   pins its boundaries from the same event stream (latest event per
-  boundary wins) and re-anchors — bands, coach, lamp advice and the
-  day-count target follow. The design keeps no override state anywhere.
-  The entry and photo `phase` columns are a cache of the same windows:
-  `timeline::phase_on_day` (core `forecast::phase_at`, D189) derives
-  them, and `timeline::apply` re-derives them inside the moving
-  write's own transaction (D171, D184).
+  boundary wins) and re-anchors: bands, coach, lamp advice and the
+  day-count target follow. The design keeps no override state
+  anywhere. The entry and photo `phase` columns are a cache of the
+  same windows: `timeline::phase_on_day` (core `forecast::phase_at`,
+  D189) derives them, and `timeline::apply` re-derives them inside
+  the moving write's own transaction (D171, D184).
 - **Charts are one endpoint plus a pure core merge.**
   `GET /api/grows/{id}/history` merges HA history with Leaflog's own
   log-time snapshots per role (the pure half is
-  `leaflog_core::chart_pipeline`, D176); the corridor (temperature, RH
-  window, VPD, soil band) comes from phase-keyed presets in core. The
-  frontend renders charts with ECharts' SVG renderer, driven from
-  Rust — the bundle is a build-time artifact (ADR 0001, D088). HA
+  `leaflog_core::chart_pipeline`, D176); the corridor (temperature,
+  RH window, VPD, soil band) comes from phase-keyed presets in core.
+  The frontend renders charts with ECharts' SVG renderer, driven from
+  Rust; the bundle is a build-time artifact (ADR 0001, D088). HA
   outages degrade to snapshot-only, per the Dead binding rule.
 - **The app lands on the active grow's overview**, not a marketing
   page; fresh installs still meet the onboarding wizard.
@@ -268,19 +270,20 @@ Feeding is a product-dose grid, not an EC plan. A **feeding schedule**
 owns its product rows (free-text name/group/note, `ml/L` or `g/L`) and
 stage dose ranges (`ProductDoses`: propagation, veg, week-indexed
 flowering, water; SI micro-steps internally, locale decimals on
-screen). Fitting time-warps the grid onto the grow's actual timeline at
-week granularity and freezes the result into `feed_plan` +
-`feed_plan_day` — the overview renders from those plan days alone, so
-a finished grow keeps its plan even if the schedule later disappears.
-Schedules live in a global library (`/schedules`), outlive grows, and
+screen). Fitting time-warps the grid onto the grow's actual timeline
+at week granularity and freezes the result into `feed_plan` +
+`feed_plan_day`. The overview renders from those plan days alone, so a
+finished grow keeps its plan even if the schedule later disappears.
+Schedules live in a global library (`/schedules`), outlive grows and
 ignore the grow's medium; deleting one nulls the grows' references and
-leaves their frozen plans untouched (integrity in Rust, D129 — no
-database FK: migrations run under `foreign_keys=ON` inside refinery's
-per-migration transaction, so a rebuild is impossible in place).
+leaves their frozen plans untouched (integrity in Rust, D129: no
+database FK, because migrations run under `foreign_keys=ON` inside
+refinery's per-migration transaction, so a rebuild is impossible in
+place).
 
 The builtin EC feed templates and their fitted EC days were removed by
 migration V19 with no EC→dose conversion (a converted guess would
-masquerade as authority); the library ships empty and users enter real
+masquerade as authority). The library ships empty and users enter real
 charts. Refits run on assign, on timeline changes and on schedule
 edits (the editor refits every grow that uses the schedule on save).
 
@@ -288,10 +291,10 @@ edits (the editor refits every grow that uses the schedule on save).
 
 The app speaks English and German. Strings live in compile-time
 catalogs (`leptos_i18n` 0.6.3): `crates/leaflog-frontend/locales/en.json`
-is the key source of truth, `de.json` mirrors it key-for-key in du-form.
-The generated i18n module lands in `OUT_DIR`; `build.rs` panics on
-EN↔DE key drift, so a missing key never ships. Nothing is fetched at
-runtime.
+is the key source of truth, `de.json` mirrors it key-for-key in
+du-form. The generated i18n module lands in `OUT_DIR`; `build.rs`
+panics on EN↔DE key drift, so a missing key never ships. Nothing is
+fetched at runtime.
 
 The locale chain: Home Assistant user language first (`GET /api/locale`
 carries the `language` field the backend captures from the documented
@@ -302,7 +305,7 @@ falls through. No picker, no persistence.
 The backend has its own small catalog (D113) for the strings it owns:
 the environment-alert notification templates and the four standard
 error wrapper phrases. `crates/leaflog-backend/src/catalog.rs` holds
-an exhaustive `(locale, message)` match — key parity is a build error,
+an exhaustive `(locale, message)` match: key parity is a build error,
 not a runtime check. The alert path follows the bridge's cached
 language; the wrappers follow the language the config fetch publishes
 process-wide, because a response conversion has no state access.
@@ -312,7 +315,7 @@ alert kinds) stays English.
 ### Keying a string (the pattern for the keying batches)
 
 An English literal becomes a key, one catalog entry per locale, and a
-`t!()` call. Worked example — the Grows empty state:
+`t!()` call. Worked example, the Grows empty state:
 
 ```rust
 // 1. The literal in the view:
