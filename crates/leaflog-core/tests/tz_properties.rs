@@ -38,13 +38,18 @@ proptest! {
     }
 
     /// A quiet-hours window covers exactly `(end − start) mod 1440`
-    /// minutes of the day: half-open day windows, midnight-wrapping
-    /// windows and the degenerate always-quiet case alike.
+    /// minutes of the day — half-open day windows and midnight-wrapping
+    /// windows — or all 1440 minutes when the bounds are equal (the
+    /// degenerate always-quiet case).
     #[test]
     fn window_covers_its_length_in_minutes(start in 0u32..1440, end in 0u32..1440) {
         let window = QuietHours { start_minutes: start, end_minutes: end };
         let covered = (0..1440).filter(|&minute| window.contains(minute)).count();
-        let expected = ((end + 1440 - start) % 1440) as usize;
+        let expected = if start == end {
+            1440
+        } else {
+            ((end + 1440 - start) % 1440) as usize
+        };
         prop_assert_eq!(covered, expected);
     }
 
