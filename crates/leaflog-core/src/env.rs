@@ -317,7 +317,7 @@ impl Default for TempThresholds {
 }
 
 impl TempThresholds {
-    /// Shifts thresholds for the grow's heat tolerance (: tolerant +2 °F
+    /// Shifts thresholds for the grow's heat tolerance (tolerant +2 °F
     /// ceiling, sensitive −3 °F ceiling; the floor mirrors for cold tolerance).
     ///
     /// [`Must_use`]: pure function.
@@ -464,7 +464,7 @@ pub fn wattage_classes() -> Vec<WattageClass> {
 /// used when the grow records no real wattage.
 pub const DEFAULT_FIXTURE_WATTS: u32 = 330;
 
-/// Converts a grow's optional real wall watts (: `f64` in, `REAL` in SQLite)
+/// Converts a grow's optional real wall watts (`f64` in, `REAL` in SQLite)
 /// into the advisor's whole-watt class input.
 ///
 /// `None` falls back to the default fixture; a recorded value rounds to the
@@ -529,7 +529,7 @@ pub struct LampAdvice {
     pub why_codes: Vec<&'static str>,
 }
 
-/// The minimum safe height floor (: default 10–12 in for dimmable LEDs).
+/// The minimum safe height floor (default 10–12 in for dimmable LEDs).
 const HEIGHT_FLOOR_IN: f64 = 10.0;
 
 /// Advises on lamp height and dimming.

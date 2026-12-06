@@ -998,7 +998,7 @@ async fn lamp_advisor_reacts_to_merged_and_old_stress_tags() {
     );
 }
 
-/// Feature-strip (ticket fb99a14): the seed bank is gone end to end —
+/// The seed bank is gone end to end —
 /// batch and germination routes answer 404, so a stale bookmark or an
 /// old client gets a clean "not found", never a half-working endpoint.
 #[tokio::test]

@@ -1,6 +1,6 @@
-//! The `ECharts` option-builder seam (Light Cycle spec, tickets 02–04):
-//! pure functions from the grow history response to an `ECharts`
-//! option JSON, unit-tested without a DOM. The wasm component passes
+//! The `ECharts` option-builder seam: pure functions from the grow history
+//! response to an `ECharts` option JSON, unit-tested without a DOM. The wasm
+//! component passes
 //! the result to `echarts.setOption` via `serde-wasm-bindgen`;
 //! `ECharts` only draws — every axis, unit, colour, and band decision
 //! lives here, and this seam serves every chart in the app.

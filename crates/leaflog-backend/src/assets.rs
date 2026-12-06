@@ -1,7 +1,7 @@
 //! Serving the compiled frontend (SPA) from an embedded bundle or disk.
 //!
 //! Release builds embed the Trunk output directory into the binary (the
-//! `embed-assets` feature and `docs/DECISIONS.md`), so the HA image ships one
+//! `embed-assets` feature), so the HA image ships one
 //! static artifact. Development builds serve the same layout from disk so
 //! `trunk watch` rebuilds appear without recompiling the backend.
 

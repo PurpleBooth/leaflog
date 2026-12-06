@@ -435,8 +435,8 @@ fn remember_sparkline(key: (String, Role), chart: GrowHistory) {
     });
 }
 
-/// One grow's day sparkline (; since it rides a running grow's card on the
-/// Grows page): the Day mean line of the role's day history, the Reference
+/// One grow's day sparkline, riding a running grow's card on the
+/// Grows page: the Day mean line of the role's day history, the Reference
 /// reading's mean beside it and a hairline Day/Night strip under it, mounted
 /// through the same path as the big charts and hovering through the same
 /// tooltip. An optional caption (the role's tile label) sits above the picture.

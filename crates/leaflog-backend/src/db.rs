@@ -15,7 +15,7 @@
 //! files themselves never changed, so the embedded checksums describe exactly
 //! what those databases contain.
 //!
-//! Per `docs/DECISIONS.md` access goes through `rusqlite`, run on Tokio's
+//! Access goes through `rusqlite`, run on Tokio's
 //! blocking pool via [`Db::with`]. The app is single-user, so one connection is
 //! plenty; it is opened at `/data/leaflog.db` inside Home Assistant (see
 //! [`crate::Config`]).

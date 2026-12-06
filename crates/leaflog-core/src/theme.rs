@@ -181,7 +181,7 @@ pub fn rgb_to_oklch(color: Rgb) -> Oklch {
 /// sRGB is the serialization every consumer of the adopted variables
 /// understands — the CSS engine, Tailwind's opacity modifiers, and the chart
 /// renderer's own colour parser, which has no `oklch` support and silently
-/// skips unparseable strokes (: the oklch format blanked the chart lines under
+/// skips unparseable strokes (the oklch format blanked the chart lines under
 /// every adopted theme).
 #[must_use]
 pub fn rgb_string(color: Rgb) -> String {

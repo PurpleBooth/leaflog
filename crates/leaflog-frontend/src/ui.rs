@@ -44,7 +44,7 @@ pub fn PageHeader(children: Children) -> impl IntoView {
 }
 
 /// The undo window: how long a pending undo stays live after its record was
-/// made (docs/DECISIONS.md).
+/// made.
 pub const UNDO_WINDOW_MS: u64 = 8_000;
 
 /// One pending undo: what an Undo would restore, plus the caller-clock
@@ -67,7 +67,7 @@ pub const fn undo_is_live(recorded_at_ms: u64, now_ms: u64, window_ms: u64) -> b
 }
 
 /// The surviving undo: the newest record, if it is still live — one banner,
-/// last delete wins; earlier records never surface again (docs/DECISIONS.md).
+/// last delete wins; earlier records never surface again.
 #[must_use]
 pub fn live_undo<T>(
     pending: &[PendingUndo<T>],
