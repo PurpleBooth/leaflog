@@ -1,5 +1,5 @@
-//! Cross-grow history routes (spec §4.15): read-only analytics over
-//! existing tables, the per-plant view, and one-tap "start next run".
+//! Cross-grow history routes: read-only analytics over existing tables, the
+//! per-plant view, and one-tap "start next run".
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -29,9 +29,9 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/grows/{id}/next-run", post(next_run))
 }
 
-/// Predicted-vs-actual accuracy for one grow. The row carries the
-/// grow's id alone: the client joins it to the grow list, which has
-/// the name and the strain label (D202).
+/// Predicted-vs-actual accuracy for one grow. The row carries the grow's id
+/// alone: the client joins it to the grow list, which has the name and the
+/// strain label.
 #[derive(Debug, Serialize)]
 pub struct GrowAccuracy {
     /// Grow id.
@@ -41,8 +41,8 @@ pub struct GrowAccuracy {
     pub boundaries: Vec<BoundaryAccuracy>,
 }
 
-/// The whole history section (spec §4.15): per-grow accuracy plus
-/// yield aggregates by strain label, substrate and feed schedule.
+/// The whole history section: per-grow accuracy plus yield aggregates by strain
+/// label, substrate and feed schedule.
 #[derive(Debug, Serialize)]
 pub struct HistoryReport {
     /// One row per grow, oldest start first.
@@ -123,8 +123,8 @@ async fn history(State(state): State<AppState>) -> Result<Json<HistoryReport>, A
     Ok(Json(report))
 }
 
-/// The per-plant view (spec §4.15): one plant's timeline, log entries,
-/// photos and final yield.
+/// The per-plant view: one plant's timeline, log entries, photos and final
+/// yield.
 #[derive(Debug, Serialize)]
 pub struct PlantView {
     /// The plant.
@@ -135,8 +135,8 @@ pub struct PlantView {
     pub photos: Vec<Photo>,
     /// The plant's harvest weights, when logged.
     pub yield_g: Option<YieldSummary>,
-    /// The IANA zone the page renders its stamps in (the settings
-    /// override, else Home Assistant's, D152).
+    /// The IANA zone the page renders its stamps in (the settings override,
+    /// else Home Assistant's).
     pub timezone: String,
 }
 
@@ -167,10 +167,10 @@ async fn plant_view(
     Ok(Json(view))
 }
 
-/// `POST /api/grows/{id}/next-run` — one tap creates a new grow
-/// copying the strain label, photoperiod, substrate and feed
-/// template from this one (the label travels as the free text it is;
-/// there is no catalogue entry left to reference, spec §4.15).
+/// `POST /api/grows/{id}/next-run` — one tap creates a new grow copying the
+/// strain label, photoperiod, substrate and feed template from this one (the
+/// label travels as the free text it is; there is no catalogue entry left to
+/// reference).
 #[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
 async fn next_run(
     State(state): State<AppState>,

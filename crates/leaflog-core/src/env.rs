@@ -1,20 +1,18 @@
-//! VPD and environment engines (spec §4.9, §4.10, §4.4, M7).
+//! VPD and environment engines.
 //!
-//! VPD (vapour-pressure deficit) from air temperature + RH with a
-//! configurable leaf-temperature offset; the RH-window solver finds
-//! the humidity range that keeps VPD in band at the current
-//! temperature. The lamp-height advisor applies the spec §5.1
-//! wattage-class table with dimming, stretch and floor rules, plus a
-//! light-tolerance caution. Grow heat/cold tolerance shifts alert
-//! thresholds (tolerant +2 °F ceiling, sensitive −3 °F). All sources
-//! are grow attributes (D075).
+//! VPD (vapour-pressure deficit) from air temperature + RH with a configurable
+//! leaf-temperature offset; the RH-window solver finds the humidity range that
+//! keeps VPD in band at the current temperature. The lamp-height advisor
+//! applies the wattage-class table with dimming, stretch and floor rules, plus
+//! a light-tolerance caution. Grow heat/cold tolerance shifts alert thresholds
+//! (tolerant +2 °F ceiling, sensitive −3 °F). All sources are grow attributes.
 
 use serde::{Deserialize, Serialize};
 
 use crate::Phase;
 use crate::grows::Tolerance;
 
-/// Default leaf-temperature offset: −2 °C / −3.6 °F (spec §4.9).
+/// Default leaf-temperature offset: −2 °C / −3.6 °F.
 pub const DEFAULT_LEAF_OFFSET_C: f64 = -2.0;
 
 /// Lights-off leaf-temperature offset: −1 °C.
@@ -51,7 +49,7 @@ pub fn vpd_kpa(air_temperature_c: f64, relative_humidity_pct: f64, leaf_offset_c
     (saturation - actual).max(0.0)
 }
 
-/// The VPD target band per phase (spec §5.2, kPa).
+/// The VPD target band per phase (kPa).
 #[must_use]
 pub const fn vpd_band(phase: Phase) -> (f64, f64) {
     match phase {
@@ -119,11 +117,11 @@ pub const fn night_vpd_band(phase: Phase) -> Option<NightVpdBand> {
     }
 }
 
-/// One phase's temperature corridor: the lights-on range (spec §5.2).
+/// One phase's temperature corridor: the lights-on range.
 ///
 /// Not drawn by any chart today — the temperature Target Band is the
-/// grow-tolerance band (see [`temperature_target_band`]); these
-/// sourced rows are kept as seed data.
+/// grow-tolerance band (see [`temperature_target_band`]); these sourced rows
+/// are kept as seed data.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TemperatureCorridor {
     /// Lower edge of the lights-on range, °C.
@@ -135,13 +133,11 @@ pub struct TemperatureCorridor {
     pub source: &'static str,
 }
 
-/// The per-phase lights-on temperature corridor (spec §5.2 table, °F
-/// converted to °C).
+/// The per-phase lights-on temperature corridor (table, °F converted to °C).
 ///
-/// Germination has no row of its own in §5.2, so it reuses the
-/// seedling/clone range. Curing is "room temp" in §5.2; the 18–25 °C
-/// fill-in is the common room-temperature convention and marked
-/// unverified.
+/// Germination has no row of its own in, so it reuses the seedling/clone range.
+/// Curing is "room temp" in; the 18–25 °C fill-in is the common
+/// room-temperature convention and marked unverified.
 #[must_use]
 pub const fn temperature_corridor(phase: Phase) -> TemperatureCorridor {
     match phase {
@@ -300,10 +296,9 @@ pub const CO2_LIGHTS_OFF_PPM: BandPpm = BandPpm {
         enrichment off in darkness",
 };
 
-///
-/// Spec §5.2: cold stress below ~15.6 °C / 60 °F; above ~29.4 °C /
-/// 85 °F tolerable under strong light with low RH; above ~26.7 °C /
-/// 80 °F in flower can mean airy buds.
+/// Spec: cold stress below ~15.6 °C / 60 °F; above ~29.4 °C / 85 °F tolerable
+/// under strong light with low RH; above ~26.7 °C / 80 °F in flower can mean
+/// airy buds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TempThresholds {
     /// Lower alert threshold, °C.
@@ -322,9 +317,8 @@ impl Default for TempThresholds {
 }
 
 impl TempThresholds {
-    /// Shifts thresholds for the grow's heat tolerance (spec §4.4:
-    /// tolerant +2 °F ceiling, sensitive −3 °F ceiling; the floor
-    /// mirrors for cold tolerance).
+    /// Shifts thresholds for the grow's heat tolerance (: tolerant +2 °F
+    /// ceiling, sensitive −3 °F ceiling; the floor mirrors for cold tolerance).
     ///
     /// [`Must_use`]: pure function.
     #[must_use]
@@ -348,18 +342,18 @@ impl TempThresholds {
 
 /// The temperature chart's Target Band, `(floor °C, ceiling °C)`.
 ///
-/// The tolerance-shifted alert thresholds — spec §4.4 shifts on the
-/// §5.2 default 60–80 °F thresholds. The same floor and ceiling the
-/// environment snapshot's `temp_ok` checks, so the shaded band always
-/// agrees with the sensor tile's verdict (env-section ticket 06).
+/// The tolerance-shifted alert thresholds — shifts on the default 60–80 °F
+/// thresholds. The same floor and ceiling the environment snapshot's `temp_ok`
+/// checks, so the shaded band always agrees with the sensor tile's verdict
+/// (env-section).
 #[must_use]
 pub fn temperature_target_band(heat_tolerance: Tolerance, cold_tolerance: Tolerance) -> (f64, f64) {
     let thresholds = TempThresholds::default().shifted(heat_tolerance, cold_tolerance);
     (thresholds.floor_c, thresholds.ceiling_c)
 }
 
-/// The wattage-class height table (spec §5.1, inches from canopy).
-/// Ranges per stage for a generic LED at full power.
+/// The wattage-class height table (inches from canopy). Ranges per stage for a
+/// generic LED at full power.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct HeightRange {
     /// Minimum height, inches.
@@ -383,7 +377,7 @@ pub struct WattageClass {
     pub late_flower: HeightRange,
 }
 
-/// The spec §5.1 wattage-class table.
+/// The wattage-class table.
 #[must_use]
 pub fn wattage_classes() -> Vec<WattageClass> {
     vec![
@@ -466,15 +460,15 @@ pub fn wattage_classes() -> Vec<WattageClass> {
     ]
 }
 
-/// The advisor's default fixture wattage (D044): the historical
-/// sensible 330 W light, used when the grow records no real wattage.
+/// The advisor's default fixture wattage: the historical sensible 330 W light,
+/// used when the grow records no real wattage.
 pub const DEFAULT_FIXTURE_WATTS: u32 = 330;
 
-/// Converts a grow's optional real wall watts (D076: `f64` in, `REAL`
-/// in SQLite) into the advisor's whole-watt class input.
+/// Converts a grow's optional real wall watts (: `f64` in, `REAL` in SQLite)
+/// into the advisor's whole-watt class input.
 ///
-/// `None` falls back to the D044 default fixture; a recorded value
-/// rounds to the nearest watt and never lands below 1.
+/// `None` falls back to the default fixture; a recorded value rounds to the
+/// nearest watt and never lands below 1.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 // the guard routes zero, negative and NaN inputs to the 1 W floor
@@ -524,8 +518,8 @@ pub struct LampAdvice {
     pub target_ppfd: Option<(u32, u32)>,
     /// Estimated DLI (mol/m²/day).
     pub dli: Option<f64>,
-    /// Confidence of the advice: always "low" — the wattage-class
-    /// table is the only source (no fixture map exists, D075).
+    /// Confidence of the advice: always "low" — the wattage-class table is the
+    /// only source (no fixture map exists).
     pub confidence: &'static str,
     /// Plain-English explanation.
     pub why: String,
@@ -535,11 +529,10 @@ pub struct LampAdvice {
     pub why_codes: Vec<&'static str>,
 }
 
-/// The minimum safe height floor (spec §4.7: default 10–12 in for
-/// dimmable LEDs).
+/// The minimum safe height floor (: default 10–12 in for dimmable LEDs).
 const HEIGHT_FLOOR_IN: f64 = 10.0;
 
-/// Advises on lamp height and dimming (spec §4.7).
+/// Advises on lamp height and dimming.
 #[must_use]
 pub fn advise_lamp(input: &LampInput) -> LampAdvice {
     let classes = wattage_classes();
@@ -646,8 +639,8 @@ pub fn advise_lamp(input: &LampInput) -> LampAdvice {
     }
 }
 
-/// Stable code naming a coach tip; the frontend catalog carries its
-/// sentences under `env.tip.<code>` (D195).
+/// Stable code naming a coach tip; the frontend catalog carries its sentences
+/// under `env.tip.<code>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TipCode {
@@ -673,8 +666,8 @@ pub enum TipCode {
     CuringJars,
 }
 
-/// The numbers a tip sentence interpolates (D195); a sentence reads
-/// only the fields its [`TipCode`] names, the rest stay `None`.
+/// The numbers a tip sentence interpolates; a sentence reads only the fields
+/// its [`TipCode`] names, the rest stay `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct TipParams {
     /// VPD band edges, kPa.
@@ -691,8 +684,8 @@ pub struct TipParams {
     pub temp_max_c: Option<f64>,
 }
 
-/// One coach tip: a code plus its parameters (D195). `params` may be
-/// absent on the wire; the frontend then falls back to the core tables.
+/// One coach tip: a code plus its parameters. `params` may be absent on the
+/// wire; the frontend then falls back to the core tables.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CoachTip {
     /// Which sentence the catalog renders.
@@ -702,7 +695,7 @@ pub struct CoachTip {
     pub params: TipParams,
 }
 
-/// Generates phase-coach tips for the current state (spec §4.10).
+/// Generates phase-coach tips for the current state.
 #[must_use]
 pub fn coach_tips(phase: Phase, substrate_label: &str) -> Vec<CoachTip> {
     let (vpd_min, vpd_max) = vpd_band(phase);
@@ -1103,10 +1096,9 @@ mod tests {
         assert!(advice.why.contains("Bleaching") || advice.why.contains("dim"));
     }
 
-    /// Localisation contract (loc ticket 02): every advice sentence
-    /// carries a stable code, the codes line up one-to-one with the
-    /// sentences, and no UI string embeds a spec citation (removed by
-    /// the owner during keying).
+    /// Localisation contract (loc): every advice sentence carries a stable
+    /// code, the codes line up one-to-one with the sentences, and no UI string
+    /// embeds a spec citation (removed by the owner during keying).
     #[test]
     fn lamp_advice_codes_track_the_sentences() {
         let input = LampInput {
@@ -1196,9 +1188,9 @@ mod tests {
         );
     }
 
-    /// D195: a tip's numbers travel as parameters — the sentences
-    /// stay in the catalogue — and a sentence reads only its own
-    /// fields, the rest stay empty.
+    /// A tip's numbers travel as parameters — the sentences stay in the
+    /// catalogue — and a sentence reads only its own fields, the rest stay
+    /// empty.
     #[test]
     fn coach_tip_params_carry_the_interpolated_values() {
         let flower = coach_tips(Phase::Flower, "soil");
@@ -1235,10 +1227,9 @@ mod tests {
         );
     }
 
-    /// D195 wire contract: `code` is a `snake_case` name, `params` is
-    /// the only other field, and an absent `params` (older responses,
-    /// e2e mocks) deserializes to the empty set next to ignored
-    /// `title`/`why`.
+    /// wire contract: `code` is a `snake_case` name, `params` is the only other
+    /// field, and an absent `params` (older responses, e2e mocks) deserializes
+    /// to the empty set next to ignored `title`/`why`.
     #[test]
     fn coach_tip_wire_shape_is_code_and_params() {
         let tips = coach_tips(Phase::Vegetative, "soil");

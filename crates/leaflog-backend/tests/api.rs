@@ -40,10 +40,10 @@ async fn spawn_with(db: Db) -> String {
     format!("http://{addr}")
 }
 
-/// The strain catalogue routes are gone (D075 feature strip, step 05):
-/// list, create, read, update, delete, clone-as-phenotype and the
-/// grow's yield write-back all answer 404, so a stale bookmark or an
-/// old client gets a clean "not found", never a half-working endpoint.
+/// The strain catalogue routes are gone (feature strip, step 05): list, create,
+/// read, update, delete, clone-as-phenotype and the grow's yield write-back all
+/// answer 404, so a stale bookmark or an old client gets a clean "not found",
+/// never a half-working endpoint.
 #[tokio::test]
 async fn strain_routes_are_gone() {
     let base = spawn_api().await;
@@ -72,9 +72,8 @@ async fn strain_routes_are_gone() {
     }
 }
 
-/// The spaces and equipment routes are gone too (feature-strip D078,
-/// ticket 04): list, create, read, update, delete, membership and
-/// clone all answer 404.
+/// The spaces and equipment routes are gone too: list, create, read, update,
+/// delete, membership and clone all answer 404.
 #[tokio::test]
 async fn space_and_equipment_routes_are_gone() {
     let base = spawn_api().await;
@@ -762,10 +761,9 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
 }
 
-/// Every schedule crossing the API is stored at full width: a short
-/// flower array is padded with blank weeks and a long one trimmed, on
-/// create and on update alike, and every read returns that stored
-/// form (D173).
+/// Every schedule crossing the API is stored at full width: a short flower
+/// array is padded with blank weeks and a long one trimmed, on create and on
+/// update alike, and every read returns that stored form.
 #[tokio::test]
 async fn schedules_round_trip_at_the_flower_week_count() {
     let base = spawn_api().await;
@@ -1250,9 +1248,9 @@ async fn harvest_weights_round_trip_and_summarise() {
     assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
 }
 
-/// D191: the input types validate themselves; every 400 still reads
-/// as it did when the handlers held the rules, catalog wrapper
-/// included, and the first broken rule is the one reported.
+/// The input types validate themselves; every 400 still reads as it did when
+/// the handlers held the rules, catalog wrapper included, and the first broken
+/// rule is the one reported.
 #[tokio::test]
 async fn rejected_inputs_carry_the_rule_text_in_rule_order() {
     let base = spawn_api().await;
@@ -1834,10 +1832,10 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
     assert_eq!(fourth["light_unavailable_as_off"], json!(false));
 }
 
-/// A Reference reading (D196) is a role's second binding: saved and
-/// read beside the tent's map through the same request, and refused
-/// when it points at the tent's own entity — the reference would
-/// repeat the tent series under another name.
+/// A Reference reading is a role's second binding: saved and read beside the
+/// tent's map through the same request, and refused when it points at the
+/// tent's own entity — the reference would repeat the tent series under another
+/// name.
 #[tokio::test]
 async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
     let base = spawn_api().await;
@@ -1957,8 +1955,8 @@ async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
     );
 }
 
-/// A photoperiod or autoflower grow started 2026-10-01, for the
-/// cached-phase tests (D171).
+/// A photoperiod or autoflower grow started 2026-10-01, for the cached-phase
+/// tests.
 async fn timeline_grow(base: &str, client: &reqwest::Client, photoperiod: &str) -> String {
     let grow: Value = client
         .post(format!("{base}/api/grows"))
@@ -2026,10 +2024,10 @@ async fn log_entry(
     entry["id"].as_str().unwrap().to_owned()
 }
 
-/// D171: the stored phase is a cache of the timeline's rule. A flip
-/// logged after the fact re-dates the entries around it, moving it
-/// past a watering reverts that watering, and deleting it reverts
-/// everything — none of which the write-time snapshot did.
+/// The stored phase is a cache of the timeline's rule. A flip logged after
+/// the fact re-dates the entries around it, moving it past a watering reverts
+/// that watering, and deleting it reverts everything — none of which the
+/// write-time snapshot did.
 #[tokio::test]
 async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
     let base = spawn_api().await;
@@ -2099,9 +2097,9 @@ async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
     );
 }
 
-/// D184: deleting a flip is a timeline move like any other — the
-/// chips of the entries around it are re-derived from the windows
-/// that remain, in the same transaction as the delete.
+/// Deleting a flip is a timeline move like any other — the chips of the
+/// entries around it are re-derived from the windows that remain, in the same
+/// transaction as the delete.
 #[tokio::test]
 async fn deleting_a_flip_rederives_the_chips() {
     let base = spawn_api().await;
@@ -2146,9 +2144,8 @@ async fn deleting_a_flip_rederives_the_chips() {
     assert_eq!(entries.len(), 1, "the flip row is gone");
 }
 
-/// D189: the timeline windows are the one Phase lookup, so a flip
-/// edit moves the chart bands, the entry chips and the forecast's
-/// Gantt windows together.
+/// The timeline windows are the one Phase lookup, so a flip edit moves the
+/// chart bands, the entry chips and the forecast's Gantt windows together.
 #[tokio::test]
 async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
     let base = spawn_api().await;
@@ -2265,9 +2262,9 @@ async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
     assert_eq!(window["likely_start"], 36);
 }
 
-/// D171: an autoflower's entries follow the forecast like the header
-/// does — Flower from the age anchor with no flip logged, and from a
-/// Flowering pin once the grower sets one.
+/// An autoflower's entries follow the forecast like the header does — Flower
+/// from the age anchor with no flip logged, and from a Flowering pin once the
+/// grower sets one.
 #[tokio::test]
 async fn history_window_run_spans_the_grow_from_its_start_date() {
     let base = spawn_api().await;

@@ -24,8 +24,8 @@ use crate::ingress::{IngressPath, content_security_policy, render_index};
 /// connects from. In production mode it is the only accepted peer.
 pub const SUPERVISOR_INGRESS_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
 
-/// Request body limit: photo uploads (milestone M3) must fit through
-/// ingress. Revisited when `ingress_stream` lands.
+/// Request body limit: photo uploads (milestone) must fit through ingress.
+/// Revisited when `ingress_stream` lands.
 const BODY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 
 /// Runtime mode controlling the connection gate.
@@ -63,8 +63,7 @@ pub struct AppState {
     pub photos: crate::photos::PhotoStore,
     /// Home Assistant bridge (live data, Supervisor REST).
     pub ha: std::sync::Arc<crate::ha::HaBridge>,
-    /// Derived light-cycle reality cache (D102); binding changes
-    /// invalidate it.
+    /// Derived light-cycle reality cache; binding changes invalidate it.
     pub observed: crate::observed::ObservedCache,
 }
 
@@ -91,9 +90,9 @@ impl AppState {
     }
 }
 
-/// The canonical timezone for display and grow-day numbering (spec
-/// §2): the `display_timezone` settings override wins, then Home
-/// Assistant's config zone, then UTC.
+/// The canonical timezone for display and grow-day numbering: the
+/// `display_timezone` settings override wins, then Home Assistant's config
+/// zone, then UTC.
 pub async fn canonical_timezone(state: &AppState) -> String {
     let configured = state
         .db
@@ -274,9 +273,9 @@ async fn fallback(
     serve_index(&state, &headers).await
 }
 
-/// Whether an `If-None-Match` value (a comma-separated list of tags,
-/// possibly weak or `*`) matches `etag` under the weak comparison
-/// RFC 9110 §8.8.3.2 prescribes for `If-None-Match`.
+/// Whether an `If-None-Match` value (a comma-separated list of tags, possibly
+/// weak or `*`) matches `etag` under the weak comparison RFC 9110 §8.8.3.2
+/// prescribes for `If-None-Match`.
 fn if_none_match_matches(if_none_match: Option<&HeaderValue>, etag: &HeaderValue) -> bool {
     let Some(value) = if_none_match.and_then(|value| value.to_str().ok()) else {
         return false;
@@ -377,12 +376,12 @@ fn resolve_base(state: &AppState, headers: &HeaderMap) -> IngressPath {
     from_header
 }
 
-/// Security-header middleware: every response — API JSON, photos,
-/// assets, the SPA shell, gate rejections, and error paths alike —
-/// carries `X-Content-Type-Options: nosniff`, so a browser never
-/// content-sniffs photo or asset bytes into an executable type. The app
-/// lives on HA's origin (docs/THREAT-MODEL.md §2), where a sniffing
-/// mismatch would be amplified well beyond Leaflog's own panel.
+/// Security-header middleware: every response — API JSON, photos, assets, the
+/// SPA shell, gate rejections, and error paths alike — carries
+/// `X-Content-Type-Options: nosniff`, so a browser never content-sniffs photo
+/// or asset bytes into an executable type. The app lives on HA's origin
+/// (docs/THREAT-MODEL.md), where a sniffing mismatch would be amplified well
+/// beyond Leaflog's own panel.
 async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response.headers_mut().insert(

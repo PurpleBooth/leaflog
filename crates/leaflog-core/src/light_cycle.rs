@@ -1,11 +1,10 @@
-//! Light Cycle domain (spec §4.9, §5.1).
+//! Light Cycle domain.
 //!
-//! A grow carries one daily lights-on local time plus hours-on per
-//! lit phase, stored nullable: every missing part falls back to a
-//! cited preset default, and reset-to-default means "clear back to
-//! those defaults". Pure domain only: parsing, validation and the
-//! photoperiod-aware defaults. Period expansion against a timezone is
-//! later work (ticket 07) and keeps living in the chart engine.
+//! A grow carries one daily lights-on local time plus hours-on per lit phase,
+//! stored nullable: every missing part falls back to a cited preset default,
+//! and reset-to-default means "clear back to those defaults". Pure domain only:
+//! parsing, validation and the photoperiod-aware defaults. Period expansion
+//! against a timezone is later work and keeps living in the chart engine.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,9 +30,8 @@ pub const MIN_HOURS_ON: u8 = 1;
 /// Largest accepted hours-on per phase (24-0 schedules included).
 pub const MAX_HOURS_ON: u8 = 24;
 
-/// A wall-clock time of day, `HH:MM` local to the grow's canonical
-/// timezone (D059). Serializes as the `"HH:MM"` string the HTML time
-/// input speaks.
+/// A wall-clock time of day, `HH:MM` local to the grow's canonical timezone.
+/// Serializes as the `"HH:MM"` string the HTML time input speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClockTime {
     /// Hour of day, 0–23.
@@ -124,9 +122,9 @@ impl PhaseHours {
     }
 }
 
-/// A grow's Light Cycle override (spec §4.9). Every part is nullable;
-/// the stored default value — all `None` — means "the preset defaults
-/// apply", which is also what reset-to-default restores.
+/// A grow's Light Cycle override. Every part is nullable; the stored default
+/// value — all `None` — means "the preset defaults apply", which is also what
+/// reset-to-default restores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LightCycle {
     /// Daily lights-on local time; `None` uses
@@ -164,13 +162,12 @@ impl LightCycle {
     }
 }
 
-/// One phase's planned day (D201): the lights-on intervals of the day
-/// beginning at `midnight` (epoch seconds).
+/// One phase's planned day: the lights-on intervals of the day beginning at
+/// `midnight` (epoch seconds).
 ///
-/// The on block starts at the cycle's on time and runs that phase's
-/// hours, wrapped around midnight; the day's intervals come in order,
-/// off and on alternating, covering the whole day. Empty when the
-/// phase has no hours.
+/// The on block starts at the cycle's on time and runs that phase's hours,
+/// wrapped around midnight; the day's intervals come in order, off and on
+/// alternating, covering the whole day. Empty when the phase has no hours.
 #[must_use]
 pub fn day_light_intervals(
     cycle: &LightCycle,
@@ -345,13 +342,13 @@ pub struct HoursOnDefault {
     pub source: &'static str,
 }
 
-/// The preset hours-on per lit phase for a photoperiod type (spec
-/// §5.1), keyed off the grow's photoperiod field (D075).
+/// The preset hours-on per lit phase for a photoperiod type, keyed off the
+/// grow's photoperiod field.
 ///
-/// Photoperiod: 18/6 from germination through veg (spec has no
-/// seedling row; seedlings run the vegetative schedule), 12/12 in
-/// flower. Autoflower: long days throughout at the low end of the
-/// 18–20 h range so the dark period stays bounded.
+/// Photoperiod: 18/6 from germination through veg (spec has no seedling row;
+/// seedlings run the vegetative schedule), 12/12 in flower. Autoflower: long
+/// days throughout at the low end of the 18–20 h range so the dark period stays
+/// bounded.
 ///
 /// `None` for the unlit phases (drying, curing).
 #[must_use]
@@ -401,9 +398,9 @@ pub struct ObservedCycle {
 
 /// The observed reality served with the editable Light Cycle.
 ///
-/// The bound light entity plus the pattern learned from its
-/// history; the cycle is flattened so the JSON wire shape stays
-/// `{entity_id, lights_on, hours_on}` (D102, ADR 0002).
+/// The bound light entity plus the pattern learned from its history; the cycle
+/// is flattened so the JSON wire shape stays `{entity_id, lights_on, hours_on}`
+/// (ADR 0002).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObservedReality {
     /// The entity id the pattern was learned from.
@@ -415,9 +412,9 @@ pub struct ObservedReality {
 
 /// GET payload of the light-cycle endpoint.
 ///
-/// The stored editable cycle (all-`None` reads as the defaults)
-/// plus, when a light entity is bound and has history, the observed
-/// reality that overrides the defaults for display (D102, ADR 0002).
+/// The stored editable cycle (all-`None` reads as the defaults) plus, when a
+/// light entity is bound and has history, the observed reality that overrides
+/// the defaults for display (ADR 0002).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LightCycleResponse {
     /// The stored editable cycle.

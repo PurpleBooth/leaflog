@@ -1,6 +1,5 @@
-//! `Loader::side_get` (D193): the value reaches its callback, a failure
-//! raises the banner, and an answer from a superseded cycle writes
-//! nothing.
+//! `Loader::side_get`: the value reaches its callback, a failure raises the
+//! banner, and an answer from a superseded cycle writes nothing.
 
 use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};

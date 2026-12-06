@@ -1,9 +1,8 @@
-//! Canonical-timezone day arithmetic (spec §2).
+//! Canonical-timezone day arithmetic.
 //!
-//! UTC is stored; Home Assistant's timezone (or the settings
-//! override) is canonical for display and grow-day numbering, and day
-//! numbers count **local calendar days** — DST-safe, never UTC day
-//! flips.
+//! UTC is stored; Home Assistant's timezone (or the settings override) is
+//! canonical for display and grow-day numbering, and day numbers count **local
+//! calendar days** — DST-safe, never UTC day flips.
 
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
@@ -34,13 +33,11 @@ pub fn day_number_on_date(started_on: &str, local_date: &str) -> Option<u16> {
     u16::try_from((occurred - start).get_days().max(0)).ok()
 }
 
-/// The local calendar date (`YYYY-MM-DD`) of a UTC instant in
-/// `tz_name`.
+/// The local calendar date (`YYYY-MM-DD`) of a UTC instant in `tz_name`.
 ///
-/// `None` when the timestamp or the zone name does not parse. The
-/// Germination pick's anchor (ticket 04) is the local date of the
-/// pick's instant, so the pick itself lands on day 0 whatever the
-/// wall clock.
+/// `None` when the timestamp or the zone name does not parse. The Germination
+/// pick's anchor is the local date of the pick's instant, so the pick itself
+/// lands on day 0 whatever the wall clock.
 #[must_use]
 pub fn local_date(occurred_at_utc: &str, tz_name: &str) -> Option<String> {
     let zone = jiff::tz::TimeZone::get(tz_name).ok()?;
@@ -64,7 +61,7 @@ pub fn local_datetime_minutes_now(tz_name: &str) -> Option<String> {
     ))
 }
 
-/// A quiet-hours window on the grower's wall clock (spec §4.9).
+/// A quiet-hours window on the grower's wall clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuietHours {
     /// Start, minutes since local midnight.

@@ -1,10 +1,9 @@
-//! Minimal JSON API client. All paths are *relative* (`api/...`) so
-//! they resolve through the runtime-injected `<base href>` under
-//! ingress (see the M1 spike).
+//! Minimal JSON API client. All paths are *relative* (`api/...`) so they
+//! resolve through the runtime-injected `<base href>` under ingress (the
+//! spike).
 //!
-//! Payloads the backend builds from `leaflog-core` types deserialize
-//! from those same definitions (D174); only backend-only envelopes
-//! are declared here.
+//! Payloads the backend builds from `leaflog-core` types deserialize from those
+//! same definitions; only backend-only envelopes are declared here.
 
 // WASM is single-threaded; gloo-net response types are not `Send`, and
 // `spawn_local` does not require it (docs/DECISIONS.md).
@@ -26,20 +25,18 @@ use crate::i18n::Locale;
 pub struct ApiFailure {
     /// HTTP status code (or 0 when the request never completed).
     pub status: u16,
-    /// The backend's error message (already localised, D113), or the
-    /// transport/parse detail when the request never produced a
-    /// decodable answer. Display routes through [`failure_text`];
-    /// raw detail never renders (D121).
+    /// The backend's error message (already localised), or the transport/parse
+    /// detail when the request never produced a decodable answer. Display
+    /// routes through [`failure_text`]; raw detail never renders.
     pub message: Option<String>,
 }
 
-/// Which display bucket an [`ApiFailure`] falls into (D121): backend
-/// answers carry localised catalog copy, the other buckets get
-/// substituted frontend copy.
+/// Which display bucket an [`ApiFailure`] falls into: backend answers carry
+/// localised catalog copy, the other buckets get substituted frontend copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FailureKind {
-    /// The backend answered with a status and its own (already
-    /// localised, D113) message: passes through verbatim.
+    /// The backend answered with a status and its own (already localised)
+    /// message: passes through verbatim.
     BackendMessage,
     /// The backend answered with a status but no usable message.
     StatusOnly,
@@ -49,10 +46,10 @@ pub(crate) enum FailureKind {
     TransportOrParse,
 }
 
-/// Sorts an [`ApiFailure`] into its display [`FailureKind`] (D121).
+/// Sorts an [`ApiFailure`] into its display [`FailureKind`].
 ///
-/// Status 0 always means transport or parse noise; a status above 0
-/// is a backend answer, and its message is trusted when non-empty.
+/// Status 0 always means transport or parse noise; a status above 0 is a
+/// backend answer, and its message is trusted when non-empty.
 #[must_use]
 pub(crate) fn classify_failure(failure: &ApiFailure) -> FailureKind {
     if failure.status == 0 {
@@ -69,13 +66,12 @@ pub(crate) fn classify_failure(failure: &ApiFailure) -> FailureKind {
     }
 }
 
-/// Tolerant parse of the `GET /api/health` payload (D124): healthy
-/// only when the body decodes to an object whose `status` reads
-/// `"ok"` — the backend's own contract (the `Health` struct in
-/// `crates/leaflog-backend/src/app.rs`). Any other status, a missing
-/// status, or a non-JSON body reads as unhealthy, so the footer's
-/// status line errs on the side of unreachable. The version string,
-/// when present, feeds the footer's version stamp.
+/// Tolerant parse of the `GET /api/health` payload: healthy only when the body
+/// decodes to an object whose `status` reads `"ok"` — the backend's own
+/// contract (the `Health` struct in `crates/leaflog-backend/src/app.rs`). Any
+/// other status, a missing status, or a non-JSON body reads as unhealthy, so
+/// the footer's status line errs on the side of unreachable. The version
+/// string, when present, feeds the footer's version stamp.
 #[must_use]
 pub(crate) fn health_version(payload: &str) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(payload)
@@ -99,16 +95,16 @@ pub(crate) fn health_ok(payload: &str) -> bool {
     })
 }
 
-/// The banner text for an [`ApiFailure`], chosen by [`classify_failure`] (D121).
+/// The banner text for an [`ApiFailure`], chosen by [`classify_failure`].
 ///
-/// A backend catalog message passes through verbatim (already
-/// localised, D113), a bare status renders the localised generic, and
-/// transport/parse noise renders `errors.request_interrupted` while
-/// the raw detail goes to the browser console only.
+/// A backend catalog message passes through verbatim (already localised), a
+/// bare status renders the localised generic, and transport/parse noise renders
+/// `errors.request_interrupted` while the raw detail goes to the browser
+/// console only.
 ///
-/// Call sites read the locale untracked — the string is built once
-/// when the failure lands, matching the request-timeout precedent in
-/// the grows list (which composes its message before the request).
+/// Call sites read the locale untracked — the string is built once when the
+/// failure lands, matching the request-timeout precedent in the grows list
+/// (which composes its message before the request).
 #[must_use]
 pub fn failure_text(failure: &ApiFailure, locale: Locale) -> String {
     match classify_failure(failure) {
@@ -277,25 +273,24 @@ pub struct SoilBand {
     pub max: f64,
 }
 
-/// The history chart payload (`GET /api/grows/{id}/history`): the
-/// core chart pipeline's wire type, with the Reference reading's
-/// series (`reference`, D196).
+/// The history chart payload (`GET /api/grows/{id}/history`): the core chart
+/// pipeline's wire type, with the Reference reading's series (`reference`).
 pub use leaflog_core::chart_pipeline::GrowHistory;
 pub use leaflog_core::chart_pipeline::ReferenceSeries;
 
-/// The live-data snapshot and one of its entities (`GET api/env`
-/// events): the core's live wire types (D188).
+/// The live-data snapshot and one of its entities (`GET api/env` events): the
+/// core's live wire types.
 pub use leaflog_core::ha::{LiveData, LiveEntity};
 
-/// One coach tip and its wire types (`GET /api/grows/{id}/coach`): the
-/// core's code-plus-parameters shape (D195).
+/// One coach tip and its wire types (`GET /api/grows/{id}/coach`): the core's
+/// code-plus-parameters shape.
 pub use leaflog_core::env::{CoachTip, TipCode, TipParams};
 
-/// The locale report (`GET api/locale`, D112): the Home Assistant user
-/// language observed on the backend's latest config fetch.
+/// The locale report (`GET api/locale`): the Home Assistant user language
+/// observed on the backend's latest config fetch.
 ///
-/// `None` when Home Assistant is unreachable or reports none; the
-/// locale chain (HA → browser → English) reads it once at app start.
+/// `None` when Home Assistant is unreachable or reports none; the locale chain
+/// (HA → browser → English) reads it once at app start.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct LocaleReport {
     /// BCP-47 tag of the HA user language (e.g. `en`, `de`).
@@ -336,8 +331,8 @@ mod tests {
         ));
     }
 
-    /// A status plus a message means the backend answered and
-    /// localized its own catalog text (D113) — trusted as-is (D116).
+    /// A status plus a message means the backend answered and localized its own
+    /// catalog text — trusted as-is.
     #[test]
     fn backend_status_with_message_classifies_as_backend_message() {
         let not_found = failure(404, Some("Anbau nicht gefunden."));
@@ -388,10 +383,10 @@ mod tests {
         );
     }
 
-    /// The backend's actual `GET /api/health` body (the `Health`
-    /// struct in `crates/leaflog-backend/src/app.rs`) reads as
-    /// healthy; any other `status`, a missing status, or a non-JSON
-    /// body reads as unreachable without panicking (D124).
+    /// The backend's actual `GET /api/health` body (the `Health` struct in
+    /// `crates/leaflog-backend/src/app.rs`) reads as healthy; any other
+    /// `status`, a missing status, or a non-JSON body reads as unreachable
+    /// without panicking.
     #[test]
     fn health_ok_tolerates_the_real_payload_and_garbage() {
         assert!(health_ok(

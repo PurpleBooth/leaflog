@@ -1,7 +1,7 @@
-//! Bundled-data upgrade acceptance tests (spec §13): on a simulated
-//! upgrade, the pre-stable-id rows are adopted onto their stable ids
-//! without touching user data — and the adopted strain link then
-//! surfaces as the grow's derived label when V17 drops the catalogue.
+//! Bundled-data upgrade acceptance tests: on a simulated upgrade, the
+//! pre-stable-id rows are adopted onto their stable ids without touching user
+//! data — and the adopted strain link then surfaces as the grow's derived label
+//! when V17 drops the catalogue.
 
 use std::path::PathBuf;
 

@@ -1,12 +1,11 @@
-//! The theme harness page (ticket 07): a development-only host that
-//! frames the app the way Home Assistant's ingress panel does and
-//! carries HA-like theme variables on its root element.
+//! The theme harness page: a development-only host that frames the app the way
+//! Home Assistant's ingress panel does and carries HA-like theme variables on
+//! its root element.
 //!
-//! It exists so the e2e suite can drive real rendered-DOM assertions
-//! for parent-theme adoption (D079's boundary rule for the
-//! `js_sys`/`wasm-bindgen` parent reads) without a Home Assistant
-//! install. The route is registered only in [`crate::app::Mode::Dev`],
-//! so it never ships in the production image.
+//! It exists so the e2e suite can drive real rendered-DOM assertions for
+//! parent-theme adoption (boundary rule for the `js_sys`/`wasm-bindgen` parent
+//! reads) without a Home Assistant install. The route is registered only in
+//! [`crate::app::Mode::Dev`], so it never ships in the production image.
 
 /// `GET /theme-harness` — the harness document.
 ///

@@ -21,7 +21,7 @@ fn role_selects<V: leptos::IntoView + 'static>(
         .collect()
 }
 
-/// The Reference reading picker under each role's own (D196).
+/// The Reference reading picker under each role's own.
 fn reference_selects<V: leptos::IntoView + 'static>(
     mount: &Mounted<V>,
 ) -> Vec<web_sys::HtmlSelectElement> {

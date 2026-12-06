@@ -1,10 +1,9 @@
-//! JSON API routes for settings and the onboarding state (spec §4.12).
-//! All routes are under `/api`; the browser is the only client.
+//! JSON API routes for settings and the onboarding state. All routes are under
+//! `/api`; the browser is the only client.
 //!
-//! The grow's own routes live in `api_grows` and friends, merged below.
-//! The strain catalogue (D075) and the equipment catalogue plus grow
-//! spaces (D078) left with the feature strip: their routes are gone
-//! and answer 404; see docs/DECISIONS.md for the decision records.
+//! The grow's own routes live in `api_grows` and friends, merged below. The
+//! strain catalogue and the equipment catalogue plus grow spaces left with the
+//! feature strip: their routes are gone and answer 404.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -49,16 +48,16 @@ pub enum ApiError {
     /// Something unexpected broke; the message is safe to show.
     #[error("internal error: {0}")]
     Internal(String),
-    /// Home Assistant is unreachable or restarting behind the
-    /// Supervisor: the request was fine, the answer has to wait. The
-    /// page's GET policy gives this class one more attempt (D203).
+    /// Home Assistant is unreachable or restarting behind the Supervisor: the
+    /// request was fine, the answer has to wait. The page's GET policy gives
+    /// this class one more attempt.
     #[error("service unavailable: {0}")]
     ServiceUnavailable(String),
 }
 
 impl ApiError {
-    /// The catalog message for this error: the wrapper phrase is
-    /// keyed, the detail rides along in English (D112).
+    /// The catalog message for this error: the wrapper phrase is keyed, the
+    /// detail rides along in English.
     fn message(&self) -> Message<'_> {
         match self {
             Self::NotFound => Message::NotFound,
@@ -105,9 +104,9 @@ async fn get_settings(State(state): State<AppState>) -> Result<Json<Value>, ApiE
     Ok(Json(settings))
 }
 
-/// The settings keys this app reads (see `docs/SPEC.md` §4 and the
-/// audit D145 allow-list): every other key is rejected with a 400 so
-/// junk values cannot accumulate or change behaviour later.
+/// The settings keys this app reads (the audit allow-list): every other key is
+/// rejected with a 400 so junk values cannot accumulate or change behaviour
+/// later.
 const KNOWN_SETTINGS: &[&str] = &[
     "auto_log_ha_events",
     "display_timezone",
@@ -181,10 +180,9 @@ async fn put_settings(
     Ok(Json(settings))
 }
 
-/// `GET /api/onboarding` — the first-run wizard state (spec §4.12):
-/// the wizard shows while there are no grows and no prior dismissal.
-/// Dismissal and restart are the `onboarding_dismissed` settings flag
-/// (`PUT /api/settings`).
+/// `GET /api/onboarding` — the first-run wizard state: the wizard shows while
+/// there are no grows and no prior dismissal. Dismissal and restart are the
+/// `onboarding_dismissed` settings flag (`PUT /api/settings`).
 async fn onboarding_state(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let report = state
         .db

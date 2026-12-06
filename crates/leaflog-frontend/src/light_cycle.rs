@@ -1,10 +1,9 @@
-//! Light Cycle editor on the grow overview (ticket 05): the daily
-//! lights-on local time plus hours-on per lit phase. Empty fields
-//! keep the cited preset defaults (shown as placeholders, photoperiod
-//! aware); saving stores the override, reset clears it back to the
-//! defaults. Saving stores the override, reset clears it back to the
-//! defaults. All user-visible strings come from the locale catalogs
-//! (localisation ticket 03; D112).
+//! Light Cycle editor on the grow overview: the daily lights-on local time plus
+//! hours-on per lit phase. Empty fields keep the cited preset defaults (shown
+//! as placeholders, photoperiod aware); saving stores the override, reset
+//! clears it back to the defaults. Saving stores the override, reset clears it
+//! back to the defaults. All user-visible strings come from the locale catalogs
+//! (localisation).
 
 use leptos::prelude::*;
 
@@ -112,10 +111,10 @@ fn optional_field(hours: Option<u8>) -> String {
     hours.map_or_else(String::new, |hours| hours.to_string())
 }
 
-/// The one-line reality caption for a bound light entity (grow-page
-/// rework, ticket 03): names the entity and the pattern learned from
-/// it, so the defaults' override status is visible. Display only —
-/// the learned values never reach the editable fields (ADR 0002).
+/// The one-line reality caption for a bound light entity: names the entity and
+/// the pattern learned from it, so the defaults' override status is visible.
+/// Display only — the learned values never reach the editable fields (ADR
+/// 0002).
 fn reality_caption(locale: Locale, observed: &ObservedReality) -> String {
     td_string!(
         locale,
@@ -127,12 +126,11 @@ fn reality_caption(locale: Locale, observed: &ObservedReality) -> String {
     .into_owned()
 }
 
-/// The Light Cycle editor form: one lights-on time input plus
-/// hours-on per lit phase. Placeholders show the photoperiod-aware preset
-/// defaults; reset clears the whole override. When a light entity is
-/// bound, a caption reports the pattern learned from its history
-/// (D102); `bindings_epoch` bumps when the entity bindings save, so
-/// the caption re-derives without a page reload.
+/// The Light Cycle editor form: one lights-on time input plus hours-on per lit
+/// phase. Placeholders show the photoperiod-aware preset defaults; reset clears
+/// the whole override. When a light entity is bound, a caption reports the
+/// pattern learned from its history; `bindings_epoch` bumps when the entity
+/// bindings save, so the caption re-derives without a page reload.
 #[component]
 #[allow(clippy::too_many_lines)] // declarative view code, not logic; see docs/DECISIONS.md
 pub fn LightCycleEditor(

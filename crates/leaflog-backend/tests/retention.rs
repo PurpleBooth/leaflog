@@ -1,6 +1,6 @@
-//! Snapshot-retention acceptance test (spec §4.2, §13): the prune
-//! keeps at most one snapshot per hour, the first and last row of each
-//! day, and every excursion-linked row inside the window.
+//! Snapshot-retention acceptance test: the prune keeps at most one snapshot per
+//! hour, the first and last row of each day, and every excursion-linked row
+//! inside the window.
 
 use leaflog_backend::db::{Db, StoreError};
 use leaflog_backend::store::retention;
@@ -107,8 +107,8 @@ async fn prune_thins_to_one_per_hour_keeping_day_edges_and_excursions() {
     .expect("retention assertions");
 }
 
-/// A zero retention window must not turn the prune into "everything
-/// older than now": the read floors the setting (audit D145).
+/// A zero retention window must not turn the prune into "everything older than
+/// now": the read floors the setting.
 #[tokio::test]
 async fn retention_window_is_floored_at_one_month() {
     let db = Db::open_in_memory().expect("migrated db");

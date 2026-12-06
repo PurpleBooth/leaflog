@@ -120,10 +120,9 @@ proptest! {
         prop_assert!(windows.len() >= 3, "germination, seedling and veg always exist");
     }
 
-    /// Every day inside a window's likely span reads as that
-    /// window's phase (D189: the one Phase lookup). Windows clamped
-    /// down to a point by forward compression own no days, so they
-    /// are skipped.
+    /// Every day inside a window's likely span reads as that window's phase (:
+    /// the one Phase lookup). Windows clamped down to a point by forward
+    /// compression own no days, so they are skipped.
     #[test]
     fn days_inside_a_window_read_as_its_phase(input in any_input(), offset in 0_i64..=400) {
         let windows: Vec<PhaseWindow> = forecast(&input);

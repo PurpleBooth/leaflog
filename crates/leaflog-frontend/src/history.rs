@@ -1,7 +1,7 @@
-//! The history views (spec §4.15), which live on the Grows page (D202):
-//! the summary band, each grow's predicted-vs-actual accuracy, the
-//! yield aggregates by strain label / substrate / feed template, one-tap "start next run" on every card, and the per-plant
-//! view.
+//! The history views, which live on the Grows page: the summary band, each
+//! grow's predicted-vs-actual accuracy, the yield aggregates by strain label /
+//! substrate / feed template, one-tap "start next run" on every card, and the
+//! per-plant view.
 
 use leptos::prelude::*;
 use leptos_i18n::td_string;
@@ -126,10 +126,9 @@ fn summary(report: &HistoryReport) -> SummaryStats {
     }
 }
 
-/// The dashboard band above the grow cards (D133): runs, mean plan
-/// deviation, summed harvest — the facts register scaled to page
-/// figures. Fed by the page's report signal so a refresh or a locale
-/// swap re-renders it in place.
+/// The dashboard band above the grow cards: runs, mean plan deviation, summed
+/// harvest — the facts register scaled to page figures. Fed by the page's
+/// report signal so a refresh or a locale swap re-renders it in place.
 #[component]
 pub fn HistoryBand(report: Signal<HistoryReport>) -> impl IntoView {
     let units = crate::presentation_units();
@@ -192,10 +191,10 @@ pub fn HistoryBand(report: Signal<HistoryReport>) -> impl IntoView {
     }
 }
 
-/// One grow's plan accuracy (D133): a fact per logged boundary, or
-/// the single "nothing logged yet" fact until the first flip or
-/// harvest lands. The facts are sentences, so they flow at their own
-/// width instead of sitting one to a grid column.
+/// One grow's plan accuracy: a fact per logged boundary, or the single "nothing
+/// logged yet" fact until the first flip or harvest lands. The facts are
+/// sentences, so they flow at their own width instead of sitting one to a grid
+/// column.
 #[component]
 pub fn BoundaryFacts(boundaries: Vec<BoundaryAccuracy>) -> impl IntoView {
     let i18n = use_i18n();
@@ -231,8 +230,8 @@ pub fn BoundaryFacts(boundaries: Vec<BoundaryAccuracy>) -> impl IntoView {
     }
 }
 
-/// The three yield aggregates (D133), carded so they sit as one band
-/// beneath the grow cards.
+/// The three yield aggregates, carded so they sit as one band beneath the grow
+/// cards.
 #[component]
 pub fn YieldAggregates(report: Signal<HistoryReport>) -> impl IntoView {
     let i18n = use_i18n();
@@ -308,8 +307,8 @@ fn Aggregate(title: Signal<String>, rows: Signal<Vec<YieldAggregate>>) -> impl I
     }
 }
 
-/// The per-plant view (spec §4.15): one plant's timeline, log entries,
-/// photos and final yield.
+/// The per-plant view: one plant's timeline, log entries, photos and final
+/// yield.
 #[derive(Debug, Clone, Deserialize)]
 struct PlantView {
     /// The plant.
@@ -318,8 +317,8 @@ struct PlantView {
     actions: Vec<serde_json::Value>,
     /// Photos linked to this plant.
     photos: Vec<serde_json::Value>,
-    /// The zone the stamps render in (the settings override, else
-    /// Home Assistant's, D152).
+    /// The zone the stamps render in (the settings override, else Home
+    /// Assistant's).
     #[serde(default)]
     timezone: String,
 }
@@ -546,8 +545,8 @@ mod tests {
         }
     }
 
-    /// An empty report shows zero runs, no deviation and an unweighed
-    /// dash — the band never fabricates a figure (D130's spirit).
+    /// An empty report shows zero runs, no deviation and an unweighed dash —
+    /// the band never fabricates a figure (spirit).
     #[test]
     fn empty_report_reduces_to_dashes() {
         let stats = summary(&HistoryReport::default());

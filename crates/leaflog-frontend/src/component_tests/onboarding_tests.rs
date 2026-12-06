@@ -1,7 +1,7 @@
-//! Onboarding wizard states (D139): hidden, restart card, step one
-//! role picks, step-two finish creating grow + plants + bindings,
-//! and dismissal. Fetch stubs serve the four endpoints the wizard
-//! touches; a Router wraps the mount because finishing navigates.
+//! Onboarding wizard states: hidden, restart card, step one role picks,
+//! step-two finish creating grow + plants + bindings, and dismissal. Fetch
+//! stubs serve the four endpoints the wizard touches; a Router wraps the mount
+//! because finishing navigates.
 
 use super::support::*;
 use wasm_bindgen::JsCast;

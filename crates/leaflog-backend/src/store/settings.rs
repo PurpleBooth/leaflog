@@ -1,4 +1,4 @@
-//! Settings persistence: a JSON key-value table (spec §8 `settings`).
+//! Settings persistence: a JSON key-value table (`settings`).
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;

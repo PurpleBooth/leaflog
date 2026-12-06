@@ -1,17 +1,16 @@
-//! Phase forecast engine (spec §4.5, milestone M5).
+//! Phase forecast engine (milestone).
 //!
-//! A pure function from a grow's inputs (start date, photoperiod
-//! toggle, planned veg weeks or auto age, and any logged actual
-//! events) to a list of phase windows — each phase with an
-//! **earliest / likely / latest** start and end. Logged events (flip,
-//! transplant, trichome check, harvest) pin their phase boundary to
-//! reality; everything after the last actual re-forecasts from it.
+//! A pure function from a grow's inputs (start date, photoperiod toggle,
+//! planned veg weeks or auto age, and any logged actual events) to a list of
+//! phase windows — each phase with an **earliest / likely / latest** start and
+//! end. Logged events (flip, transplant, trichome check, harvest) pin their
+//! phase boundary to reality; everything after the last actual re-forecasts
+//! from it.
 //!
-//! Seed defaults carry the spec §4.5 ranges; an explicit flower-days
-//! override replaces them when present ([`ForecastInput`
-//! construction is the extension point, not the engine]). Autos skip
-//! the veg choice and flower by age. All inputs come from the grow
-//! (D075) — no strain record is consulted.
+//! Seed defaults carry the ranges; an explicit flower-days override replaces
+//! them when present ([`ForecastInput` construction is the extension point, not
+//! the engine]). Autos skip the veg choice and flower by age. All inputs come
+//! from the grow — no strain record is consulted.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,10 +21,9 @@ use crate::grows::PhotoperiodType;
 /// calendar-free and testable.
 pub type Day = i64;
 
-/// The default phase durations in days (spec §4.5, sourced ranges).
-/// Germination 3–10, seedling 14–21 (2–3 weeks), flower 56–77
-/// (8–11 weeks; an explicit flower-days override wins), dry 7–14,
-/// cure 14–30.
+/// The default phase durations in days (sourced ranges). Germination 3–10,
+/// seedling 14–21 (2–3 weeks), flower 56–77 (8–11 weeks; an explicit
+/// flower-days override wins), dry 7–14, cure 14–30.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhaseDefaults {
     /// Germination minimum days.
@@ -68,12 +66,12 @@ impl Default for PhaseDefaults {
     }
 }
 
-/// What actually happened (logged events, spec §4.5 re-forecast).
+/// What actually happened (logged events, re-forecast).
 ///
-/// The boundary fields are pins from recorded phase events (D073): a
-/// pin moves its window's start and the chain back-fills around it.
-/// The backend resolves "latest event per boundary wins" before
-/// building this — the engine stays dumb and pure.
+/// The boundary fields are pins from recorded phase events: a pin moves its
+/// window's start and the chain back-fills around it. The backend resolves
+/// "latest event per boundary wins" before building this — the engine stays
+/// dumb and pure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Actuals {
     /// Grow day of the flip to 12/12 (photoperiods).
@@ -122,9 +120,9 @@ pub fn phase_day(actuals: &Actuals, phase: Phase, today: Day) -> Day {
 
 /// The phase whose window contains `day`.
 ///
-/// The last window starting at or before it wins, Germination as the
-/// fallback. This is the one Phase lookup — every stored phase and
-/// every chart boundary reads it (D189).
+/// The last window starting at or before it wins, Germination as the fallback.
+/// This is the one Phase lookup — every stored phase and every chart boundary
+/// reads it.
 #[must_use]
 pub fn phase_at(windows: &[PhaseWindow], day: Day) -> Phase {
     windows
@@ -137,7 +135,7 @@ pub fn phase_at(windows: &[PhaseWindow], day: Day) -> Phase {
 /// The inputs to [`forecast`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForecastInput {
-    /// Photoperiod or autoflowering (from the grow, D075).
+    /// Photoperiod or autoflowering (from the grow).
     pub photoperiod: PhotoperiodType,
     /// Planned vegetative weeks for photoperiods (grower's choice);
     /// ignored for autos. When absent and no flip is logged, the
@@ -310,22 +308,21 @@ fn normalize(windows: &mut [PhaseWindow]) {
     }
 }
 
-/// The grow day an autoflower starts flowering by age (spec §4.5:
-/// autos start ~3–5 weeks from seed; the engine anchors the age flip
-/// at week 4).
+/// The grow day an autoflower starts flowering by age (: autos start ~3–5 weeks
+/// from seed; the engine anchors the age flip at week 4).
 pub const AUTO_FLIP_DAY: Day = 28;
 
-/// The default autoflower seed-to-harvest window in days (spec §4.5:
-/// ~9–11 weeks from seed). Unchanged default window — the grow's
-/// photoperiod toggle alone selects it.
+/// The default autoflower seed-to-harvest window in days (: ~9–11 weeks from
+/// seed). Unchanged default window — the grow's photoperiod toggle alone
+/// selects it.
 pub const AUTO_TOTAL_DAYS: (Day, Day) = (63, 77);
 
-/// Builds the forecast input from a grow's facts (used by the backend
-/// API, D075): the photoperiod toggle decides the windows.
+/// Builds the forecast input from a grow's facts (used by the backend API): the
+/// photoperiod toggle decides the windows.
 ///
-/// Unset parses as a photoperiod grow on the default ranges; an
-/// autoflower grow finishes within [`AUTO_TOTAL_DAYS`] from seed, so
-/// its flower window is the total minus the age flip.
+/// Unset parses as a photoperiod grow on the default ranges; an autoflower grow
+/// finishes within [`AUTO_TOTAL_DAYS`] from seed, so its flower window is the
+/// total minus the age flip.
 #[must_use]
 pub fn input_for(
     photoperiod: PhotoperiodType,

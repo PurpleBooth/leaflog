@@ -1,10 +1,9 @@
-//! The Supervisor WebSocket adapter (D186): the only place that
-//! speaks the socket dialect and the reconnect loop around it.
+//! The Supervisor WebSocket adapter: the only place that speaks the socket
+//! dialect and the reconnect loop around it.
 //!
-//! The dialect is the `auth` handshake, `subscribe_entities` and its
-//! event shapes. The adapter publishes the typed [`LiveData`] the
-//! bridge hands out and reports every state change it applies as a
-//! [`StateChange`].
+//! The dialect is the `auth` handshake, `subscribe_entities` and its event
+//! shapes. The adapter publishes the typed [`LiveData`] the bridge hands out
+//! and reports every state change it applies as a [`StateChange`].
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -65,7 +64,7 @@ pub(super) struct ConfigRefresh {
     pub(super) rest_base: String,
     /// The Supervisor token for the call.
     pub(super) token: SupervisorToken,
-    /// The bridge's shared HTTP client (connection reuse, D145).
+    /// The bridge's shared HTTP client (connection reuse).
     pub(super) http: reqwest::Client,
     /// Where the refreshed fields are published.
     pub(super) watches: ConfigWatches,
@@ -75,9 +74,9 @@ pub(super) struct ConfigRefresh {
 /// the bridge and the adapter stay within their argument budgets.
 #[derive(Debug)]
 pub(super) struct ConfigWatches {
-    /// Canonical IANA timezone of the HA instance (spec §2).
+    /// Canonical IANA timezone of the HA instance.
     pub(super) timezone: watch::Sender<Option<String>>,
-    /// BCP-47 user language of the HA instance (D112).
+    /// BCP-47 user language of the HA instance.
     pub(super) language: watch::Sender<Option<String>>,
     /// Unit system configured in HA.
     pub(super) units: watch::Sender<UnitSystem>,

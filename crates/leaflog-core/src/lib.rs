@@ -49,10 +49,10 @@ pub mod units;
 
 /// A phase of a cannabis grow, in chronological order.
 ///
-/// The forecast engine (milestone M5) derives start/end dates for each
-/// phase; the phase coach and recommendation engines key off the current
-/// phase. `Harvest` is modelled as a logged *event* that ends the
-/// [`Phase::Flower`] phase, not as a phase of its own.
+/// The forecast engine (milestone) derives start/end dates for each phase; the
+/// phase coach and recommendation engines key off the current phase. `Harvest`
+/// is modelled as a logged *event* that ends the [`Phase::Flower`] phase, not
+/// as a phase of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
@@ -98,8 +98,8 @@ impl Phase {
         }
     }
 
-    /// The phase for a code label (D174); the inverse of [`Phase::label`].
-    /// `None` for any other string, including a differently cased label.
+    /// The phase for a code label; the inverse of [`Phase::label`]. `None` for
+    /// any other string, including a differently cased label.
     #[must_use]
     pub fn from_label(label: &str) -> Option<Self> {
         match label {

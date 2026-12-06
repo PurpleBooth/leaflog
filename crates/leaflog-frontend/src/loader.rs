@@ -1,11 +1,10 @@
-//! The page-level request loop above the HTTP adapter (`api`): a
-//! [`Loader<T>`] owns one page load's data, loading flag, localized
-//! error and refresh revision, and [`get`] is the GET every page fetch
-//! goes through — a deadline per request, and one retry after a pause
-//! when the first attempt stalls or fails transiently (D203). Mutations
-//! run through [`Loader::run`] with neither: a retried write could land
-//! twice (D180). A page's second and third GET run through
-//! [`Loader::side_get`] under the same cycle rule (D193).
+//! The page-level request loop above the HTTP adapter (`api`): a [`Loader<T>`]
+//! owns one page load's data, loading flag, localized error and refresh
+//! revision, and [`get`] is the GET every page fetch goes through — a deadline
+//! per request, and one retry after a pause when the first attempt stalls or
+//! fails transiently. Mutations run through [`Loader::run`] with neither: a
+//! retried write could land twice. A page's second and third GET run through
+//! [`Loader::side_get`] under the same cycle rule.
 
 use std::fmt;
 use std::future::Future;
@@ -24,20 +23,20 @@ use crate::i18n::Locale;
 /// again (a stalled request must never pin a page).
 const REQUEST_TIMEOUT_MS: u32 = 10_000;
 
-/// The pause before the retry. A dropped connection or a gateway error
-/// from the ingress proxy is a blip — the backend restarting behind it
-/// — and a second attempt a second later usually lands; a longer wait
-/// would only delay the banner when it does not (D203).
+/// The pause before the retry. A dropped connection or a gateway error from the
+/// ingress proxy is a blip — the backend restarting behind it — and a second
+/// attempt a second later usually lands; a longer wait would only delay the
+/// banner when it does not.
 const RETRY_BACKOFF_MS: u32 = 1_000;
 
 /// The attempts one page GET gets, at most.
 const ATTEMPTS: u32 = 2;
 
-/// A failure a second attempt can mend (D203): the request never
-/// completed — status 0, the backend restarting behind the ingress
-/// proxy or a dropped connection — or the proxy answered gateway-class
-/// (502/503/504; the backend's own "Home Assistant unreachable" is a
-/// 503). Any other status is the backend's answer, and repeats.
+/// A failure a second attempt can mend: the request never completed — status 0,
+/// the backend restarting behind the ingress proxy or a dropped connection — or
+/// the proxy answered gateway-class (502/503/504; the backend's own "Home
+/// Assistant unreachable" is a 503). Any other status is the backend's answer,
+/// and repeats.
 #[must_use]
 const fn transient(failure: &ApiFailure) -> bool {
     failure.status == 0 || matches!(failure.status, 502..=504)
@@ -206,12 +205,11 @@ impl<T: Send + Sync + 'static> Loader<T> {
         });
     }
 
-    /// Runs a GET beside the page's data — the second and third request
-    /// a page makes — under `load`'s cycle rule: an answer from a
-    /// superseded cycle is dropped, so a slow response never overwrites
-    /// what a newer cycle showed. A failure raises the error text; a
-    /// success leaves it alone, because the banner is the primary load's
-    /// to clear (D193).
+    /// Runs a GET beside the page's data — the second and third request a page
+    /// makes — under `load`'s cycle rule: an answer from a superseded cycle is
+    /// dropped, so a slow response never overwrites what a newer cycle showed.
+    /// A failure raises the error text; a success leaves it alone, because the
+    /// banner is the primary load's to clear.
     pub fn side_get<R, P>(&self, path: P, on_ok: impl FnOnce(R) + 'static)
     where
         R: DeserializeOwned + 'static,
@@ -315,14 +313,13 @@ impl fmt::Debug for BusyGuard {
     }
 }
 
-/// The list recovery (ticket 02, D203) as pure control flow: at most
-/// [`ATTEMPTS`] attempts, each raced against a fresh deadline, a
-/// `pause()` between them. A stalled attempt — [`race_timeout`] yielding
-/// `None` — or one that fails `transient`ly is retried; any other
-/// outcome is final, and a last attempt that stalls gives up with
-/// `give_up()`. Generic over the attempt, deadline and pause factories
-/// so the timeout/retry semantics are unit-testable natively
-/// (gloo-net and gloo-timers themselves are not).
+/// The list recovery as pure control flow: at most [`ATTEMPTS`] attempts, each
+/// raced against a fresh deadline, a `pause` between them. A stalled attempt —
+/// [`race_timeout`] yielding `None` — or one that fails `transient`ly is
+/// retried; any other outcome is final, and a last attempt that stalls gives up
+/// with `give_up`. Generic over the attempt, deadline and pause factories so
+/// the timeout/retry semantics are unit-testable natively (gloo-net and
+/// gloo-timers themselves are not).
 // WASM is single-threaded; the gloo timer/request types are not `Send`
 // and `spawn_local` does not require it (same allowance as api.rs).
 #[allow(clippy::future_not_send)] // see docs/DECISIONS.md

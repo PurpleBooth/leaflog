@@ -1,7 +1,7 @@
-//! Browser-run component tests (D139): the frontend crate's own
-//! component suite, executed by wasm-bindgen-test-runner in headless
-//! Chrome (`just test-wasm`). Gated to the wasm target so native
-//! `cargo test` never compiles them; the `just ci` gate runs both.
+//! Browser-run component tests: the frontend crate's own component suite,
+//! executed by wasm-bindgen-test-runner in headless Chrome (`just test-wasm`).
+//! Gated to the wasm target so native `cargo test` never compiles them; the
+//! `just ci` gate runs both.
 
 // The wait helpers take `FnMut` closures that capture mounted views,
 // whose render state is not `Send`. These tests run single-threaded

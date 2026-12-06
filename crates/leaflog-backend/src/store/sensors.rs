@@ -1,4 +1,4 @@
-//! Sensor binding and snapshot persistence (spec §4.2, M4).
+//! Sensor binding and snapshot persistence.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +10,8 @@ use crate::db::{StoreError, new_id, now_rfc3339};
 /// A grow's bindings: role → entity id.
 pub type Bindings = BTreeMap<String, String>;
 
-/// Which of a role's two bindings a row belongs to: the in-tent
-/// sensor or its Reference reading (D196).
+/// Which of a role's two bindings a row belongs to: the in-tent sensor or its
+/// Reference reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
@@ -47,10 +47,9 @@ impl Scope {
 pub struct BindingsInput {
     /// Role → Home Assistant entity id; roles not present are unbound.
     pub bindings: Bindings,
-    /// The grow's dead-light stance (spec §4.1, D159), when the
-    /// request carries it. `None` (or an absent field) leaves the
-    /// stored stance untouched, so a picker-only save never clobbers
-    /// a toggle's write.
+    /// The grow's dead-light stance, when the request carries it. `None` (or an
+    /// absent field) leaves the stored stance untouched, so a picker-only save
+    /// never clobbers a toggle's write.
     #[serde(default)]
     pub light_unavailable_as_off: Option<bool>,
     /// Role → reference entity id; roles not present have no Reference
@@ -241,7 +240,7 @@ pub fn snapshot_with_unit_at(
     )
 }
 
-/// Writes a reference reading's snapshot row (D196).
+/// Writes a reference reading's snapshot row.
 ///
 /// # Errors
 ///
@@ -333,7 +332,7 @@ pub fn snapshots_for_role(
 }
 
 /// The role's reference snapshots across the grow's log entries — the
-/// history chart's Reference reading (D196).
+/// history chart's Reference reading.
 ///
 /// # Errors
 ///

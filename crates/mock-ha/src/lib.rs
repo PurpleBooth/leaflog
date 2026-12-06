@@ -1,6 +1,5 @@
-//! Mock Home Assistant Supervisor (library): REST states + history and
-//! the WebSocket protocol with fake, slowly-changing sensor data
-//! (spec §3, milestone M4).
+//! Mock Home Assistant Supervisor (library): REST states + history and the
+//! WebSocket protocol with fake, slowly-changing sensor data (milestone).
 
 #![warn(clippy::nursery)]
 #![deny(
@@ -50,9 +49,9 @@ pub struct FakeRoom {
 }
 
 impl FakeRoom {
-    /// The room outside the tent, four degrees behind the tent's own
-    /// sensor — the Reference reading fixture (D196): same quantity,
-    /// different entity, and it moves with every tick like the tent.
+    /// The room outside the tent, four degrees behind the tent's own sensor —
+    /// the Reference reading fixture: same quantity, different entity, and it
+    /// moves with every tick like the tent.
     #[must_use]
     pub const fn room_temperature(&self) -> f64 {
         self.temperature - 4.0
@@ -384,12 +383,12 @@ fn on_off_history(entity_id: &str) -> Value {
     ])
 }
 
-/// The flaky plug light's staircase for `history/period` (the D159
-/// stance's premise): lit, then dead (`unavailable`) for most of a
-/// day while its radio is off, lit again briefly, then off. Under
-/// the grow's dead-light stance the dead stretch reads as dark —
-/// 4 lit h across a 30 h span ≈ 3 daily hours; without it the lit
-/// reading holds through the gap — 28 lit h ≈ 22 daily hours.
+/// The flaky plug light's staircase for `history/period` (the stance's
+/// premise): lit, then dead (`unavailable`) for most of a day while its radio
+/// is off, lit again briefly, then off. Under the grow's dead-light stance the
+/// dead stretch reads as dark — 4 lit h across a 30 h span ≈ 3 daily hours;
+/// without it the lit reading holds through the gap — 28 lit h ≈ 22 daily
+/// hours.
 fn flaky_light_history() -> Value {
     let now = jiff::Timestamp::now();
     let stamp = |hours_ago: i64| (now - jiff::Span::new().hours(hours_ago)).to_string();
@@ -582,10 +581,10 @@ pub fn initial_states(room: &FakeRoom) -> Value {
 mod tests {
     use super::*;
 
-    /// The Reference reading fixture (D196): `sensor.room_temperature`
-    /// is a temperature-class entity of its own, four degrees behind
-    /// the tent, served through the states, the initial batch, the tick
-    /// pushes and the history alike.
+    /// The Reference reading fixture: `sensor.room_temperature` is a
+    /// temperature-class entity of its own, four degrees behind the tent,
+    /// served through the states, the initial batch, the tick pushes and the
+    /// history alike.
     #[test]
     fn room_temperature_fixture_serves_a_reference_reading() {
         let room = FakeRoom::new();
@@ -610,10 +609,9 @@ mod tests {
         assert_eq!(changes["sensor.room_temperature"]["+"]["s"], "20.2");
     }
 
-    /// The CO₂ fixture feeds the env strip's live CO₂ tile (grow-page
-    /// rework ticket 02): a bound grow must see a ppm reading that
-    /// moves every tick, through the initial batch, the tick pushes
-    /// and the REST states alike.
+    /// The CO₂ fixture feeds the env strip's live CO₂ tile: a bound grow must
+    /// see a ppm reading that moves every tick, through the initial batch, the
+    /// tick pushes and the REST states alike.
     #[test]
     fn co2_fixture_serves_a_moving_ppm_reading() {
         let room = FakeRoom::new();
@@ -644,10 +642,9 @@ mod tests {
         assert_eq!(changes["sensor.grow_co2"]["+"]["s"], "852");
     }
 
-    /// RH and soil moisture cycle instead of clamping (grow-page
-    /// rework ticket 02): a floor-frozen reading would freeze the
-    /// live tiles on one value forever, so the humidifier restarts
-    /// the RH sawtooth and a watering restarts the soil's wet–dry
+    /// RH and soil moisture cycle instead of clamping: a floor-frozen reading
+    /// would freeze the live tiles on one value forever, so the humidifier
+    /// restarts the RH sawtooth and a watering restarts the soil's wet–dry
     /// cycle — every tick still moves.
     #[test]
     fn humidity_and_soil_cycle_instead_of_freezing() {

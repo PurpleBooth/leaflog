@@ -134,7 +134,7 @@ fn from_label_accepts_every_arm_and_rejects_unknowns() {
     assert_eq!(Tolerance::from_label("xyzzy"), None);
 }
 
-/// An absent `dimmable` key parses as true (D075), not false.
+/// An absent `dimmable` key parses as true, not false.
 #[test]
 fn absent_dimmable_parses_as_true() {
     let input: GrowInput = serde_json::from_str(
@@ -144,9 +144,8 @@ fn absent_dimmable_parses_as_true() {
     assert!(input.dimmable);
 }
 
-/// `started_on` must be a `YYYY-MM-DD` calendar date; a signed year
-/// is accepted (D191) and one wrong separator is rejected even when
-/// the other reads fine.
+/// `started_on` must be a `YYYY-MM-DD` calendar date; a signed year is accepted
+/// and one wrong separator is rejected even when the other reads fine.
 #[test]
 fn started_on_must_be_a_calendar_date() {
     assert_eq!(grow_input("2026-03-01").validate(), Ok(()));

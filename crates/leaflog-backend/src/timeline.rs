@@ -1,17 +1,16 @@
-//! The grow timeline: the grow day and local calendar date of an
-//! instant, and the phase a grow is in on a grow day (D171).
+//! The grow timeline: the grow day and local calendar date of an instant, and
+//! the phase a grow is in on a grow day.
 //!
-//! Phase resolution is the forecast engine's (D073): the logged
-//! actuals — a Flip or Harvest pins its boundary, the latest
-//! Phase-change pin per boundary fills the rest — re-anchor the
-//! engine's windows, and a day's phase is the phase of the window
-//! containing it. The header chip, the Gantt, the Fitted schedule and
-//! the cached `phase` column of every entry and photo all read these
+//! Phase resolution is the forecast engine's: the logged actuals — a Flip or
+//! Harvest pins its boundary, the latest Phase-change pin per boundary fills
+//! the rest — re-anchor the engine's windows, and a day's phase is the phase of
+//! the window containing it. The header chip, the Gantt, the Fitted schedule
+//! and the cached `phase` column of every entry and photo all read these
 //! windows.
 //!
-//! Every write that can move these windows goes through [`apply`],
-//! which owns the order of the row write, the re-dating, the
-//! re-derivation and the schedule re-fit (D184).
+//! Every write that can move these windows goes through [`apply`], which owns
+//! the order of the row write, the re-dating, the re-derivation and the
+//! schedule re-fit.
 
 use leaflog_core::Phase;
 use leaflog_core::actions::ActionType;
@@ -36,8 +35,8 @@ pub fn grow_day(started_on: &str, occurred_at: &str, tz: &str) -> Option<u16> {
 }
 
 /// The local calendar date (`YYYY-MM-DD`) of an instant in `tz`, the
-/// Germination pick's new start-date anchor (ticket 04); same UTC
-/// fallback as [`grow_day`]. Invalid timestamps return `None`.
+/// Germination pick's new start-date anchor; same UTC fallback as [`grow_day`].
+/// Invalid timestamps return `None`.
 #[must_use]
 pub fn local_date(occurred_at: &str, tz: &str) -> Option<String> {
     leaflog_core::tz::local_date(occurred_at, tz).or_else(|| local_date_utc(occurred_at))
@@ -71,7 +70,7 @@ pub(crate) fn grow_day_utc(started_on: &str, occurred_at: &str) -> Option<u16> {
     u16::try_from((occurred.date() - start).whole_days().max(0)).ok()
 }
 
-/// The forecast actuals for a grow (D073). Canonical events win their
+/// The forecast actuals for a grow. Canonical events win their
 /// boundary: a logged flip or harvest always pins it. Phase-change
 /// pins fill the remaining boundaries; the latest pin per boundary
 /// wins (the store resolves that).
@@ -114,9 +113,9 @@ pub fn windows(conn: &Connection, grow: &Grow) -> Result<Vec<PhaseWindow>, Store
     Ok(windows_from(grow, &actuals))
 }
 
-/// The grow's phase windows from actuals already read: the forecast
-/// engine's chain re-anchored on them. The forecast endpoint shares
-/// its actuals with the Phase day (D104), so it builds from here too.
+/// The grow's phase windows from actuals already read: the forecast engine's
+/// chain re-anchored on them. The forecast endpoint shares its actuals with the
+/// Phase day, so it builds from here too.
 #[must_use]
 pub fn windows_from(grow: &Grow, actuals: &Actuals) -> Vec<PhaseWindow> {
     forecast::forecast(&forecast::input_for(
@@ -127,7 +126,7 @@ pub fn windows_from(grow: &Grow, actuals: &Actuals) -> Vec<PhaseWindow> {
 }
 
 /// The phase the grow is in on a grow day — the one rule behind every
-/// stored `phase` column (D171).
+/// stored `phase` column.
 ///
 /// # Errors
 ///
@@ -209,7 +208,7 @@ pub enum TimelineError {
     /// A timestamp or start date has no grow day in the zone.
     #[error("invalid occurred_at or started_on date")]
     InvalidTimestamp,
-    /// The grow or entry input broke a rule of its type (D191).
+    /// The grow or entry input broke a rule of its type.
     #[error(transparent)]
     Input(#[from] leaflog_core::grows::InputError),
     /// The grow, entry or schedule is missing, or storage failed.
@@ -224,7 +223,7 @@ impl From<StoreError> for TimelineError {
 }
 
 /// Applies one move in the caller's transaction, owning its
-/// order (D184).
+/// order.
 ///
 /// The row is written, a changed start date re-dates every dated row,
 /// the cached phases are re-derived from the windows that remain and
@@ -253,9 +252,9 @@ pub fn apply(
     }
 }
 
-/// Logs an entry: a Germination pick first re-anchors the grow (D098),
-/// the row takes the phase its day is in, and a moving type re-derives
-/// the cache and re-fits the schedule, this row's own phase included.
+/// Logs an entry: a Germination pick first re-anchors the grow, the row takes
+/// the phase its day is in, and a moving type re-derives the cache and re-fits
+/// the schedule, this row's own phase included.
 fn log_entry(
     tx: &Transaction<'_>,
     grow_id: &str,
@@ -306,8 +305,8 @@ fn replace_entry(
     Ok(entry)
 }
 
-/// Removes an entry; a moving type re-derives the cache and re-fits
-/// the schedule, an open-ended forecast clearing a stale plan (D145).
+/// Removes an entry; a moving type re-derives the cache and re-fits the
+/// schedule, an open-ended forecast clearing a stale plan.
 fn remove_entry(tx: &Transaction<'_>, id: &str) -> Result<Outcome, TimelineError> {
     let entry = store::actions::get(tx, id)?;
     store::actions::delete(tx, id)?;
@@ -357,8 +356,8 @@ fn day_and_phase(
     Ok((day, phase_on_day(tx, grow, day)?))
 }
 
-/// A moved timeline: every cached phase follows the new windows and
-/// the Fitted schedule re-fits against them (D171, D145).
+/// A moved timeline: every cached phase follows the new windows and the Fitted
+/// schedule re-fits against them.
 fn rederive_and_fit(tx: &Transaction<'_>, grow: &Grow) -> Result<(), TimelineError> {
     rederive_phases(tx, grow)?;
     feeds::fit_or_clear(tx, &grow.id)?;

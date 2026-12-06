@@ -1,9 +1,8 @@
-//! The locale endpoint (D112): reports the language the locale chain
-//! should start at — the settings override (SPEC §5.3) when set, else
-//! the Home Assistant user language.
+//! The locale endpoint: reports the language the locale chain should start at —
+//! the settings override when set, else the Home Assistant user language.
 //!
-//! Read-only plumbing — the backend never translates, it only
-//! forwards the observed config field.
+//! Read-only plumbing — the backend never translates, it only forwards the
+//! observed config field.
 
 use axum::extract::State;
 use axum::routing::get;
@@ -17,11 +16,10 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/api/locale", get(locale))
 }
 
-/// `GET /api/locale`: the settings `language` override (SPEC §5.3,
-/// wired by D145) when set, else the user language from the latest
-/// documented config fetch, `null` when neither is known (the
-/// frontend falls through the chain to the browser locale, then the
-/// English default).
+/// `GET /api/locale`: the settings `language` override (wired by) when set,
+/// else the user language from the latest documented config fetch, `null` when
+/// neither is known (the frontend falls through the chain to the browser
+/// locale, then the English default).
 #[allow(clippy::needless_pass_by_value)] // Axum handler extractor contract; see docs/DECISIONS.md
 async fn locale(State(state): State<AppState>) -> Json<Value> {
     let override_language = state

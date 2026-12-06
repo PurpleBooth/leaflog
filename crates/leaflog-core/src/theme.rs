@@ -1,13 +1,11 @@
-//! Home Assistant theme adoption (ticket 07, D100): parsing the
-//! parent frontend's theme variables, the sRGB→oklch colour math, and
-//! the HA → daisyUI variable map.
+//! Home Assistant theme adoption: parsing the parent frontend's theme
+//! variables, the sRGB→oklch colour math, and the HA → daisyUI variable map.
 //!
-//! Pure and I/O-free like the rest of this crate: the frontend reads
-//! the parent document and hands raw strings to [`HaTheme`]; this
-//! module decides whether a usable theme is present and produces the
-//! daisyUI overrides. Any missing or unparsable core variable means
-//! the whole adoption is `None`, which the frontend turns into the
-//! mandatory silent fallback to the built-in theme.
+//! Pure and I/O-free like the rest of this crate: the frontend reads the parent
+//! document and hands raw strings to [`HaTheme`]; this module decides whether a
+//! usable theme is present and produces the daisyUI overrides. Any missing or
+//! unparsable core variable means the whole adoption is `None`, which the
+//! frontend turns into the mandatory silent fallback to the built-in theme.
 
 /// A colour in sRGB, channels `0..=255`, alpha `0..=1`.
 ///
@@ -178,14 +176,13 @@ pub fn rgb_to_oklch(color: Rgb) -> Oklch {
     }
 }
 
-/// Formats a colour as a CSS `rgb()`/`rgba()` function value (comma
-/// syntax).
+/// Formats a colour as a CSS `rgb`/`rgba` function value (comma syntax).
 ///
 /// sRGB is the serialization every consumer of the adopted variables
-/// understands — the CSS engine, Tailwind's opacity modifiers, and
-/// the chart renderer's own colour parser, which has no `oklch()`
-/// support and silently skips unparseable strokes (D135: the oklch
-/// format blanked the chart lines under every adopted theme).
+/// understands — the CSS engine, Tailwind's opacity modifiers, and the chart
+/// renderer's own colour parser, which has no `oklch` support and silently
+/// skips unparseable strokes (: the oklch format blanked the chart lines under
+/// every adopted theme).
 #[must_use]
 pub fn rgb_string(color: Rgb) -> String {
     // Channel math here (alpha flattening, contrast mixing) leaves
@@ -403,23 +400,22 @@ impl AdoptedTheme {
 
 /// Maps a parent theme onto daisyUI's semantic variables.
 ///
-/// `None` — the caller's cue to fall back to the built-in theme — when
-/// any of the six core variables (primary, accent, primary background,
-/// card background, divider, primary text) is missing or unparsable.
-/// The four state colours are individually optional: a missing one
-/// leaves the built-in value in place.
+/// `None` — the caller's cue to fall back to the built-in theme — when any of
+/// the six core variables (primary, accent, primary background, card
+/// background, divider, primary text) is missing or unparsable. The four state
+/// colours are individually optional: a missing one leaves the built-in value
+/// in place.
 ///
-/// The map (D100): HA `--card-background-color` → `--color-base-100`,
-/// `--primary-background-color` → `--color-base-200`,
-/// `--divider-color` flattened onto the page background →
-/// `--color-base-300`, `--primary-text-color` → `--color-base-content`,
-/// `--primary-color`/`--accent-color` → `--color-primary` /
-/// `--color-accent`. Content colours for primary and accent are the
-/// HA-provided `--text-primary-color` when present (primary only) and
-/// otherwise HA's own contrast rule ([`on_color_for`]); state content
-/// colours always use the contrast rule. HA's
-/// `--secondary-background-color` has no daisyUI counterpart and stays
-/// unused.
+/// The map: HA `--card-background-color` → `--color-base-100`,
+/// `--primary-background-color` → `--color-base-200`, `--divider-color`
+/// flattened onto the page background → `--color-base-300`,
+/// `--primary-text-color` → `--color-base-content`,
+/// `--primary-color`/`--accent-color` → `--color-primary` / `--color-accent`.
+/// Content colours for primary and accent are the HA-provided
+/// `--text-primary-color` when present (primary only) and otherwise HA's own
+/// contrast rule ([`on_color_for`]); state content colours always use the
+/// contrast rule. HA's `--secondary-background-color` has no daisyUI
+/// counterpart and stays unused.
 #[must_use]
 pub fn adopt(ha: &HaTheme) -> Option<AdoptedTheme> {
     let parse =

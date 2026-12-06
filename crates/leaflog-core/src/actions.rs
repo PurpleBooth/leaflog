@@ -1,9 +1,7 @@
-//! Action log domain types (spec §4.2): the quick-add chips and
-//! their structured fields.
+//! Action log domain types: the quick-add chips and their structured fields.
 //!
-//! A phase on a grow day is the forecast engine's answer (M5), never
-//! a rule of this module. The appearance vocabulary lives in
-//! [`crate::appearance`].
+//! A phase on a grow day is the forecast engine's answer, never a rule of this
+//! module. The appearance vocabulary lives in [`crate::appearance`].
 
 use serde::{Deserialize, Serialize};
 
@@ -30,10 +28,9 @@ pub enum ActionType {
     Transplant,
     /// Flip to 12/12 (photoperiods) — moves the forecast.
     Flip,
-    /// A phase transition with no canonical action (into seedling,
-    /// vegetative, curing or back to germination; a Flowering pick on
-    /// an autoflower). The target phase rides in
-    /// [`ActionDetails::target_phase`] (D073).
+    /// A phase transition with no canonical action (into seedling, vegetative,
+    /// curing or back to germination; a Flowering pick on an autoflower). The
+    /// target phase rides in [`ActionDetails::target_phase`].
     PhaseChange,
     /// Pest treatment / IPM.
     PestIpm,
@@ -56,7 +53,7 @@ pub enum ActionType {
 }
 
 impl ActionType {
-    /// All action types in chip order (spec §4.2).
+    /// All action types in chip order.
     #[must_use]
     pub const fn all() -> [Self; 17] {
         [
@@ -128,9 +125,9 @@ impl ActionType {
         }
     }
 
-    /// The fact table for this type (D177): the fields its form
-    /// offers, in entry order, and the only facts a logged entry of
-    /// this type carries. Types without structured fields have none.
+    /// The fact table for this type: the fields its form offers, in entry
+    /// order, and the only facts a logged entry of this type carries. Types
+    /// without structured fields have none.
     #[must_use]
     pub const fn facts(self) -> &'static [FactSpec] {
         match self {
@@ -163,9 +160,9 @@ impl ActionType {
     }
 }
 
-/// One named section of the quick-add dialog: the taxonomy splits the
-/// actions by grow work so a grower taps a labelled group instead of
-/// scanning a flat menu (D122, D192).
+/// One named section of the quick-add dialog: the taxonomy splits the actions
+/// by grow work so a grower taps a labelled group instead of scanning a flat
+/// menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionGroup {
     /// Watering and nutrient feeding.
@@ -207,11 +204,10 @@ impl ActionGroup {
 
 /// The structured fields of an action entry.
 ///
-/// One flat shape keeps the API and schema simple: fields that are
-/// irrelevant for the chosen [`ActionType`] stay `null`. EC is
-/// canonical in **µS/cm** (spec §5.3); TDS readouts are converted by
-/// the client using the meter scale before submission (unit-aware
-/// display lands with the units work).
+/// One flat shape keeps the API and schema simple: fields that are irrelevant
+/// for the chosen [`ActionType`] stay `null`. EC is canonical in **µS/cm**; TDS
+/// readouts are converted by the client using the meter scale before submission
+/// (unit-aware display lands with the units work).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ActionDetails {
     /// Water or feed volume, millilitres.
@@ -243,8 +239,7 @@ pub struct ActionDetails {
     pub target_phase: Option<Phase>,
 }
 
-/// One structured field of an [`ActionDetails`] — the key into the
-/// fact table (D177).
+/// One structured field of an [`ActionDetails`] — the key into the fact table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FactField {
     /// Water or feed volume, millilitres.
@@ -547,8 +542,8 @@ mod tests {
         assert!(labels.contains(&"dry_cure_check"));
     }
 
-    /// D073: a phase pick records a Phase-change event, so the type
-    /// must exist with a stable label and a short chip caption.
+    /// A phase pick records a Phase-change event, so the type must exist with
+    /// a stable label and a short chip caption.
     #[test]
     fn phase_change_is_a_recordable_type() {
         let phase_change = ActionType::all()
@@ -559,8 +554,8 @@ mod tests {
         assert_eq!(ActionType::all().len(), 17);
     }
 
-    /// D177: each type's form offers exactly its table rows, in entry
-    /// order; types without structured fields have none.
+    /// Each type's form offers exactly its table rows, in entry order; types
+    /// without structured fields have none.
     #[test]
     fn facts_tables_list_each_type_s_fields_in_entry_order() {
         let can = [
@@ -591,9 +586,8 @@ mod tests {
         assert_eq!(FactField::DimPct.spec().step, "5");
     }
 
-    /// D177: every field has its table row and a form home, and no
-    /// type's table lists a field twice (the can fields belong to
-    /// both Water and Feed).
+    /// Every field has its table row and a form home, and no type's table
+    /// lists a field twice (the can fields belong to both Water and Feed).
     #[test]
     fn every_fact_field_has_a_row_and_a_form_home() {
         let mut homes = Vec::new();
@@ -615,7 +609,7 @@ mod tests {
         assert_eq!(homes.len(), FactField::all().len() + super::CAN_FACTS.len());
     }
 
-    /// D177: get/set are the one way to read and write a fact.
+    /// Get/set are the one way to read and write a fact.
     #[test]
     fn facts_round_trip_through_get_and_set() {
         let mut details = ActionDetails::default();
@@ -653,7 +647,7 @@ mod tests {
         assert_eq!(details.volume_ml, None);
     }
 
-    /// D177: the facts list shows only when a field carries something.
+    /// The facts list shows only when a field carries something.
     #[test]
     fn facts_are_present_only_when_something_would_show() {
         let mut details = ActionDetails::default();
@@ -665,7 +659,7 @@ mod tests {
         assert!(!details.has_facts());
     }
 
-    /// D177: one formatter, following the row's unit.
+    /// One formatter, following the row's unit.
     #[test]
     fn facts_format_follows_their_unit() {
         let metric = UnitSystem::Metric;

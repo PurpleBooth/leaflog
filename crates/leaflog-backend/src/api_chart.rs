@@ -1,15 +1,14 @@
-//! The grow history chart endpoint (grow-overview ticket 05).
+//! The grow history chart endpoint.
 //!
-//! The handler binds the grow's roles to their sources and merges
-//! Home Assistant's history API with Leaflog's own log-time sensor
-//! snapshots per source; the core pipeline folds the series and
-//! derives the Target Band segments, the light-state timeline and the
-//! markers (D176).
+//! The handler binds the grow's roles to their sources and merges Home
+//! Assistant's history API with Leaflog's own log-time sensor snapshots per
+//! source; the core pipeline folds the series and derives the Target Band
+//! segments, the light-state timeline and the markers.
 //!
 //! Degradation follows the Dead binding rule: when Home Assistant is
-//! unreachable the chart serves snapshot-only points with
-//! `degraded: true` instead of an error wall; a missing binding is an
-//! explicit `bound: false` no-data state.
+//! unreachable the chart serves snapshot-only points with `degraded: true`
+//! instead of an error wall; a missing binding is an explicit `bound: false`
+//! no-data state.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
@@ -67,8 +66,8 @@ async fn history_markers(
 /// 1000 leaves room for a heavy log's window. An in-window log
 /// longer than this still truncates, newest first.
 pub const MARKER_SCAN_LIMIT: u32 = 1000;
-/// The longest whole run a chart answers for (D200): one year of
-/// history is the most HA fetches in one request.
+/// The longest whole run a chart answers: one year of history is the most HA
+/// fetches in one request.
 pub const MAX_RUN_HOURS: i64 = 24 * 366;
 
 /// Query of `GET /api/grows/{id}/history`.
@@ -94,11 +93,11 @@ struct LoadedGrow {
     /// order (VPD and humidity carry two).
     roles: Vec<(Role, RolePoints)>,
     /// The light role's binding + snapshot points, for the bound-light
-    /// staircase. Loaded for every chart: the stepped bands and the
-    /// Day/Night strip (D198) both read it.
+    /// staircase. Loaded for every chart: the stepped bands and the Day/Night
+    /// strip both read it.
     light: RolePoints,
-    /// The charted role's Reference reading (D196): its binding and
-    /// snapshot points, when a reference entity is bound.
+    /// The charted role's Reference reading: its binding and snapshot points,
+    /// when a reference entity is bound.
     reference: Option<RolePoints>,
     /// The user's soil-moisture band override, when stored (else the
     /// core default applies).
@@ -114,12 +113,12 @@ pub(crate) struct RolePoints {
     pub(crate) snapshots: Vec<RawPoint>,
 }
 
-/// Parses one raw sensor state into a series value. The `light` role
-/// reads binary states as 1/0; everything else parses numerically
-/// (states a numeric sensor would never report drop out). The grow's
-/// dead-light stance (D159) extends only the light arm: with it set,
-/// a dead state — what a plug-driven light reports while its radio
-/// is off — parses as lights-off instead of dropping out.
+/// Parses one raw sensor state into a series value. The `light` role reads
+/// binary states as 1/0; everything else parses numerically (states a numeric
+/// sensor would never report drop out). The grow's dead-light stance extends
+/// only the light arm: with it set, a dead state — what a plug-driven light
+/// reports while its radio is off — parses as lights-off instead of dropping
+/// out.
 fn parse_value(role: Role, state: &str, dead_light_as_off: bool) -> Option<f64> {
     let reading = crate::ha::Reading::parse(state);
     if role == Role::Light {
@@ -179,10 +178,10 @@ fn snapshot_points(
         .collect()
 }
 
-/// Loads one role's storage half: the binding and the role's snapshot
-/// points (pH/EC roles read their points from log-entry details).
-/// `dead_light_as_off` is the grow's dead-light stance (D159); it
-/// only matters for the light role's snapshots.
+/// Loads one role's storage half: the binding and the role's snapshot points
+/// (pH/EC roles read their points from log-entry details). `dead_light_as_off`
+/// is the grow's dead-light stance; it only matters for the light role's
+/// snapshots.
 pub(crate) fn load_role(
     conn: &rusqlite::Connection,
     grow_id: &str,
@@ -206,9 +205,9 @@ pub(crate) fn load_role(
     })
 }
 
-/// Loads the charted role's Reference reading (D196): the reference
-/// binding and its snapshots. `None` when no reference entity is
-/// bound — the chart then carries no second series at all.
+/// Loads the charted role's Reference reading: the reference binding and its
+/// snapshots. `None` when no reference entity is bound — the chart then carries
+/// no second series at all.
 fn load_reference(
     conn: &rusqlite::Connection,
     grow_id: &str,
@@ -326,11 +325,11 @@ async fn fetch_light_staircase(
     series_points(&merged)
 }
 
-/// The Reference reading's series (D196): the reference entity's HA
-/// history merged with its snapshots. `None` when nothing is bound or
-/// the window holds no point — a reference without data draws
-/// nothing. A failed HA fetch contributes no points and never marks
-/// the chart degraded (the tent series decides that).
+/// The Reference reading's series: the reference entity's HA history merged
+/// with its snapshots. `None` when nothing is bound or the window holds no
+/// point — a reference without data draws nothing. A failed HA fetch
+/// contributes no points and never marks the chart degraded (the tent series
+/// decides that).
 async fn fetch_reference_series(
     state: &AppState,
     loaded: &LoadedGrow,
@@ -476,11 +475,10 @@ async fn grow_history(
     }))
 }
 
-/// Extracts the plottable points from an entity's typed history: a
-/// state the role cannot read (a sensor reporting `unavailable`, a
-/// temperature in a unit Leaflog does not know) is a gap. The grow's
-/// dead-light stance (D159) narrows that for the light role: a dead
-/// state becomes a lights-off point instead.
+/// Extracts the plottable points from an entity's typed history: a state the
+/// role cannot read (a sensor reporting `unavailable`, a temperature in a unit
+/// Leaflog does not know) is a gap. The grow's dead-light stance narrows that
+/// for the light role: a dead state becomes a lights-off point instead.
 #[must_use]
 pub(crate) fn ha_history_points(
     role: Role,

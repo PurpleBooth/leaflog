@@ -1,5 +1,5 @@
-//! Photo metadata persistence (spec §4.3). Bytes live on disk in the
-//! photo store; these rows index them.
+//! Photo metadata persistence. Bytes live on disk in the photo store; these
+//! rows index them.
 
 use leaflog_core::Phase;
 use leaflog_core::grows::Photo;

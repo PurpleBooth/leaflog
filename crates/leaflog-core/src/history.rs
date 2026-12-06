@@ -1,6 +1,6 @@
-//! Cross-grow history computations (spec §4.15): predicted-vs-actual
-//! accuracy and yield aggregation. Everything here is read-only over
-//! data the other modules already captured — no new capture flows.
+//! Cross-grow history computations: predicted-vs-actual accuracy and yield
+//! aggregation. Everything here is read-only over data the other modules
+//! already captured — no new capture flows.
 
 use serde::{Deserialize, Serialize};
 
@@ -35,9 +35,9 @@ impl BoundaryAccuracy {
     }
 }
 
-/// Compares a grow's plan against its logged boundaries (spec §4.15):
-/// the flip against the predicted flower start, the harvest against
-/// the predicted flower end. Only logged boundaries are reported.
+/// Compares a grow's plan against its logged boundaries: the flip against the
+/// predicted flower start, the harvest against the predicted flower end. Only
+/// logged boundaries are reported.
 #[must_use]
 pub fn boundary_accuracy(windows: &[PhaseWindow], actuals: &Actuals) -> Vec<BoundaryAccuracy> {
     let Some(flower) = windows.iter().find(|window| window.phase == Phase::Flower) else {

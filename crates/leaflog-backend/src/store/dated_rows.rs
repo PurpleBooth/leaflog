@@ -1,7 +1,6 @@
-//! The dated rows of a grow — the action log and the photos — share
-//! one shape: a grow, a timestamp, a cached grow day and phase. One
-//! descriptor re-dates and re-derives both, so the timeline's rules
-//! are written once (D185).
+//! The dated rows of a grow — the action log and the photos — share one shape:
+//! a grow, a timestamp, a cached grow day and phase. One descriptor re-dates
+//! and re-derives both, so the timeline's rules are written once.
 
 use leaflog_core::Phase;
 use rusqlite::{Connection, Row, Transaction, params};

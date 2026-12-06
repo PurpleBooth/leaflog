@@ -1,23 +1,21 @@
-//! The Home Assistant Supervisor link (spec §3, M4): the typed
-//! bridge the handlers use.
+//! The Home Assistant Supervisor link: the typed bridge the handlers use.
 //!
 //! One [`HaBridge`] owns the connection. REST calls go straight to
-//! `http://supervisor/core/api/...` with the Bearer token. The bridge
-//! also owns the socket adapter ([`socket`]), the only place that
-//! speaks the Supervisor WebSocket dialect (D186): a background task
-//! keeps a socket subscribed to the bound entities and republishes
-//! state through a `tokio::sync::watch` channel that the SSE endpoint
-//! and the auto-capture path read from. The bridge is
-//! offline-tolerant: with the Supervisor unreachable everything else
-//! keeps working and the socket reconnects with exponential backoff
-//! and a ping heartbeat; the REST getters get one retry after a
-//! pause when the Supervisor fails them transiently (D203). The bridge never writes to the database; it
-//! reports state changes through [`HaBridge::state_changes`] and the
-//! alerts module writes the auto-log entries (D187).
+//! `http://supervisor/core/api/...` with the Bearer token. The bridge also owns
+//! the socket adapter ([`socket`]), the only place that speaks the Supervisor
+//! WebSocket dialect: a background task keeps a socket subscribed to the bound
+//! entities and republishes state through a `tokio::sync::watch` channel that
+//! the SSE endpoint and the auto-capture path read from. The bridge is
+//! offline-tolerant: with the Supervisor unreachable everything else keeps
+//! working and the socket reconnects with exponential backoff and a ping
+//! heartbeat; the REST getters get one retry after a pause when the Supervisor
+//! fails them transiently. The bridge never writes to the database; it reports
+//! state changes through [`HaBridge::state_changes`] and the alerts module
+//! writes the auto-log entries.
 //!
-//! Token hygiene: the token lives in a redacted-Debug newtype, is sent
-//! only to the Supervisor, and is never included in any log line or
-//! response (asserted by `tests/ha.rs`).
+//! Token hygiene: the token lives in a redacted-Debug newtype, is sent only to
+//! the Supervisor, and is never included in any log line or response (asserted
+//! by `tests/ha.rs`).
 
 use std::fmt;
 use std::sync::Arc;
@@ -132,10 +130,10 @@ pub enum HaError {
 }
 
 impl HaError {
-    /// Whether a second attempt can mend this failure (D203): the
-    /// Supervisor was unreachable, or its proxy answered gateway-class
-    /// (502/503/504) while Home Assistant restarts behind it. Any other
-    /// status is Home Assistant's own answer, and repeats.
+    /// Whether a second attempt can mend this failure: the Supervisor was
+    /// unreachable, or its proxy answered gateway-class (502/503/504) while
+    /// Home Assistant restarts behind it. Any other status is Home Assistant's
+    /// own answer, and repeats.
     #[must_use]
     pub const fn is_transient(&self) -> bool {
         match self {
@@ -161,8 +159,8 @@ struct BridgeInner {
     language_rx: watch::Receiver<Option<String>>,
     units_rx: watch::Receiver<UnitSystem>,
     changes: broadcast::Sender<StateChange>,
-    /// Shared REST client (audit D145): one connection pool for all
-    /// Supervisor calls instead of a fresh client per call.
+    /// Shared REST client: one connection pool for all Supervisor calls instead
+    /// of a fresh client per call.
     http: reqwest::Client,
 }
 
@@ -183,13 +181,12 @@ const HEARTBEAT: Duration = Duration::from_secs(30);
 /// the overflow and carries on.
 const STATE_CHANGE_BUFFER: usize = 256;
 
-/// The attempts one idempotent REST GET gets when the first fails
-/// transiently, and the pause before the next (D203). One more try
-/// after a second absorbs a Supervisor proxy blip — a dropped
-/// connection, or a 502/503/504 while Core restarts behind the proxy —
-/// without making every caller wait out a restart: the socket's own
-/// backoff and the page's Retry own that. POSTs (`notify`) never
-/// retry: a second delivery would duplicate the notification.
+/// The attempts one idempotent REST GET gets when the first fails transiently,
+/// and the pause before the next. One more try after a second absorbs a
+/// Supervisor proxy blip — a dropped connection, or a 502/503/504 while Core
+/// restarts behind the proxy — without making every caller wait out a restart:
+/// the socket's own backoff and the page's Retry own that. POSTs (`notify`)
+/// never retry: a second delivery would duplicate the notification.
 const REST_ATTEMPTS: u32 = 2;
 const REST_RETRY_DELAY: Duration = Duration::from_secs(1);
 
@@ -312,7 +309,7 @@ impl HaBridge {
         self.inner.changes.subscribe()
     }
 
-    /// Raises a persistent notification in Home Assistant (spec §4.9
+    /// Raises a persistent notification in Home Assistant (
     /// env-alert routing): the documented
     /// `POST /core/api/services/notify/persistent_notification`.
     ///
@@ -406,8 +403,8 @@ impl HaBridge {
 
     /// Sends an idempotent GET: up to [`REST_ATTEMPTS`] attempts, a
     /// [`REST_RETRY_DELAY`] pause after one that fails transiently
-    /// ([`HaError::is_transient`], D203). Any other answer is final on
-    /// the spot, and so is the last attempt's.
+    /// ([`HaError::is_transient`]). Any other answer is final on the spot, and
+    /// so is the last attempt's.
     async fn get_with_retry(
         &self,
         url: &str,

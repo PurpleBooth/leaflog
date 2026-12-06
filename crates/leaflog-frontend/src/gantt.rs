@@ -1,4 +1,4 @@
-//! Gantt timeline for the phase forecast (M5, spec §4.5).
+//! Gantt timeline for the phase forecast.
 
 // Day counts are small (< 1000); the i64→f64 precision lint is
 // pedantic here (see docs/DECISIONS.md).
@@ -22,10 +22,9 @@ fn is_open_ended(windows: &[PhaseWindow]) -> bool {
     !windows.iter().any(|window| window.phase == Phase::Flower)
 }
 
-/// The caption under the chart: the Day count against the projected
-/// total, or a bare count when the forecast is open-ended (no
-/// suffix). The caption sentence is gone (D137); the count rides
-/// alone under the chart's today marker.
+/// The caption under the chart: the Day count against the projected total, or a
+/// bare count when the forecast is open-ended (no suffix). The caption sentence
+/// is gone; the count rides alone under the chart's today marker.
 #[must_use]
 fn forecast_caption(today_day: i64, count_suffix: &str) -> String {
     format!("{today_day}{count_suffix}")

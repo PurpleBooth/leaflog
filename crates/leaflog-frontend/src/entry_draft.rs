@@ -1,8 +1,8 @@
-//! The grow overview's entry draft (D178): the open chip, its pre-filled
-//! draft, the staged photos, the logged note and the undo stack as one
-//! machine. The quick-add bar, the dialog, the feed section's
-//! log-this-feed and the story's add buttons all open it; one save path
-//! posts the draft (and each staged photo) to the API.
+//! The grow overview's entry draft: the open chip, its pre-filled draft, the
+//! staged photos, the logged note and the undo stack as one machine. The
+//! quick-add bar, the dialog, the feed section's log-this-feed and the story's
+//! add buttons all open it; one save path posts the draft (and each staged
+//! photo) to the API.
 
 use gloo_timers::callback::Timeout;
 use gloo_timers::future::TimeoutFuture;
@@ -21,10 +21,9 @@ use crate::ui::{self, PendingUndo, UNDO_WINDOW_MS, live_undo, now_ms};
 
 const FORM_ID: &str = "quick-add-form";
 
-/// One grow's entry form as a `Copy` handle over its signals: `open` is
-/// every entry point, `save` the one posting path. The quick-add
-/// dialog and the phase picker it opens are the form's two gates, so
-/// their state lives here too (D194).
+/// One grow's entry form as a `Copy` handle over its signals: `open` is every
+/// entry point, `save` the one posting path. The quick-add dialog and the phase
+/// picker it opens are the form's two gates, so their state lives here too.
 #[derive(Debug, Clone, Copy)]
 pub struct EntryDraft {
     i18n: leptos_i18n::I18nContext<Locale>,
@@ -197,9 +196,8 @@ impl EntryDraft {
         self.pick_date
     }
 
-    /// Swaps the entry form for the phase-picker form on `phase`
-    /// (D073, D148): the pick pins to today until a day is chosen, and
-    /// the picker takes focus.
+    /// Swaps the entry form for the phase-picker form on `phase`: the pick pins
+    /// to today until a day is chosen, and the picker takes focus.
     pub fn open_phase_pick(&self, phase: Phase) {
         self.close();
         self.close_dialog();
@@ -214,8 +212,8 @@ impl EntryDraft {
         self.pick_date.set(String::new());
     }
 
-    /// Posts the draft under `grow_id`, remembers its values (D167) and
-    /// calls `on_saved` once the timeline should reload.
+    /// Posts the draft under `grow_id`, remembers its values and calls
+    /// `on_saved` once the timeline should reload.
     pub fn save(&self, grow_id: String, on_saved: impl Fn() + Send + 'static) {
         let entry = *self;
         let input = self.draft.get_untracked();
@@ -275,8 +273,8 @@ impl EntryDraft {
         });
     }
 
-    /// Deletes one timeline entry without a confirmation and records it
-    /// for Undo (D126); the banner names the latest delete.
+    /// Deletes one timeline entry without a confirmation and records it for
+    /// Undo; the banner names the latest delete.
     pub fn delete_entry(&self, entry: ActionEntry, on_saved: impl Fn() + Send + 'static) {
         self.undo_pending.update(|records| {
             records.push(PendingUndo {
@@ -356,8 +354,8 @@ impl EntryDraft {
     }
 }
 
-/// The draft for `kind`: now, the selected plants and the values logged
-/// last for that type (D167); notes never carry over.
+/// The draft for `kind`: now, the selected plants and the values logged last
+/// for that type; notes never carry over.
 #[must_use]
 fn prefilled(
     kind: ActionType,

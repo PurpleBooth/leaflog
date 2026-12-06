@@ -1,14 +1,13 @@
-//! The grow history chart pipeline: the pure half of the history
-//! endpoint (grow-overview ticket 05) — no I/O.
+//! The grow history chart pipeline: the pure half of the history endpoint — no
+//! I/O.
 //!
-//! It folds a role's fetched source series into the charted series,
-//! smooths the main line, resolves the window's light-state timeline
-//! and builds the Target Band segments.
+//! It folds a role's fetched source series into the charted series, smooths the
+//! main line, resolves the window's light-state timeline and builds the Target
+//! Band segments.
 //!
-//! Degradation follows the Dead binding rule: an unavailable Home
-//! Assistant leaves the chart snapshot-only with `degraded: true`
-//! instead of an error wall; a missing binding is an explicit
-//! `bound: false` no-data state.
+//! Degradation follows the Dead binding rule: an unavailable Home Assistant
+//! leaves the chart snapshot-only with `degraded: true` instead of an error
+//! wall; a missing binding is an explicit `bound: false` no-data state.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,22 +40,22 @@ pub struct GrowHistory {
     /// The pair role's second series (pH runoff next to input), when
     /// the role has one.
     pub compare: Option<ChartSeries>,
-    /// The main line of the pair's second series (D197).
+    /// The main line of the pair's second series.
     #[serde(default)]
     pub compare_mean: ChartSeries,
-    /// The role's Reference reading in the same window — present only
-    /// when a reference binding exists and produced points (D196).
+    /// The role's Reference reading in the same window — present only when a
+    /// reference binding exists and produced points.
     #[serde(default)]
     pub reference: Option<ReferenceSeries>,
     /// Target Band segments clipped to the window (empty for roles
     /// without a band).
     pub bands: Vec<BandSegment>,
-    /// The role's log-event markers inside the window, ascending by
-    /// time (each renders as one tick glyph; ticket 04).
+    /// The role's log-event markers inside the window, ascending by time (each
+    /// renders as one tick glyph).
     pub markers: Vec<EventMarker>,
-    /// The window's light timeline — Lights-On and Lights-Off Periods,
-    /// observed or schedule-derived, as a full partition of the window
-    /// (empty when neither source resolves; D198).
+    /// The window's light timeline — Lights-On and Lights-Off Periods, observed
+    /// or schedule-derived, as a full partition of the window (empty when
+    /// neither source resolves).
     #[serde(default)]
     pub light: Vec<LightInterval>,
     /// Home Assistant's history was unavailable, so the chart is
@@ -67,8 +66,8 @@ pub struct GrowHistory {
     pub bound: bool,
 }
 
-/// A role's Reference reading in a chart window: the reference
-/// binding's raw series and its smoothed main line (D196).
+/// A role's Reference reading in a chart window: the reference binding's raw
+/// series and its smoothed main line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReferenceSeries {
     /// The reference entity's merged windowed series (raw readings).
@@ -169,8 +168,8 @@ pub fn reduce_response(
     }
 }
 
-/// The smoothing window of a Chart window: 30 minutes for the 24 h
-/// chart, 6 hours for 7 d and 24 hours for 30 d (D197).
+/// The smoothing window of a Chart window: 30 minutes for the 24 h chart, 6
+/// hours for 7 d and 24 hours for 30 d.
 #[must_use]
 pub const fn mean_window(window: ChartWindow) -> i64 {
     match window {
@@ -180,16 +179,15 @@ pub const fn mean_window(window: ChartWindow) -> i64 {
     }
 }
 
-/// The centred, time-based rolling mean of `(unix second, value)`
-/// points in time order (D197).
+/// The centred, time-based rolling mean of `(unix second, value)` points in
+/// time order.
 ///
-/// Every point keeps its timestamp and takes the mean of the points
-/// within half a `window` (seconds) on either side, itself included.
-/// A gap longer than half the window is never bridged — no point of
-/// one side lies within half a window of the other — and where the window
-/// reaches past the series' edge it averages the points it holds. A
-/// window holding a single point is that point, exactly, whatever the
-/// running sum has accumulated before it.
+/// Every point keeps its timestamp and takes the mean of the points within half
+/// a `window` (seconds) on either side, itself included. A gap longer than half
+/// the window is never bridged — no point of one side lies within half a window
+/// of the other — and where the window reaches past the series' edge it
+/// averages the points it holds. A window holding a single point is that point,
+/// exactly, whatever the running sum has accumulated before it.
 #[must_use]
 pub fn rolling_mean(points: &[(i64, f64)], window: i64) -> Vec<(i64, f64)> {
     let half = window / 2;
@@ -246,11 +244,10 @@ pub fn smooth(series: &ChartSeries, window: ChartWindow) -> ChartSeries {
     }
 }
 
-/// The main line of a charted role: [`rolling_mean`] over the Chart
-/// window (D197).
+/// The main line of a charted role: [`rolling_mean`] over the Chart window.
 ///
-/// Light's on/off staircase is read step by step, so its main line
-/// stays empty and the raw series is what the chart draws.
+/// Light's on/off staircase is read step by step, so its main line stays empty
+/// and the raw series is what the chart draws.
 #[must_use]
 pub fn mean_series(role: Role, series: &ChartSeries, window: ChartWindow) -> ChartSeries {
     if role == Role::Light {
@@ -266,13 +263,13 @@ pub fn mean_series(role: Role, series: &ChartSeries, window: ChartWindow) -> Cha
 
 /// Maps a grow's forecast windows to phase boundaries.
 ///
-/// Each window's likely start becomes the local midnight (in
-/// `tz_name`) of `started_on + likely_start` days, as Unix seconds.
-/// Built once per request; every band reads the same list (D189).
+/// Each window's likely start becomes the local midnight (in `tz_name`) of
+/// `started_on + likely_start` days, as Unix seconds. Built once per request;
+/// every band reads the same list.
 ///
-/// Windows must be the forecast engine's chronological output. Fail
-/// closed: an unparseable start date, unknown zone or absurd window
-/// yields an empty list (the caller serves no bands).
+/// Windows must be the forecast engine's chronological output. Fail closed: an
+/// unparseable start date, unknown zone or absurd window yields an empty list
+/// (the caller serves no bands).
 #[must_use]
 pub fn phase_spans(started_on: &str, tz_name: &str, windows: &[PhaseWindow]) -> Vec<PhaseSpan> {
     let Ok(zone) = jiff::tz::TimeZone::get(tz_name) else {

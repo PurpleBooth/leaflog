@@ -1,6 +1,6 @@
-//! Migration-tooling acceptance tests (spec §13): boot applies pending
-//! files, pre-refinery histories are adopted, and a divergent, gapped,
-//! or newer-than-binary history refuses to start.
+//! Migration-tooling acceptance tests: boot applies pending files, pre-refinery
+//! histories are adopted, and a divergent, gapped, or newer-than-binary history
+//! refuses to start.
 
 use std::path::PathBuf;
 
@@ -33,8 +33,8 @@ impl Drop for TempDb {
     }
 }
 
-/// The first three migration files, applied by hand — the schema a
-/// pre-refinery (D001) database would have.
+/// The first three migration files, applied by hand — the schema a pre-refinery
+/// database would have.
 const LEGACY_SQL: [&str; 3] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -235,8 +235,8 @@ fn legacy_history_newer_than_binary_refuses_to_start() {
     );
 }
 
-/// A damaged file refuses to start (D169): `PRAGMA quick_check` must
-/// answer exactly `ok` before any migration or request touches it.
+/// A damaged file refuses to start: `PRAGMA quick_check` must answer exactly
+/// `ok` before any migration or request touches it.
 #[tokio::test]
 async fn a_corrupt_file_refuses_to_start() {
     let temp = TempDb::new("corrupt");
@@ -393,10 +393,9 @@ fn catalogue_trim_recategorizes_prunes_and_parks() {
     }
 }
 
-/// V14 (D075 step 01) is append-only: a database at V13 boots, its
-/// grow rows survive byte-for-byte, the new columns read back as the
-/// fields' defaults, and the history records the new version without
-/// touching the old entries.
+/// V14 is append-only: a database at V13 boots, its grow rows survive
+/// byte-for-byte, the new columns read back as the fields' defaults, and the
+/// history records the new version without touching the old entries.
 #[tokio::test]
 async fn v14_adds_grow_columns_without_touching_existing_grows() {
     let temp = TempDb::new("v14-columns");
@@ -461,10 +460,10 @@ async fn v14_adds_grow_columns_without_touching_existing_grows() {
     .expect("V14 column assertions");
 }
 
-/// V24 (Reference readings, D196): the binding table is rebuilt
-/// around a scope without losing a row — existing bindings read as
-/// the tent binding, a reference row sits beside them under the same
-/// role, and snapshots default to the tent scope.
+/// V24 (Reference readings): the binding table is rebuilt around a scope
+/// without losing a row — existing bindings read as the tent binding, a
+/// reference row sits beside them under the same role, and snapshots default to
+/// the tent scope.
 #[tokio::test]
 async fn v24_scopes_bindings_and_snapshots_without_touching_existing_rows() {
     const GROW: &str = "01GROWPRESCOPE000000000";

@@ -1,8 +1,8 @@
-//! Component tests for the phase coach card
-//! ([`crate::dashboard::CoachCard`], D195): every tip renders from the
-//! catalogue by its code, the interpolated values come from the wire
-//! parameters, and a response without parameters (older backends, the
-//! e2e mocks) falls back to the phase table the frontend knows itself.
+//! Component tests for the phase coach card ([`crate::dashboard::CoachCard`]):
+//! every tip renders from the catalogue by its code, the interpolated values
+//! come from the wire parameters, and a response without parameters (older
+//! backends, the e2e mocks) falls back to the phase table the frontend knows
+//! itself.
 
 use super::support::*;
 use leptos::prelude::*;

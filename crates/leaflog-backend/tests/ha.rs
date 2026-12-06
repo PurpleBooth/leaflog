@@ -1,6 +1,6 @@
-//! Integration tests for M4: live data through the mock Supervisor,
-//! auto-capture, bindings, history, the SSE stream, offline behaviour,
-//! reconnect, and the token-never-leaks rule (spec §13).
+//! Integration tests: live data through the mock Supervisor, auto-capture,
+//! bindings, history, the SSE stream, offline behaviour, reconnect, and the
+//! token-never-leaks rule.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -470,11 +470,10 @@ async fn history_percent_encodes_entity_id_in_supervisor_url() {
     );
 }
 
-/// A REST GET gets one more attempt after a pause when the Supervisor
-/// fails the first transiently — here a 502 from the proxy while Core
-/// restarts — and the second attempt's answer is final: a 503 that
-/// persists is Home Assistant's own answer, passed on after both
-/// attempts (D203).
+/// A REST GET gets one more attempt after a pause when the Supervisor fails the
+/// first transiently — here a 502 from the proxy while Core restarts — and the
+/// second attempt's answer is final: a 503 that persists is Home Assistant's
+/// own answer, passed on after both attempts.
 #[tokio::test]
 async fn rest_gets_retry_once_after_a_transient_failure() {
     let states_hits = Arc::new(AtomicUsize::new(0));
@@ -1815,9 +1814,8 @@ fn tip_by_code<'a>(coach: &'a Value, code: &str) -> &'a Value {
 }
 
 /// The coach reads the bound light entity's live state and reports it as
-/// `light_on` for the frontend to pick the wording (D195); the tips carry
-/// the phase's parameters, never prose. Flipping the fixture flips the
-/// light state (spec §4.9, D096).
+/// `light_on` for the frontend to pick the wording; the tips carry the phase's
+/// parameters, never prose. Flipping the fixture flips the light state.
 #[tokio::test]
 async fn coach_tips_follow_the_bound_light_state() {
     let (mock_url, mock) = spawn_mock().await;
@@ -1896,11 +1894,10 @@ async fn coach_tips_follow_the_bound_light_state() {
     );
 }
 
-/// The observed reality (`GET /api/grows/{id}/light-cycle`) merges the
-/// grower's own light snapshots into the HA staircase (D102): the mock's
-/// history ends dark (on at −20 h, off at −18 h, a 23 h span) and a
-/// snapshot lit ten hours ago turns the last stretch on — 12 lit hours
-/// across the span round to 13 of 24.
+/// The observed reality (`GET /api/grows/{id}/light-cycle`) merges the grower's
+/// own light snapshots into the HA staircase: the mock's history ends dark (on
+/// at −20 h, off at −18 h, a 23 h span) and a snapshot lit ten hours ago turns
+/// the last stretch on — 12 lit hours across the span round to 13 of 24.
 #[tokio::test]
 async fn observed_reality_merges_snapshots_into_the_ha_history() {
     let (mock_url, _mock) = spawn_mock().await;
@@ -2105,7 +2102,7 @@ async fn grow_history_carries_role_relevant_windowed_markers() {
     assert_eq!(light["markers"], json!([]));
 }
 
-/// SPEC review a2: `MARKER_SCAN_LIMIT` bounds the newest rows the
+/// `MARKER_SCAN_LIMIT` bounds the newest rows the
 /// marker read considers INSIDE the requested window, not across it.
 /// A log dense with out-of-window rows — here future-dated
 /// waterings, the log's newest rows — must not crowd an in-window
@@ -2428,10 +2425,9 @@ async fn grow_history_strip_follows_the_bound_light_history() {
     }
 }
 
-/// A Reference reading bound beside the tent's sensor is captured at
-/// log time under the same role's reference scope (D196): the tent
-/// series never reads it, and the reference chart never reads the
-/// tent's snapshots.
+/// A Reference reading bound beside the tent's sensor is captured at log time
+/// under the same role's reference scope: the tent series never reads it, and
+/// the reference chart never reads the tent's snapshots.
 #[tokio::test]
 async fn auto_capture_snapshots_the_reference_reading_under_its_role() {
     let (mock_url, _mock) = spawn_mock().await;
@@ -2518,10 +2514,10 @@ async fn auto_capture_snapshots_the_reference_reading_under_its_role() {
     );
 }
 
-/// The chart carries a Reference reading only when one is bound and
-/// has data in the window (D196): the raw and mean series ride beside
-/// the tent's, smoothed the same way; an unbound role or a bound
-/// reference without points draws nothing — no empty slot.
+/// The chart carries a Reference reading only when one is bound and has data in
+/// the window: the raw and mean series ride beside the tent's, smoothed the
+/// same way; an unbound role or a bound reference without points draws nothing
+/// — no empty slot.
 #[tokio::test]
 async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
     let (mock_url, _mock) = spawn_mock().await;
@@ -2666,9 +2662,9 @@ async fn wait_language(base: &str, want: &str) {
     panic!("locale endpoint never reported {want:?}");
 }
 
-/// The locale endpoint reflects the mock Supervisor's configured user
-/// language (D112): the mock's `language` config field flows through
-/// the bridge config refresh into `GET /api/locale`.
+/// The locale endpoint reflects the mock Supervisor's configured user language:
+/// the mock's `language` config field flows through the bridge config refresh
+/// into `GET /api/locale`.
 #[tokio::test]
 async fn locale_endpoint_reports_mock_language() {
     let (mock_url, mock_state) = spawn_mock().await;
@@ -2688,9 +2684,8 @@ async fn locale_endpoint_defaults_to_english() {
     wait_language(&base, "en").await;
 }
 
-/// The settings `language` override (SPEC §5.3, wired by D145) wins
-/// over the Home Assistant user language: a manual override must
-/// survive whatever language HA reports.
+/// The settings `language` override (wired by) wins over the Home Assistant
+/// user language: a manual override must survive whatever language HA reports.
 #[tokio::test]
 async fn locale_endpoint_prefers_the_settings_override() {
     let (mock_url, mock_state) = spawn_mock().await;
@@ -2775,9 +2770,9 @@ async fn run_one_alert_pass(mock: &mock_ha::MockState, base: &str, bridge: &HaBr
     }
 }
 
-/// The alert renders German when the mock Supervisor config declares
-/// `de` (D113): title and wrapper template follow the HA language
-/// while the kind and grow name stay English.
+/// The alert renders German when the mock Supervisor config declares `de`:
+/// title and wrapper template follow the HA language while the kind and grow
+/// name stay English.
 #[tokio::test]
 async fn env_alerts_render_german_from_the_mock_language() {
     let (mock_url, mock) = spawn_mock().await;
@@ -2912,11 +2907,10 @@ async fn the_dead_light_stance_drives_the_coach_dark() {
     drop(db);
 }
 
-/// The same stance rules the history-derived strip: the mock's flaky
-/// plug light went `unavailable` 28 h ago and came back on 4 h ago.
-/// Without the stance that stretch is a gap holding the last lit
-/// state; with it the dead stretch reads as night (D159), as the
-/// coach reads it.
+/// The same stance rules the history-derived strip: the mock's flaky plug light
+/// went `unavailable` 28 h ago and came back on 4 h ago. Without the stance
+/// that stretch is a gap holding the last lit state; with it the dead stretch
+/// reads as night, as the coach reads it.
 #[tokio::test]
 async fn the_dead_light_stance_strips_the_history_nights_dark() {
     let (mock_url, _mock) = spawn_mock().await;

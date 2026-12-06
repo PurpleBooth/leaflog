@@ -1,15 +1,15 @@
-//! Chart series engine (spec 2fe2dcc ticket 05).
+//! Chart series engine (spec 2fe2dcc).
 //!
-//! Merges Home Assistant history points with Leaflog's own
-//! `sensor_snapshot` rows into one windowed series per sensor role,
-//! and builds the per-phase band corridor (min/max presets) that the
-//! chart draws behind the line. Pure: timestamps in, series out; no
-//! I/O. Windows are rolling (24 h / 7 d / 30 d) ending at `now`.
+//! Merges Home Assistant history points with Leaflog's own `sensor_snapshot`
+//! rows into one windowed series per sensor role, and builds the per-phase band
+//! corridor (min/max presets) that the chart draws behind the line. Pure:
+//! timestamps in, series out; no I/O. Windows are rolling (24 h / 7 d / 30 d)
+//! ending at `now`.
 //!
-//! Boundary rule: the window is `[from, now]` inclusive on both ends.
-//! Phase bands key off the phase each instant falls in (derived from
-//! the grow's forecast windows), so pinned boundaries (ticket 02's
-//! flip/harvest pins) step the corridor the moment they exist.
+//! Boundary rule: the window is `[from, now]` inclusive on both ends. Phase
+//! bands key off the phase each instant falls in (derived from the grow's
+//! forecast windows), so pinned boundaries ('s flip/harvest pins) step the
+//! corridor the moment they exist.
 
 use serde::{Deserialize, Serialize};
 
@@ -40,8 +40,8 @@ impl ChartWindow {
         [Self::Day, Self::Week, Self::Month]
     }
 
-    /// The window length in hours (24 / 168 / 720); 0 for the run,
-    /// whose length is the grow's (D200).
+    /// The window length in hours (24 / 168 / 720); 0 for the run, whose length
+    /// is the grow's.
     #[must_use]
     pub const fn hours(self) -> i64 {
         match self {
@@ -204,9 +204,9 @@ pub fn format_epoch(seconds: i64) -> String {
         .unwrap_or_default()
 }
 
-/// The window start: `now − window`, RFC 3339 UTC. `None` when `now`
-/// does not parse or the window is the run (D200), whose start is the
-/// grow's `started_on`, not a span back from now.
+/// The window start: `now − window`, RFC 3339 UTC. `None` when `now` does not
+/// parse or the window is the run, whose start is the grow's `started_on`, not
+/// a span back from now.
 #[must_use]
 pub fn window_from(now: &str, window: ChartWindow) -> Option<String> {
     if window == ChartWindow::Run {
@@ -243,9 +243,8 @@ pub fn merge_series(
     merge_series_span(now, window.hours(), ha, snapshots)
 }
 
-/// [`merge_series`] for an arbitrary span in hours, not one of the
-/// chart toggles: the observed-reality window is three days
-/// (D102).
+/// [`merge_series`] for an arbitrary span in hours, not one of the chart
+/// toggles: the observed-reality window is three days.
 #[must_use]
 pub fn merge_series_span(
     now: &str,
@@ -411,8 +410,8 @@ pub fn derive_vpd_series(
     }
 }
 
-/// One log-event marker: an action-log event a chart annotates with
-/// a tick glyph (spec 2fe2dcc ticket 04).
+/// One log-event marker: an action-log event a chart annotates with a tick
+/// glyph (spec 2fe2dcc).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventMarker {
     /// When the event happened, RFC 3339 UTC.
@@ -563,9 +562,9 @@ mod tests {
         assert_eq!(ChartWindow::run_hours("2026-11-16", "garbage"), None);
     }
 
-    /// The chart wire types carry their enums as the lowercase labels
-    /// (D174): the frontend deserializes these same definitions, so the
-    /// labels are the contract.
+    /// The chart wire types carry their enums as the lowercase labels: the
+    /// frontend deserializes these same definitions, so the labels are the
+    /// contract.
     #[test]
     fn wire_enums_serialize_as_their_labels() {
         let segment = BandSegment {

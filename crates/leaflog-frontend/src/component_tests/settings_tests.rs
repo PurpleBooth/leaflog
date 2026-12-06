@@ -1,4 +1,4 @@
-//! The settings screen (SPEC §6's language override, D154): the backend settings that had no
+//! The settings screen ('s language override): the backend settings that had no
 //! control — loaded once, saved as one body, defaults for unset keys.
 
 use leptos::prelude::*;

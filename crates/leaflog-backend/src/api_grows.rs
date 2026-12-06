@@ -1,5 +1,4 @@
-//! JSON API routes for grows, plants, the action log and photos
-//! (spec §4.2, §4.3).
+//! JSON API routes for grows, plants, the action log and photos.
 
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
@@ -788,7 +787,7 @@ async fn photo_thumbnail(
         .into_response())
 }
 
-/// Usage summary for the storage-size warning (spec §4.3).
+/// Usage summary for the storage-size warning.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct PhotoUsage {
     /// Total stored original bytes.
