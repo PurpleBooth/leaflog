@@ -15,8 +15,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let translations_infos = TranslationsInfos::parse(cfg)?;
     translations_infos.emit_diagnostics();
     translations_infos.rerun_if_locales_changed();
-    // Generate into OUT_DIR (the crate includes it from there); a
-    // relative path would litter the package root with generated code.
     let mod_dir = PathBuf::from(std::env::var("OUT_DIR")?).join("i18n");
     translations_infos.generate_i18n_module(mod_dir)?;
     assert_key_parity()?;

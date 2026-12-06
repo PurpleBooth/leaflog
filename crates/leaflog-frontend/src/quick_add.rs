@@ -170,10 +170,6 @@ fn action_group(
                 {actions
                     .into_iter()
                     .map(|kind| {
-                        // Set phase (D148): the boundary pick opens the
-                        // inline phase form, not the generic action
-                        // draft — the semantic event_for_pick composes
-                        // at save time from the grow's photoperiod.
                         let on_click: Box<dyn Fn(leptos::ev::MouseEvent) + 'static> =
                             if kind == ActionType::PhaseChange {
                                 Box::new(move |_| pick_phase.run(Phase::Flower))

@@ -805,7 +805,6 @@ mod tests {
         input.details = details;
         assert_eq!(input.validate(), Ok(()));
 
-        // A flip target on any other type is not a rule.
         let details = ActionDetails {
             target_phase: Some(Phase::Flower),
             input_ph: Some(7.0),

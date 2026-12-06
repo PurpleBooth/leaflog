@@ -117,8 +117,6 @@ proptest! {
                 prop_assert!(window.earliest_start >= previous.earliest_start, "earliest starts never go backwards");
             }
         }
-        // The chain may stop at the open-ended vegetative window, but
-        // it always has the first three phases.
         prop_assert!(windows.len() >= 3, "germination, seedling and veg always exist");
     }
 
@@ -132,7 +130,7 @@ proptest! {
         for window in &windows {
             let span = window.likely_end - window.likely_start;
             if span <= 0 {
-                continue; // collapsed to a point: it owns no days
+                continue;
             }
             let day = window.likely_start + offset % span;
             prop_assert_eq!(phase_at(&windows, day), window.phase);

@@ -136,11 +136,9 @@ async fn backup_restore_keeps_db_and_photos() {
     let backup = DataTree::create("backup");
     let restored = DataTree::create("restored");
 
-    // --- 1. Create data in the original tree ---
     let base = spawn(&original).await;
     let client = reqwest::Client::new();
 
-    // Create a grow.
     let grow: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -155,7 +153,6 @@ async fn backup_restore_keeps_db_and_photos() {
         .unwrap();
     let grow_id = grow["id"].as_str().unwrap().to_owned();
 
-    // Log an action.
     client
         .post(format!("{base}/api/grows/{grow_id}/actions"))
         .json(&json!({
@@ -167,7 +164,6 @@ async fn backup_restore_keeps_db_and_photos() {
         .await
         .unwrap();
 
-    // Upload a photo.
     let photo: Value = client
         .post(format!("{base}/api/grows/{grow_id}/photos"))
         .multipart(
@@ -188,7 +184,6 @@ async fn backup_restore_keeps_db_and_photos() {
     let photo_id = photo["id"].as_str().unwrap().to_owned();
     let original_name = photo["original_name"].as_str().unwrap().to_owned();
 
-    // Verify the photo file exists.
     let original_file = original
         .photos_dir()
         .join("originals")
@@ -196,24 +191,19 @@ async fn backup_restore_keeps_db_and_photos() {
         .join(&original_name);
     assert!(original_file.exists(), "original photo file must exist");
 
-    // --- 2. Simulate a HA backup ---
-    // HA backs up /data; `backup_exclude: photos/thumbnails` skips thumbs.
     std::fs::create_dir_all(&backup.root).unwrap();
     std::fs::copy(original.db_path(), backup.db_path()).unwrap();
-    // The WAL/SHM files also need copying for a consistent snapshot.
     for ext in ["-wal", "-shm"] {
         let src = original.db_path().with_extension(format!("db{ext}"));
         if src.exists() {
             std::fs::copy(&src, backup.db_path().with_extension(format!("db{ext}"))).unwrap();
         }
     }
-    // Copy photos/originals (thumbnails excluded by backup_exclude).
     copy_dir(
         &original.photos_dir().join("originals"),
         &backup.photos_dir().join("originals"),
     );
 
-    // --- 3. Simulate a restore ---
     std::fs::create_dir_all(&restored.root).unwrap();
     std::fs::copy(backup.db_path(), restored.db_path()).unwrap();
     for ext in ["-wal", "-shm"] {
@@ -227,11 +217,9 @@ async fn backup_restore_keeps_db_and_photos() {
         &restored.photos_dir().join("originals"),
     );
 
-    // --- 4. Prove the restored tree works ---
     let restored_base = spawn(&restored).await;
     let restored_client = reqwest::Client::new();
 
-    // DB data survived.
     let grows: Vec<Value> = restored_client
         .get(format!("{restored_base}/api/grows"))
         .send()
@@ -243,7 +231,6 @@ async fn backup_restore_keeps_db_and_photos() {
     assert_eq!(grows.len(), 1, "grow must survive backup→restore");
     assert_eq!(grows[0]["name"], "Backup test");
 
-    // The action log survived.
     let actions: Vec<Value> = restored_client
         .get(format!("{restored_base}/api/grows/{grow_id}/actions"))
         .send()
@@ -255,7 +242,6 @@ async fn backup_restore_keeps_db_and_photos() {
     assert!(!actions.is_empty(), "actions must survive");
     assert_eq!(actions[0]["notes"], "pre-backup");
 
-    // The photo row and file survived.
     let photos: Vec<Value> = restored_client
         .get(format!("{restored_base}/api/grows/{grow_id}/photos"))
         .send()
@@ -274,7 +260,6 @@ async fn backup_restore_keeps_db_and_photos() {
         .join(&original_name);
     assert!(restored_file.exists(), "photo file must survive restore");
 
-    // The original serves correctly from the restored tree.
     let image = restored_client
         .get(format!("{restored_base}/api/photos/{photo_id}/original"))
         .send()
@@ -283,7 +268,6 @@ async fn backup_restore_keeps_db_and_photos() {
     assert_eq!(image.status(), 200);
     assert_eq!(image.headers()[reqwest::header::CONTENT_TYPE], "image/jpeg");
 
-    // The thumbnail regenerates on demand (it was excluded from backup).
     let thumb = restored_client
         .get(format!("{restored_base}/api/photos/{photo_id}/thumbnail"))
         .send()
@@ -292,7 +276,6 @@ async fn backup_restore_keeps_db_and_photos() {
     assert_eq!(thumb.status(), 200, "thumbnail must regenerate lazily");
     assert_eq!(thumb.headers()[reqwest::header::CONTENT_TYPE], "image/webp");
 
-    // Cleanup.
     for tree in [&original, &backup, &restored] {
         let _ = std::fs::remove_dir_all(&tree.root);
     }

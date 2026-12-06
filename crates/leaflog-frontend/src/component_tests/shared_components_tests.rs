@@ -123,7 +123,6 @@ async fn number_field_round_trips_typed_values_into_the_draft() {
         Some(12.5),
         "typed value parses into the draft"
     );
-    // Clearing the field clears the value, not the draft's other fields.
     type_input(&input, "");
     assert_eq!(
         draft.get().width_cm,
@@ -144,7 +143,6 @@ async fn number_field_repaints_a_rejected_entry_as_cleared() {
                     step="0.1"
                     draft=draft
                     read={|d: &Draft| d.width_cm}
-                    // A range guard: anything outside 0–52 is rejected.
                     write={|d: &mut Draft, v: Option<f64>| {
                         d.width_cm = v.filter(|width| (0.0..=52.0).contains(width));
                     }}
@@ -168,7 +166,6 @@ async fn number_field_repaints_a_rejected_entry_as_cleared() {
         "",
         "the box repaints empty so the rejection is visible"
     );
-    // Accepting afterwards writes both sides again.
     type_input(&input, "30");
     assert_eq!(draft.get().width_cm, Some(30.0));
     wait_for(|| input.value() == "30").await;

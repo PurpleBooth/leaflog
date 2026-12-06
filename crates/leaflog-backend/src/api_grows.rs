@@ -113,8 +113,6 @@ async fn create_grow(
             return Err(ApiError::NotFound);
         }
     }
-    // An assigned schedule fits immediately: the plan exists from the
-    // grow's first day (ADR 0004).
     let tz = canonical_timezone(&state).await;
     let Outcome::Grow(grow) = state
         .db
@@ -201,7 +199,6 @@ async fn delete_grow(
     if let Err(error) = state.photos.remove_grow(&id) {
         warn!(grow = %id, %error, "grow photo files not removed");
     }
-    // The observed-reality cache entry dies with the grow.
     state.observed.invalidate(&id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -326,7 +323,6 @@ async fn create_action(
             "an entry move yielded no entry".to_owned(),
         ));
     };
-    // Auto-capture bound sensors (spec 4.2); never blocks the entry.
     crate::api_ha::capture_into(&state, &grow_id_for_capture, &entry.id).await;
     Ok((StatusCode::CREATED, Json(entry)))
 }
@@ -459,9 +455,6 @@ async fn get_light_cycle(
         .db
         .with(move |conn| store::grows::get(conn, &id))
         .await?;
-    // No stored override reads as the empty cycle: every part on its
-    // cited preset default. The observed block adds what the bound
-    // light entity actually does (D102), when there is one.
     let tz = crate::app::canonical_timezone(&state).await;
     let now = crate::db::now_rfc3339();
     let observed = crate::observed::observed_for(&state, &grow.id, &tz, &now).await;
@@ -499,8 +492,6 @@ async fn reset_light_cycle(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    // Reset-to-default: clear the stored override so the preset
-    // defaults apply again (spec §5.15 user-editable-with-reset rule).
     state
         .db
         .with(move |conn| -> Result<_, store::StoreOrNotFound> {
@@ -595,7 +586,6 @@ async fn upload_photo(
         .transpose()?;
     plant_ids.sort();
     plant_ids.dedup();
-    // Ownership checks need the grow; the image work below does not.
     let grow = state
         .db
         .with({
@@ -622,21 +612,12 @@ async fn upload_photo(
         })
         .await?;
 
-    // One row per uploaded part: the frontend appends every selected
-    // photo under the same "file" field name, so each part gets its
-    // own store() + row. The last created row is returned, matching
-    // the previous single-file response.
-    //
     // The whole request is all-or-nothing: the file pipeline runs for
     // every part *before* any row exists, all rows go in through one
     // transaction, and any failure removes the files of every part
     // written so far. A failed request therefore leaves nothing
     // behind — a client retry (there is no idempotency key) must never
     // duplicate photos.
-    //
-    // Decoding and re-encoding a phone photo takes seconds, so it runs
-    // on the blocking pool without the single DB connection held
-    // (every other request would wait on it).
     let photos = state.photos.clone();
     let store_for_files = photos.clone();
     let files_for_store = files.clone();
@@ -663,7 +644,6 @@ async fn upload_photo(
     .await
     .map_err(|error| ApiError::Internal(error.to_string()))??;
 
-    // File names stay here for the cleanup below; the rows take the rest.
     let id_for_rows = id.clone();
     let stored_names: Vec<(String, String)> = stored
         .iter()
@@ -698,8 +678,6 @@ async fn upload_photo(
             Ok(last.expect("files is non-empty (checked above)"))
         })
         .await;
-    // A failed row write (or a panic in that task) must not leave the
-    // files behind either.
     let photo = match photo {
         Ok(photo) => photo,
         Err(error) => {

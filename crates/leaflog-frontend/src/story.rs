@@ -31,13 +31,10 @@ pub fn Story(
     let i18n = use_i18n();
     let pages = RwSignal::<Vec<StoryDay>>::new(Vec::new());
     let cursor = RwSignal::<Option<String>>::new(None);
-    // Whole-grow photo calendar from the API: the Photos (n) button
-    // jumps even to days no older-window load has fetched yet.
     let photo_dates = RwSignal::<Vec<String>>::new(Vec::new());
     let story = Loader::new(i18n, move || {
         let id = grow_id.get_untracked();
         async move {
-            // A kept date key would keep the stale row (D183).
             pages.set(Vec::new());
             let page = get::<StoryPage>(i18n, &format!("api/grows/{id}/story")).await?;
             timezone.set(page.timezone);
@@ -48,8 +45,6 @@ pub fn Story(
         }
     });
     let error = story.error();
-    // A window, an upload or a photo jump holds the busy flag; the
-    // controls stay disabled through all of them.
     let loading = story.busy();
     let loaded = story.settled();
     let armed_photo = RwSignal::<Option<String>>::new(None);
@@ -67,8 +62,6 @@ pub fn Story(
         })
         .forget();
     });
-    // The grow page's loader bumps the revision after every grow
-    // mutation, so the story re-fetches its first window with it.
     Effect::new(move |_| {
         revision.track();
         story.load();
@@ -90,9 +83,6 @@ pub fn Story(
             },
         );
     };
-    // The photo calendar spans the whole grow while days arrive in
-    // windows; jumping keeps loading older days until the target day
-    // is on screen, then scrolls to it and flashes it.
     let jump_to_photos = move |_| {
         let Some(target) = first_visible_photo_date(
             &pages.get_untracked(),
@@ -103,8 +93,6 @@ pub fn Story(
         };
         let id = grow_id.get_untracked();
         spawn_local(async move {
-            // Inline fetch loop under a busy guard: this task must
-            // await each window before deciding to load the next.
             let _busy = story.busy_guard();
             while !page_loaded(&pages.get_untracked(), &target) {
                 let Some(before) = cursor.get_untracked() else {
@@ -125,8 +113,6 @@ pub fn Story(
                     }
                 }
             }
-            // A plant filter can hide the target day's photographs;
-            // fall back to the nearest day that is actually visible.
             let target = first_visible_photo_date(
                 &pages.get_untracked(),
                 &photo_dates.get_untracked(),
@@ -157,8 +143,6 @@ pub fn Story(
             let data = web_sys::FormData::new().expect("form data constructs");
             data.append_with_blob("file", &file)
                 .expect("file is a blob");
-            // Per-photo metadata keeps separate photographs independent,
-            // including two photographs with different plant selections.
             for value in form_values(&form, "plant_id") {
                 data.append_with_str("plant_id", &value)
                     .expect("string field");
@@ -171,8 +155,6 @@ pub fn Story(
             match result {
                 Ok(()) => {
                     form.reset();
-                    // A completed upload closes its day-local form;
-                    // the next photo starts with fresh metadata.
                     if let Some(details) =
                         form.closest("details").ok().flatten().and_then(|element| {
                             element.dyn_into::<web_sys::HtmlDetailsElement>().ok()
@@ -181,8 +163,6 @@ pub fn Story(
                         details.set_open(false);
                     }
                     error.set(None);
-                    // A capture date can put the photo in an already-loaded
-                    // older day, so reload the story rather than guessing.
                     story.load();
                 }
                 Err(failure) => story.fail(&failure),
@@ -229,10 +209,6 @@ pub fn Story(
                         let open_id = plant.id.clone();
                         let open_label = plant.name;
                         view! {
-                            // Two clearly distinct targets: the padded
-                            // label toggles the filter (never just a
-                            // 20px checkbox), the name itself navigates
-                            // to the plant page (WCAG 2.5.8).
                             <label class="flex min-h-11 cursor-pointer items-center px-2 text-sm">
                                 <input aria-label={open_label.clone()} type="checkbox" class="checkbox checkbox-sm"
                                     prop:checked=move || selected_plants.get().contains(&checked_id)
@@ -300,8 +276,6 @@ fn DayCard(
     let date = day.date.clone();
     let date_for_add = date.clone();
     let day_label = local_date(&date, locale);
-    // Jump target for the Photos (n) button (story.rs scrolls to
-    // #day-<date> after loading the window that contains it).
     let day_anchor = format!("day-{date}");
     // Six icon buttons share two generic captions on a long page;
     // scope each with its day so screen-reader lists (and voice
@@ -466,10 +440,6 @@ pub(crate) fn PhotoCard(
     let armed = Signal::derive(move || armed_photo.get().as_deref() == Some(&id));
     view! {
         <li>
-            // The link names the action and the photo, so the links
-            // list stays unambiguous; the thumbnail is its preview
-            // (empty alt) and the caption below carries the date once
-            // (impeccable audit).
             <a href=format!("api/photos/{}/original", photo.id) target="_blank" rel="noreferrer"
                 class="block overflow-hidden rounded-lg border border-base-300"
                 aria-label=move || format!("{}: {}", t_string!(i18n, story.open_original), caption.get())
@@ -513,8 +483,6 @@ fn visible_days(days: &[StoryDay], plants: &[String], photos_only: bool) -> Vec<
                 .filter(|photo| matches_plants(&photo.plant_ids, plants))
                 .cloned()
                 .collect::<Vec<_>>();
-            // Grow-wide environment is context, not a plant-specific
-            // match; photos-only mode drops it entirely.
             let keep_environment =
                 !photos_only && (day.has_observations || day.automatic || plants.is_empty());
             (!actions.is_empty() || !photos.is_empty() || keep_environment).then(|| StoryDay {
@@ -724,7 +692,6 @@ mod tests {
         day.has_observations = true;
         day.actions = vec![note("note-1", &[])];
         assert_eq!(visible_days(&[day.clone()], &[], true).len(), 0);
-        // Unfiltered, the same day survives for its environment.
         assert_eq!(visible_days(&[day], &[], false).len(), 1);
     }
 

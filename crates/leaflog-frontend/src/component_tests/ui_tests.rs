@@ -60,9 +60,6 @@ async fn section_header_tracks_signal_updates() {
     });
     assert!(mount.contains("Water"));
     title.set("Lights".to_string());
-    // Leptos flushes reactive effects on a microtask, so the DOM
-    // update lands after the current task; poll instead of asserting
-    // synchronously.
     wait_for(|| mount.contains("Lights")).await;
     assert!(
         mount.contains("Lights"),
@@ -119,8 +116,6 @@ async fn undo_banner_shows_message_with_undo_and_dismiss() {
             .contains("Entry deleted."),
         "banner shows the message"
     );
-    // UndoBanner owns exactly one button (Undo); dismissal is the
-    // 8 s auto-timer plus the caller's on_dismiss, not a button.
     let buttons = mount.q_all("button");
     assert_eq!(buttons.len(), 1, "single Undo button");
     click(&buttons[0]);
@@ -174,8 +169,6 @@ async fn undo_banner_replaces_a_new_message() {
     wait_text(&mount, "Second.").await;
     assert!(mount.contains("Second."), "banner shows the newest message");
 }
-
-// --- ErrorIf (lib.rs) ------------------------------------------------
 
 #[wasm_bindgen_test(async)]
 async fn error_if_is_hidden_without_an_error() {
@@ -233,10 +226,7 @@ async fn error_if_dismiss_clears_the_error() {
     });
     let buttons = mount.q_all("button");
     assert!(buttons.len() >= 2, "retry + dismiss buttons present");
-    // The last button is dismiss (retry comes first in the markup).
     click(buttons.last().expect("dismiss button"));
-    // Poll the DOM (not the signal): the view update is flushed on a
-    // microtask after the click handler runs.
     wait_for(|| mount.q("[role='alert']").is_none()).await;
     assert!(
         mount.q("[role='alert']").is_none(),

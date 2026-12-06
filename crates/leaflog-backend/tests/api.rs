@@ -149,7 +149,6 @@ async fn settings_round_trip() {
         .unwrap();
     assert_eq!(saved["soil_moisture_band"], json!({ "min": 21, "max": 46 }));
 
-    // Upsert one key, keep the other.
     let saved: Value = client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "soil_moisture_band": null }))
@@ -170,8 +169,6 @@ async fn settings_round_trip() {
         .unwrap();
     assert_eq!(non_object.status(), reqwest::StatusCode::BAD_REQUEST);
 
-    // The allow-list (audit D145): unknown keys are rejected outright
-    // and nothing from the rejected write is stored.
     let unknown = client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "onboarding_dismissed": true, "tds_scale": "0.5" }))
@@ -206,14 +203,10 @@ async fn settings_reject_wrong_value_types_and_store_nothing() {
         ("display_timezone", json!(12)),
         ("language", json!(["de"])),
         ("soil_moisture_band", json!(21)),
-        // An array was the shape the first validator guessed; the chart
-        // reader only ever parsed the min/max object.
         ("soil_moisture_band", json!([21, 46])),
         ("soil_moisture_band", json!({ "min": 21 })),
         ("soil_moisture_band", json!({ "min": "low", "max": 46 })),
     ] {
-        // One valid key rides along: a rejected body must not leave it
-        // behind, so the whole write is one transaction.
         let response = client
             .put(format!("{base}/api/settings"))
             .json(&json!({ "onboarding_dismissed": true, key: value }))
@@ -240,7 +233,6 @@ async fn settings_reject_wrong_value_types_and_store_nothing() {
         );
     }
 
-    // `null` resets any key; the typed values themselves pass.
     let saved: Value = client
         .put(format!("{base}/api/settings"))
         .json(&json!({
@@ -279,9 +271,6 @@ async fn story_history_reads_only_the_rows_it_needs() {
         .as_str()
         .unwrap()
         .to_owned();
-    // Two log entries ten days apart, one light snapshot each. The
-    // story page must find the oldest timestamp without loading every
-    // row, and read snapshots inside its window only.
     db.with({
         let grow = grow.clone();
         move |conn| -> Result<(), leaflog_backend::db::StoreError> {
@@ -360,7 +349,6 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
 
     let db = Db::open_in_memory().unwrap();
 
-    // A grow with two live bindings.
     let (grow_id, seeded) = db
         .with(
             |conn| -> Result<(String, BTreeMap<String, String>), StoreError> {
@@ -412,8 +400,6 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
     .await
     .unwrap();
 
-    // Make every INSERT into sensor_binding abort mid-replacement, then
-    // remove the trigger again so later reads are unaffected.
     let trigger_grow_id = grow_id.clone();
     db.with(move |conn| -> Result<(), StoreError> {
         conn.execute_batch(
@@ -446,9 +432,6 @@ async fn sensors_replace_is_atomic_when_an_insert_fails() {
     .unwrap();
     assert!(replace_failed, "replace must fail while INSERTs abort");
 
-    // The failed replacement must not have destroyed the previous
-    // bindings: the DELETE inside `replace` has to roll back with the
-    // aborted INSERT.
     let survivors = db.with(move |conn| list(conn, &grow_id)).await.unwrap();
     assert_eq!(survivors, seeded);
 }
@@ -506,8 +489,6 @@ async fn lamp_advisor_reads_the_grow_watts_with_the_default_fallback() {
     let base = spawn_api().await;
     let client = reqwest::Client::new();
 
-    // Seedling ranges: 28–30 in for the D044 330 W default fixture,
-    // 32–36 in for a 420 W lamp — read from the grow's own watts.
     let plain = json!({
         "name": "Default run",
         "substrate": "soil",
@@ -563,8 +544,6 @@ async fn env_thresholds_shift_by_grow_tolerances() {
                 "status": "active",
                 "notes": null,
             });
-            // Null means leave the field out: the serde default (Average)
-            // applies to absent fields only.
             if !heat.is_null() {
                 body["heat_tolerance"] = heat;
             }
@@ -623,16 +602,11 @@ async fn env_thresholds_shift_by_grow_tolerances() {
 
 #[tokio::test]
 async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
-    // The grow attaches no strain record — there is no catalogue left
-    // (D075): the forecast and feed-fit must run on the grow's
-    // photoperiod alone.
     let db = Db::open_in_memory().unwrap();
     leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
     let base = spawn_with(db).await;
     let client = reqwest::Client::new();
 
-    // The schedule lives in the library first: created here, assigned
-    // to the grow at create time, refitted on demand.
     let schedule: Value = client
         .post(format!("{base}/api/schedules"))
         .json(&json!({
@@ -661,8 +635,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
         .json()
         .await
         .unwrap();
-    // The library list names the dose unit by its wire label, not the
-    // quoted JSON the product row stores.
     let summaries: Vec<Value> = client
         .get(format!("{base}/api/schedules"))
         .send()
@@ -695,8 +667,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
         .unwrap();
     let grow_id = grow["id"].as_str().unwrap().to_owned();
 
-    // The forecast projects the full auto chain on the default total
-    // window: age flip at day 28, harvest 63–77 days from seed.
     let forecast: Value = client
         .get(format!("{base}/api/grows/{grow_id}/forecast"))
         .send()
@@ -716,8 +686,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
     assert_eq!(flower["likely_end"], 70);
     assert_eq!(flower["latest_end"], 77);
 
-    // The refit consumes the same windows: the auto grow fits on the
-    // photoperiod alone, no record consulted.
     let plan: Value = client
         .post(format!("{base}/api/grows/{grow_id}/feed/refit"))
         .send()
@@ -732,7 +700,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
     );
     assert_eq!(plan["flower_weeks"], 9);
     assert_eq!(plan["schedule_name"], "All-purpose bloom");
-    // The edit page's refit loop walks the grows that use the chart.
     let used_by: Vec<Value> = client
         .get(format!(
             "{base}/api/schedules/{}/grows",
@@ -745,7 +712,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
         .await
         .unwrap();
     assert_eq!(used_by, [json!(grow_id)]);
-    // The edit page's refit loop walks the grows that use the chart.
     let used_by: Vec<Value> = client
         .get(format!(
             "{base}/api/schedules/{}/grows",
@@ -760,8 +726,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
     assert_eq!(used_by, [json!(grow_id)]);
     assert_eq!(plan["schedule_id"], schedule["id"]);
 
-    // Contrast: an unset photoperiod grow without a plan is
-    // open-ended — no flower window, and the fit refuses.
     let plain: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -789,7 +753,6 @@ async fn autoflower_grow_forecasts_and_fits_without_a_strain() {
     let windows = forecast["windows"].as_array().unwrap();
     assert_eq!(windows.len(), 3, "open-ended photoperiod veg");
     assert_eq!(windows.last().unwrap()["phase"], "vegetative");
-    // No schedule assigned, no flower window: the refit refuses.
     let status = client
         .post(format!("{base}/api/grows/{photo_id}/feed/refit"))
         .send()
@@ -886,17 +849,11 @@ async fn schedules_round_trip_at_the_flower_week_count() {
 
 #[tokio::test]
 async fn forecast_exposes_phase_day_anchored_at_the_transition_event() {
-    // Ticket 05 (grow page rework): the forecast response carries the
-    // current phase and its Phase day, anchored at the recorded
-    // transition event. The offline bridge pins the timezone to UTC,
-    // so day math is deterministic.
     let db = Db::open_in_memory().unwrap();
     leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
     let base = spawn_with(db).await;
     let client = reqwest::Client::new();
 
-    // Photoperiod grow started ten days ago; the flip below is
-    // dated three days ago, which lands on grow day 7.
     let grow: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -925,17 +882,11 @@ async fn forecast_exposes_phase_day_anchored_at_the_transition_event() {
             .unwrap()
     };
 
-    // Pre-event: no phase events exist yet, so Phase day equals the
-    // Day count. Day 10 sits inside the projected seedling window
-    // (6..23) of the open-ended photoperiod forecast.
     let forecast = fetch().await;
     let today_day = forecast["today_day"].as_u64().unwrap();
     assert_eq!(forecast["phase"], "seedling");
     assert_eq!(forecast["phase_day"].as_u64().unwrap(), today_day);
 
-    // A flip recorded now but dated three days ago anchors the
-    // flower phase on grow day 7: Phase day counts from there, not
-    // from the clamp that keeps the projected windows contiguous.
     client
         .post(format!("{base}/api/grows/{grow_id}/actions"))
         .json(&json!({
@@ -1020,8 +971,6 @@ async fn lamp_advisor_reacts_to_merged_and_old_stress_tags() {
         lamp_dim_pct_with_tags(&client, &base, name, &started_on, tags)
     };
 
-    // The default fixture (330 W, dimmable) has no dim advice without
-    // a light-stress tag; stretch alone changes height, not dimming.
     assert_eq!(dim("No tags", &[]).await, None, "no tag → no dim advice");
     assert_eq!(
         dim("Stretch only", &["stretchy"]).await,
@@ -1029,8 +978,6 @@ async fn lamp_advisor_reacts_to_merged_and_old_stress_tags() {
         "stretch raises, does not dim"
     );
 
-    // The merged vocabulary must advise exactly like the old spellings
-    // that stored entries may still carry.
     assert_eq!(
         dim("Canoeing grow", &["canoeing"]).await,
         Some(70),
@@ -1092,9 +1039,6 @@ async fn seed_bank_routes_are_gone() {
 
 #[tokio::test]
 async fn onboarding_wizard_appears_runs_and_stays_dismissable() {
-    // Fresh install: no grows, no dismissal — the wizard shows (spec
-    // §4.12). The feed presets a fresh boot seeds are the only bundled
-    // data left (D079).
     let db = Db::open_in_memory().unwrap();
     leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
     let base = spawn_with(db).await;
@@ -1108,14 +1052,11 @@ async fn onboarding_wizard_appears_runs_and_stays_dismissable() {
         .await
         .unwrap();
     assert_eq!(fresh["show_wizard"], true);
-    // The removed catalogues no longer report into the wizard state.
     assert!(
         fresh.get("has_spaces").is_none() && fresh.get("has_equipment").is_none(),
         "the wizard state must not report removed features: {fresh}"
     );
 
-    // Dismissal hides it (the settings flag is the dismissal), and the
-    // empty-state restart clears the flag again.
     client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "onboarding_dismissed": true }))
@@ -1148,10 +1089,6 @@ async fn onboarding_wizard_appears_runs_and_stays_dismissable() {
         .unwrap();
     assert_eq!(restarted["show_wizard"], true, "the restart card works");
 
-    // The wizard's own call sequence, exactly as the frontend drives
-    // the final two-step shape: ① bind the grow's sensors, ② create
-    // the grow (strain label and photoperiod inline, D075) with its
-    // plants.
     let grow: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -1195,7 +1132,6 @@ async fn onboarding_wizard_appears_runs_and_stays_dismissable() {
             .unwrap();
     }
 
-    // A grow exists: the wizard never shows again, dismissal or not.
     let done: Value = client
         .get(format!("{base}/api/onboarding"))
         .send()
@@ -1213,8 +1149,6 @@ async fn harvest_weights_round_trip_and_summarise() {
     let base = spawn_api().await;
     let client = reqwest::Client::new();
 
-    // A grow with two plants (the yield write-back left with the
-    // catalogue, D075 — the per-plant weights are the record).
     let grow: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -1247,8 +1181,6 @@ async fn harvest_weights_round_trip_and_summarise() {
         plants.push(plant["id"].as_str().unwrap().to_owned());
     }
 
-    // Weights are grams end to end (spec §4.14) and round-trip per
-    // plant; unset weights stay null, never zero.
     let updated: Value = client
         .put(format!("{base}/api/plants/{}", plants[0]))
         .json(&json!({
@@ -1295,8 +1227,6 @@ async fn harvest_weights_round_trip_and_summarise() {
     );
     assert_eq!(summary["plants"].as_array().unwrap().len(), 2);
 
-    // Validation: negative weights and blank names are rejected; an
-    // unknown plant is a 404.
     let response = client
         .put(format!("{base}/api/plants/{}", plants[0]))
         .json(&json!({ "name": "x", "wet_g": -1.0, "dry_g": null, "trimmed_g": null }))
@@ -1486,7 +1416,6 @@ async fn rejected_inputs_carry_the_rule_text_in_rule_order() {
         assert_eq!(edited.status(), reqwest::StatusCode::BAD_REQUEST, "{text}");
         assert_eq!(edited.json::<Value>().await.unwrap()["error"], text);
     }
-    // The unsavable entry reports its first rule, not the phase target.
     let text = error_text(
         client
             .post(format!("{base}/api/grows/{other}/actions"))
@@ -1494,7 +1423,6 @@ async fn rejected_inputs_carry_the_rule_text_in_rule_order() {
     )
     .await;
     assert_eq!(text, "bad request: phase_change requires a target phase");
-    // The wire reader keeps its own texts before the type's rules run.
     let mut unreadable = action(json!({ "input_ph": 15.0 }));
     unreadable["occurred_at"] = json!("yesterday");
     let text = error_text(
@@ -1513,8 +1441,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
     let base = spawn_with(db).await;
     let client = reqwest::Client::new();
 
-    // A labelled grow (free-text strain label, D075) with a feeding
-    // schedule assigned — its yield groups under the schedule name.
     let schedule: Value = client
         .post(format!("{base}/api/schedules"))
         .json(&json!({
@@ -1565,8 +1491,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .unwrap();
     let grow_id = grow["id"].as_str().unwrap().to_owned();
 
-    // A second grow with no label: its yield groups under the shared
-    // unlabelled key instead of a strain.
     let unlabelled: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -1584,8 +1508,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .unwrap();
     let unlabelled_id = unlabelled["id"].as_str().unwrap().to_owned();
 
-    // Flip on grow day 42 (2026-09-12), harvest on day 100
-    // (2026-11-09).
     for (action, when) in [
         ("flip", "2026-09-12T12:00:00Z"),
         ("harvest", "2026-11-09T12:00:00Z"),
@@ -1605,8 +1527,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
             .unwrap();
     }
 
-    // One plant with a dry weight feeds the yield aggregates; the
-    // unlabelled grow carries a second weighed plant.
     let plant: Value = client
         .post(format!("{base}/api/grows/{grow_id}/plants"))
         .json(&json!({ "name": "NL #1", "wet_g": null, "dry_g": null, "trimmed_g": null }))
@@ -1644,9 +1564,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .await
         .unwrap();
 
-    // The golden comparison: the plan (no actuals) against the logged
-    // days. The predicted numbers come from the M5-golden-verified
-    // engine; here the deltas must be exactly actual − predicted.
     let report: Value = client
         .get(format!("{base}/api/history"))
         .send()
@@ -1674,12 +1591,8 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
     let predicted_harvest = boundaries[1]["predicted_day"].as_i64().unwrap();
     assert_eq!(boundaries[1]["actual_day"], 100);
     assert_eq!(boundaries[1]["delta_days"], 100 - predicted_harvest);
-    // The plan's flip sits after germination + seedling + default veg;
-    // the harvest lands inside the default photoperiod flower window.
     assert!(predicted_flip > 0 && predicted_harvest > predicted_flip);
 
-    // Yields group by the grow's strain label; the unlabelled grow
-    // groups under the shared key, never under a strain name.
     let nl_yield = report["yield_by_label"]
         .as_array()
         .unwrap()
@@ -1717,7 +1630,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
         .expect("schedule-less grows group under none");
     assert_eq!(ungrouped["total_trimmed_g"], 2.0);
 
-    // The per-plant view ties the plant to its weights.
     let view: Value = client
         .get(format!(
             "{base}/api/plants/{}/view",
@@ -1732,9 +1644,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
     assert_eq!(view["plant"]["name"], "NL #1");
     assert_eq!(view["yield_g"]["total_dry_g"], 25.0);
 
-    // One-tap next run: the label and photoperiod travel verbatim (the
-    // label is free text now — there is no catalogue entry to
-    // reference), and the space is reused by reference, not copied.
     let next: Value = client
         .post(format!("{base}/api/grows/{grow_id}/next-run"))
         .send()
@@ -1753,9 +1662,6 @@ async fn history_accuracy_on_a_golden_grow_and_next_run_by_reference() {
 
 #[tokio::test]
 async fn unavailable_bound_entities_render_no_data_and_can_rebind() {
-    // The bridge is offline: nothing is tracked, so every bound entity
-    // is unavailable. The snapshot must say so per binding and degrade
-    // to no-data — never "in range" (spec §4.1/§4.9).
     let base = spawn_api().await;
     let client = reqwest::Client::new();
 
@@ -1811,9 +1717,6 @@ async fn unavailable_bound_entities_render_no_data_and_can_rebind() {
     assert_eq!(env["temp_ok"], Value::Null, "never 'in range' without data");
     assert_eq!(env["vpd_ok"], Value::Null);
 
-    // Rebinding is the fix: point the roles at different entities and
-    // the snapshot follows (still no data offline, but the binding
-    // moved — the affordance works end to end).
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -1838,10 +1741,6 @@ async fn unavailable_bound_entities_render_no_data_and_can_rebind() {
 
 #[tokio::test]
 async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
-    // The grow's dead-light stance (spec §4.1, D159): the flag rides
-    // the bindings endpoint — read together with the map, written
-    // only when the request carries it, so a picker-only save never
-    // clobbers the stance a toggle set.
     let base = spawn_api().await;
     let client = reqwest::Client::new();
 
@@ -1878,8 +1777,6 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
         "the stance defaults to off (today's read of a dead light)"
     );
 
-    // The toggle's save: bind the flaky light and take the stance in
-    // one write (the flag lives on the grow record, spec §4.1).
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -1900,8 +1797,6 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
     assert_eq!(second["bindings"]["light"], "light.flaky_led");
     assert_eq!(second["light_unavailable_as_off"], json!(true));
 
-    // A picker-only save (the map without the flag) moves the
-    // binding and must leave the stance alone.
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({ "bindings": { "light": "light.spare_led" } }))
@@ -1919,7 +1814,6 @@ async fn bindings_round_trip_the_unavailable_counts_as_off_flag() {
     assert_eq!(third["bindings"]["light"], "light.spare_led");
     assert_eq!(third["light_unavailable_as_off"], json!(true));
 
-    // Flipping the stance back off is the same single-field write.
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -1977,8 +1871,6 @@ async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
             .unwrap()
     };
 
-    // A save without references reads back as none: the reference map
-    // is optional, not a required slot.
     client
         .put(&url)
         .json(&json!({ "bindings": { "temperature": "sensor.grow_temperature" } }))
@@ -2005,8 +1897,6 @@ async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
         "sensor.room_temperature"
     );
 
-    // The tent's own entity cannot be its reference; the stored
-    // reference survives the refusal.
     let refused = client
         .put(&url)
         .json(&json!({
@@ -2030,8 +1920,6 @@ async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
         "sensor.room_temperature"
     );
 
-    // Light has no chart to compare against, so it takes no reference;
-    // the stored reference survives the refusal.
     let refused = client
         .put(&url)
         .json(&json!({
@@ -2055,7 +1943,6 @@ async fn reference_bindings_round_trip_and_reject_the_tent_entity() {
         "sensor.room_temperature"
     );
 
-    // Clearing goes through the same save: an absent role is unbound.
     client
         .put(&url)
         .json(&json!({ "bindings": { "temperature": "sensor.grow_temperature" } }))
@@ -2150,14 +2037,12 @@ async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
     let id = timeline_grow(&base, &client, "photoperiod").await;
     let watered = "2026-11-05T10:00:00Z";
 
-    // Day 35 with no flip in the log.
     log_entry(&base, &client, &id, "water", watered, json!({})).await;
     assert_eq!(
         stored_phase(&base, &client, &id, watered).await,
         "vegetative"
     );
 
-    // The flip that happened on day 32 is logged a few days later.
     let flip = log_entry(
         &base,
         &client,
@@ -2169,8 +2054,6 @@ async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
     .await;
     assert_eq!(stored_phase(&base, &client, &id, watered).await, "flower");
 
-    // Edited onto day 40 (after the watering), the flip lets the
-    // watering fall back to vegetative.
     let response = client
         .put(format!("{base}/api/actions/{flip}"))
         .json(&json!({
@@ -2190,7 +2073,6 @@ async fn a_late_flip_redates_the_cached_phases_and_its_edits_revert_them() {
         "vegetative"
     );
 
-    // Back onto day 32, then deleted: the watering follows each time.
     client
         .put(format!("{base}/api/actions/{flip}"))
         .json(&json!({
@@ -2269,9 +2151,6 @@ async fn deleting_a_flip_rederives_the_chips() {
 /// Gantt windows together.
 #[tokio::test]
 async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
-    // Day 40 today, so the week window spans days 33..40. The
-    // offline bridge pins the timezone to UTC: a grow day's midnight
-    // is 00:00Z.
     let base = spawn_api().await;
     let client = reqwest::Client::new();
     let grow: Value = client
@@ -2325,14 +2204,11 @@ async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
             .unwrap_or(Value::Null)
     };
 
-    // No flip: the vegetative window is open-ended, so the week is
-    // one vegetative band and the Gantt has no Flower window.
     let bands = week_bands().await;
     assert_eq!(bands.len(), 1);
     assert_eq!(bands[0]["phase"], "vegetative");
     assert_eq!(flower_window().await, Value::Null);
 
-    // A flip on day 38 starts Flower at that day's midnight.
     let flip = log_entry(
         &base,
         &client,
@@ -2358,7 +2234,6 @@ async fn a_flip_edit_moves_the_bands_chips_and_gantt_windows_together() {
     assert_eq!(window["actual_start"], true);
     assert_eq!(window["likely_start"], 38);
 
-    // Edited onto day 36, the flip carries every reader with it.
     let response = client
         .put(format!("{base}/api/actions/{flip}"))
         .json(&json!({
@@ -2478,15 +2353,11 @@ async fn autoflower_entries_follow_the_age_anchor_and_a_flowering_pin() {
     let early = "2026-10-26T10:00:00Z";
     let late = "2026-11-10T10:00:00Z";
 
-    // Days 25 and 30: before the age anchor (day 28) vegetative, after
-    // it flower, with nothing but the photoperiod toggle logged.
     log_entry(&base, &client, &id, "water", early, json!({})).await;
     log_entry(&base, &client, &id, "water", late, json!({})).await;
     assert_eq!(stored_phase(&base, &client, &id, early).await, "vegetative");
     assert_eq!(stored_phase(&base, &client, &id, late).await, "flower");
 
-    // A Phase change into Flowering on day 35 replaces the age anchor:
-    // the day-30 watering is vegetative again, later entries flower.
     let pin = "2026-11-05T12:00:00Z";
     log_entry(
         &base,
@@ -2507,8 +2378,6 @@ async fn autoflower_entries_follow_the_age_anchor_and_a_flowering_pin() {
         "vegetative"
     );
 
-    // The forecast reads the same pin from the row's details, so it
-    // survives the cache rewrite.
     let forecast: Value = client
         .get(format!("{base}/api/grows/{id}/forecast"))
         .send()

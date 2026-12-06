@@ -505,8 +505,6 @@ mod tests {
             ],
             "not-an-array"
         ]);
-        // Chronological whatever order the body listed, unit carried
-        // from the full object, a dead state kept as a reading.
         let points = history_points(&history);
         assert_eq!(
             points,

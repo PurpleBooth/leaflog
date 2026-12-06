@@ -47,8 +47,6 @@ async fn ha_entities(
     let source = if let Ok(entities) = state.ha.list_entities(class).await {
         json!({ "source": "supervisor", "entities": entities })
     } else {
-        // Supervisor unreachable: fall back to the live map so pickers
-        // still work offline.
         let live = state.ha.live_now();
         let filtered: Vec<_> = live
             .entities
@@ -158,10 +156,6 @@ async fn put_bindings(
     Path(id): Path<String>,
     Json(input): Json<store::sensors::BindingsInput>,
 ) -> Result<Json<BindingsView>, ApiError> {
-    // HA entity ids have a fixed grammar (`domain.object_id`, all
-    // lowercase); rejecting anything else at the boundary (audit
-    // D145) keeps malformed ids out of subscriptions and history
-    // queries.
     if input
         .bindings
         .values()
@@ -182,8 +176,6 @@ async fn put_bindings(
             "entity ids must be `domain.object_id` (lowercase)".to_owned(),
         ));
     }
-    // A Reference reading is the same quantity somewhere else: the
-    // tent's own sensor cannot stand in for it (D196).
     if input
         .references
         .iter()
@@ -223,7 +215,6 @@ async fn put_bindings(
             let bindings = store::sensors::list(conn, &id)?;
             let references = store::sensors::list_references(conn, &id)?;
             let stance = store::grows::get(conn, &id)?.light_unavailable_as_off;
-            // The union across all drives the WS subscription.
             let entities = store::sensors::all_bound_entities(conn)?;
             bridge.track_entities(entities);
             Ok(BindingsView {
@@ -233,10 +224,6 @@ async fn put_bindings(
             })
         })
         .await?;
-    // Rebinding a grow's light changes what its observed reality
-    // must say: drop any cached derivation now (D102). The stance
-    // flip changes it just as much — the same dead history then
-    // reads as dark hours.
     state.observed.invalidate(&observed_id);
     Ok(Json(view))
 }

@@ -322,14 +322,9 @@ pub fn ArmConfirmButton(
     on_arm: impl Fn(leptos::ev::MouseEvent) + Clone + Send + 'static,
     on_confirm: impl Fn(leptos::ev::MouseEvent) + Clone + Send + 'static,
 ) -> impl IntoView {
-    // The render closure clones the callbacks and captions so the
-    // whole closure stays `Send` (leptos requires that for view
-    // closures) while re-running on every `armed` flip.
     view! {
         {move || {
             if armed.get() {
-                // Signals are `Copy`; only the callbacks need cloning
-                // for the closure to stay `Send`.
                 let on_confirm = on_confirm.clone();
                 view! {
                     <button class="btn btn-error btn-sm" on:click=on_confirm>
@@ -456,7 +451,6 @@ mod tests {
             recorded_at_ms + UNDO_WINDOW_MS - 1,
             UNDO_WINDOW_MS
         ));
-        // The window lapsing expires the record, never the clock itself.
         assert!(!undo_is_live(
             recorded_at_ms,
             recorded_at_ms + UNDO_WINDOW_MS,

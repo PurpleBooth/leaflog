@@ -76,8 +76,6 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
         }
     });
 
-    // The stance save needs its own grow-id: `save_binding` moves the
-    // original into its closure.
     let stance_grow_id = grow_id.clone();
     let reference_grow_id = grow_id.clone();
     let save_binding = move |role: Role, entity_id: String| {
@@ -91,7 +89,6 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
         let body = serde_json::json!({
             "bindings": current,
             "references": references.get_untracked(),
-            // Picker saves preserve the stance (D159).
             "light_unavailable_as_off": light_stance.get_untracked(),
         });
         page.run(
@@ -103,17 +100,11 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                 .await
             },
             move |_| {
-                // Saved bindings change what the grow's observed
-                // reality says: bump the epoch so the Light Cycle
-                // caption re-derives (D102).
                 bindings_epoch.update(|epoch| *epoch += 1);
             },
         );
     };
 
-    // A Reference reading saves through the same PUT with the tent
-    // map untouched (D196); the entity lists never mix — the picker
-    // keeps the tent's own entity out of its options.
     let save_reference = move |role: Role, entity_id: String| {
         let grow_id = reference_grow_id.clone();
         let mut current = references.get_untracked();
@@ -139,9 +130,6 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
         );
     };
 
-    // The stance toggle's save: same endpoint, same maps, the flag
-    // flipped. The stance changes what dead hours mean, so the
-    // observed caption re-derives too (D102/D159).
     let save_stance = move |checked: bool| {
         let grow_id = stance_grow_id.clone();
         let body = serde_json::json!({
@@ -156,8 +144,6 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                     &body,
                 )
                 .await;
-                // A failed flip reverts the checkbox to the stored
-                // stance.
                 if outcome.is_err() {
                     light_stance.set(!checked);
                 }
@@ -228,9 +214,6 @@ pub fn EntityBindings(grow_id: String, bindings_epoch: RwSignal<u64>) -> impl In
                                                 .collect::<Vec<_>>()
                                         }}
                                     </select>
-                                    // The dead-light stance rides on the light
-                                    // row: only a bound light can be flaky
-                                    // (D159).
                                     {move || {
                                         if role == Role::Light
                                             && bound_roles.get().contains_key(Role::Light.label())

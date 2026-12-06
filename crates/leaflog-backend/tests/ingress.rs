@@ -267,7 +267,6 @@ async fn responses_carry_nosniff_security_header() {
     let base = spawn_backend(Mode::Dev, None).await;
     let client = reqwest::Client::new();
 
-    // The ingress-injected SPA entry point must not be content-sniffable.
     let index = client
         .get(format!("{base}/"))
         .header("X-Ingress-Path", "/api/hassio_ingress/abc123")
@@ -284,8 +283,6 @@ async fn responses_carry_nosniff_security_header() {
         "index response must carry X-Content-Type-Options: nosniff"
     );
 
-    // Static assets served by the fallback handler equally must not be
-    // content-sniffable (photo/asset responses are the sniffing target).
     let asset = client
         .get(format!("{base}/pkg/app.css"))
         .send()
@@ -327,7 +324,6 @@ async fn dev_prefix_simulation_strips_and_injects() {
     let base = spawn_backend(Mode::Dev, Some(DEV_PREFIX.to_owned())).await;
     let client = reqwest::Client::new();
 
-    // The exact prefix serves the index.
     let index = client
         .get(format!("{base}{DEV_PREFIX}"))
         .send()
@@ -338,7 +334,6 @@ async fn dev_prefix_simulation_strips_and_injects() {
     assert!(html.contains(&format!(r#"<base href="{DEV_PREFIX}/">"#)));
     assert!(html.contains(&format!(r#"window.__LEAFLOG_BASE__="{DEV_PREFIX}";"#)));
 
-    // Deep links through the prefix serve the SPA.
     let deep = client
         .get(format!("{base}{DEV_PREFIX}/spike"))
         .send()
@@ -358,7 +353,6 @@ async fn dev_prefix_simulation_strips_and_injects() {
     let body: serde_json::Value = api.json().await.unwrap();
     assert_eq!(body["status"], "ok");
 
-    // Assets resolve through the prefix.
     let css = client
         .get(format!("{base}{DEV_PREFIX}/pkg/app.css"))
         .send()
@@ -366,10 +360,6 @@ async fn dev_prefix_simulation_strips_and_injects() {
         .unwrap();
     assert_eq!(css.status(), StatusCode::OK);
 
-    // A path that merely shares characters with the prefix is not
-    // stripped. Unstripped, it is an unknown /api/... path (ingress
-    // prefixes live under /api/), so it must 404 — and it must not
-    // serve the asset it almost-names.
     let sibling = client
         .get(format!("{base}{DEV_PREFIX}9/pkg/app.css"))
         .send()
@@ -423,7 +413,6 @@ async fn theme_harness_serves_in_dev_mode_under_the_prefix() {
         html.contains("setHaTheme"),
         "harness must expose the switcher"
     );
-    // The frame target is relative, so the page stays prefix-safe.
     assert!(html.contains(r#"src="./""#));
     assert_relative_assets_only(&html);
 }
@@ -431,8 +420,6 @@ async fn theme_harness_serves_in_dev_mode_under_the_prefix() {
 #[tokio::test]
 async fn theme_harness_is_not_routed_in_production() {
     let base = spawn_backend(Mode::Production, None).await;
-    // The connection gate rejects foreign peers first; the harness
-    // route is not even registered in production mode.
     let response = reqwest::get(format!("{base}/theme-harness")).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
@@ -492,7 +479,6 @@ async fn assets_revalidate_with_their_etag() {
         .unwrap();
     assert_eq!(listed.status(), StatusCode::NOT_MODIFIED);
 
-    // Another validator means another file: the body comes back.
     let changed = client
         .get(format!("{base}/pkg/app.js"))
         .header(header::IF_NONE_MATCH, "\"deadbeef\"")
@@ -536,7 +522,6 @@ async fn index_revalidates_per_rendered_page() {
     assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
     assert!(same.bytes().await.unwrap().is_empty());
 
-    // Another ingress path is another page (the injected base differs).
     let other = get(client, &base, "/api/hassio_ingress/other", Some(etag)).await;
     assert_eq!(other.status(), StatusCode::OK);
     assert_ne!(other.text().await.unwrap(), html);
@@ -577,7 +562,6 @@ async fn compressible_responses_are_encoded_with_brotli_or_gzip() {
         assert_ne!(encoded, plain, "the body is the encoded representation");
     }
 
-    // Without an offer the identity representation is served untouched.
     let identity = client.get(format!("{base}/")).send().await.unwrap();
     assert!(identity.headers().get(header::CONTENT_ENCODING).is_none());
     assert_eq!(identity.bytes().await.unwrap(), plain);

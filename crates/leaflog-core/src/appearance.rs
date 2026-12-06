@@ -257,7 +257,6 @@ mod tests {
         assert_eq!(super::canonical_tag("taco"), "canoeing");
         assert_eq!(super::canonical_tag("canoe"), "canoeing");
         assert_eq!(super::canonical_tag("canoeing"), "canoeing");
-        // Canonical and free-form tags pass through untouched.
         assert_eq!(super::canonical_tag("yellowing"), "yellowing");
         assert_eq!(super::canonical_tag("weird_freeform"), "weird_freeform");
     }
@@ -265,14 +264,11 @@ mod tests {
     #[test]
     fn display_label_shows_labels_and_keeps_unknowns() {
         let label = |tag: &str| super::display_label(tag).into_owned();
-        // Every canonical tag renders as its own label.
         for t in TRAITS {
             assert_eq!(label(t.tag), t.label, "{} renders its label", t.tag);
         }
-        // Old spellings render under the merged entry's label.
         assert_eq!(label("taco"), "Canoeing");
         assert_eq!(label("canoe"), "Canoeing");
-        // Unknown free-form tags render as typed.
         assert_eq!(label("weird_freeform"), "weird_freeform");
         assert_eq!(label("Crispy Leaves"), "Crispy Leaves");
     }
@@ -287,7 +283,6 @@ mod tests {
 
     #[test]
     fn stress_detector_matches_bleaching_and_canoeing() {
-        // The merged tag and both old spellings mean light stress.
         for tag in ["bleaching", "canoeing", "taco", "canoe"] {
             assert!(super::is_light_stress_tag(tag), "{tag} means light stress");
         }

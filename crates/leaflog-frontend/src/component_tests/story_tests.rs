@@ -1,4 +1,3 @@
-// Component tests for the grow story's independent photo cards.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen_test::*;
@@ -36,8 +35,6 @@ async fn photo_card_updates_names_after_plants_load() {
         "photo links arrive asynchronously: {}",
         mount.text()
     );
-    // The caption carries the plant name once; the thumbnail is the
-    // link's silent preview (impeccable audit).
     assert!(
         try_wait_for(&mut || mount.text().contains("Test plant A")).await,
         "plant names arrive asynchronously: {}",
@@ -84,7 +81,6 @@ async fn story_renders_a_plant_linked_photo() {
     });
     assert!(
         try_wait_for(&mut || {
-            // The link name carries the action and the photo's caption.
             mount.has("a[aria-label^='Open the original photo']")
                 && mount.has("a[aria-label*='Test plant A']")
                 && mount.text().contains("Test plant A")
@@ -127,8 +123,6 @@ async fn story_day_caveats_share_one_quiet_line() {
     });
     assert!(
         try_wait_for(&mut || {
-            // The light line sums the light's unknowable hours next to
-            // its lit hours; each sensor gets its own total.
             mount.text().contains("18.0 h of light · 6.0 h unavailable")
                 && mount.text().contains("Temperature 2.0 h unavailable")
                 && mount.text().contains("no environment data")
@@ -137,8 +131,6 @@ async fn story_day_caveats_share_one_quiet_line() {
         "joined caveat line renders: {}",
         mount.text()
     );
-    // The auto-light legend is story level: once for the whole story,
-    // not repeated under every day that has automatic capture.
     let text = mount.text();
     assert_eq!(
         text.matches("Automatic light switches are not listed individually.")
@@ -146,8 +138,6 @@ async fn story_day_caveats_share_one_quiet_line() {
         1,
         "auto legend appears exactly once: {text}"
     );
-    // The stacked sentence caveats are gone, and a sensor that held
-    // out all day gets no figure at all.
     assert!(!text.contains("observed light"), "{text}");
     assert!(!text.contains("partial"), "{text}");
     assert!(!text.contains("sparse"), "{text}");

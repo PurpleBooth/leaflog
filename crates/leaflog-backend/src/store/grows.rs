@@ -44,11 +44,7 @@ pub fn create(conn: &Connection, input: &GrowInput) -> Result<Grow, StoreError> 
         light_tolerance: input.light_tolerance,
         real_watts: input.real_watts,
         dimmable: input.dimmable,
-        // A new grow starts on the preset defaults; the cycle is set
-        // (and reset) through its own endpoint.
         light_cycle: None,
-        // A new grow starts with today's read of a dead light (no
-        // reading); the stance is set through the bindings endpoint.
         light_unavailable_as_off: false,
         substrate: input.substrate.clone(),
         started_on: input.started_on.clone(),

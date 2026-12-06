@@ -136,7 +136,6 @@ fn lamp_why(
             }
             "light_sensitive" => td_string!(locale, env.lamp_light_sensitive).to_owned(),
             "light_tolerant" => td_string!(locale, env.lamp_light_tolerant).to_owned(),
-            // Unknown wire code: keep the backend's English assembly.
             _ => return advice.why.clone(),
         };
         if !out.is_empty() {
@@ -201,8 +200,6 @@ fn coach_tip_lines(
                 ),
                 state
             );
-            // The VPD tip's why sentence is gone (D137): the title
-            // carries the whole message, so no why line renders.
             (title, String::new())
         }
         TipCode::CocoFertigate => (
@@ -308,16 +305,10 @@ pub fn CoachCard(coach: CoachResponse) -> impl IntoView {
         view! {
             <div class=ui::card()>
                 <h4>{t_string!(i18n, env.coach_heading, phase = heading)}</h4>
-                // Hairline dividers between tips: a loud
-                // colored border per tip is chrome shouting
-                // where quiet structure reads the list.
                 <ul class="list-none m-0 p-0 divide-y divide-base-300">
                     {coach.tips.iter().map(|tip| {
                         let (title, why) =
                             coach_tip_lines(locale, coach.phase, tip, coach.light_on, units.get());
-                        // Tips whose why sentence is gone
-                        // (D137) render the title only —
-                        // no empty paragraph gap.
                         let why_line = (!why.is_empty()).then(|| {
                             view! {
                                 <p class="text-base-content/70 text-sm">{why}</p>
@@ -374,12 +365,7 @@ pub(crate) fn EnvTile(
     edit_href: String,
 ) -> impl IntoView {
     let i18n = use_i18n();
-    // The mark builds before the view: its accessible name needs the
-    // localised hint with the entity id baked in, and the closure
-    // clones what it captures so the outer render stays `FnMut`.
     let mark = dead_entity.map(|entity_id| {
-        // The hint closes over its own clone of the id: two attribute
-        // closures (title + aria-label) share one moved String.
         let hint_entity = entity_id.clone();
         view! {
             <a
@@ -450,8 +436,6 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
     let lamp = Signal::derive(move || data.get().map(|current| current.lamp));
     let coach = Signal::derive(move || data.get().map(|current| current.coach));
     let error = dashboard.error();
-    // One EventSource per page: the env strip renders the streamed
-    // values on top of the fetched snapshot (live values, ticket 02).
     let live = crate::live::subscribe_live();
     let edit_href = crate::route_href(&format!("/grows/{grow_id}/edit"));
 
@@ -464,10 +448,6 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
             <div id="env-strip" class="grid gap-2 grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5">
                 {move || {
                     let Some(e) = env.get() else { return Vec::<_>::new() };
-                    // Streamed values override the snapshot's; without a
-                    // live reading the backend values stand (live.rs).
-                    // The tile colours read the same merged values, so
-                    // they track the live stream too.
                     let v = crate::live::strip_values(&e, live.get().as_ref());
                     let style = crate::decimal_style(i18n.get_locale());
                     let temp_display = v.temperature_c
@@ -488,9 +468,6 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                         .map(|value| ReadingUnit::PartsPerMillion.format(value, units.get(), style));
                     let soil_reference = v.soil_moisture_reference_pct
                         .map(|value| ReadingUnit::Percent.format(value, units.get(), style));
-                    // The colours come from the merged StripValues, not
-                    // the page-load snapshot: a live push that crosses
-                    // the threshold recolours the tile on the spot.
                     let temp_class = tile_class(v.temp_ok);
                     let humidity_class = tile_class(v.humidity_ok);
                     let vpd_class = tile_class(v.vpd_ok);
@@ -586,10 +563,6 @@ pub fn EnvDashboard(grow_id: String) -> impl IntoView {
                 }}
             </div>
 
-            // Lamp advice and phase coach pair on wide screens — two
-            // cards with one short fact each stop wasting a full row
-            // of whitespace each. Explicit base track, same reasoning
-            // as the history grid in grows.rs.
             <div class=ui::CARD_GRID>
                 {move || {
                     lamp.get().map(|advice| {

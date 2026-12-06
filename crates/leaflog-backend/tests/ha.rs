@@ -68,7 +68,6 @@ async fn spawn_api(mock_url: &str) -> (String, Db, Arc<HaBridge>) {
 }
 
 fn state_ha_bridge(base: &str) -> Arc<HaBridge> {
-    // Stored in a global for test access; the URL is the key.
     TEST_BRIDGE
         .lock()
         .expect("bridge registry")
@@ -125,10 +124,8 @@ async fn live_data_flows_from_mock_to_sse() {
         "sensor.grow_humidity".to_owned(),
     ]);
     wait_connected(&bridge).await;
-    // The mock ticks every 2s; temperature moves away from 24.3.
     wait_state_contains(&bridge, "24.2").await;
 
-    // SSE stream: the first event is the current snapshot.
     let stream = reqwest::get(format!("{mock_url}/core/api/states"))
         .await
         .unwrap();
@@ -146,7 +143,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
     let grow_id = create_grow(&base).await;
     let client = reqwest::Client::new();
 
-    // Bind temperature + light to the grow.
     let bindings: Value = client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -166,8 +162,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
         "sensor.grow_temperature"
     );
 
-    // Entity-id grammar (audit D145): anything outside HA's
-    // `domain.object_id` lowercase shape is rejected at the boundary.
     for bad in [
         "Sensor.Grow_Temp",
         "sensor",
@@ -188,7 +182,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
         );
     }
 
-    // Entity picker works through the API (Supervisor reachable).
     let entities: Value = client
         .get(format!("{base}/api/ha/entities"))
         .send()
@@ -204,7 +197,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
             .any(|entity| entity["entity_id"] == "sensor.grow_temperature")
     );
 
-    // History passthrough.
     let history: Value = client
         .get(format!(
             "{base}/api/ha/history?entity_id=sensor.grow_temperature&hours=12"
@@ -217,8 +209,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
         .unwrap();
     assert!(history.as_array().is_some());
 
-    // Wait for the bridge to have live values (it resubscribes after
-    // the bindings change, which restarts the socket).
     for _ in 0..60 {
         let live = state_ha_bridge(&base).live_now();
         if live.entities.contains_key("sensor.grow_temperature") {
@@ -246,7 +236,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
         .await
         .unwrap();
 
-    // The snapshot must reference the bound entity.
     let snapshots = db
         .with(move |conn| {
             leaflog_backend::store::sensors::snapshots_for(conn, entry["id"].as_str().unwrap())
@@ -263,11 +252,6 @@ async fn bindings_auto_capture_and_entities_endpoints() {
 
 #[tokio::test]
 async fn bindings_put_while_connected_resubscribes_and_lands_the_states() {
-    // The rebind path of a live session: the earlier cases PUT so soon
-    // after spawn that the track set drains before the first connect.
-    // Connected-first (as after minutes of real use), a bindings PUT
-    // must tear down the socket, resubscribe on the new set, and seed
-    // the live map — the state the env endpoint's availability reads.
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     let grow_id = create_grow(&base).await;
@@ -286,9 +270,6 @@ async fn bindings_put_while_connected_resubscribes_and_lands_the_states() {
         .await
         .unwrap();
 
-    // The resubscribe reconnects without a failure backoff (HA is
-    // healthy); poll like the callers of the live map (env snapshot,
-    // auto-capture) do.
     for _ in 0..40 {
         let live = bridge.live_now();
         if live.entities.contains_key("sensor.grow_temperature")
@@ -324,8 +305,6 @@ async fn a_steady_light_lands_from_the_subscribe_seed() {
         .await
         .unwrap();
 
-    // No tick changes the light, so only the subscribe seed can land
-    // it — poll like the env snapshot does.
     for _ in 0..40 {
         if bridge.live_now().entities.contains_key("light.grow_led") {
             break;
@@ -342,8 +321,6 @@ async fn a_steady_light_lands_from_the_subscribe_seed() {
         "the seed carries the mock's light state"
     );
 
-    // And the user-facing surface: the env endpoint reports the
-    // binding available — no "Keine Daten" banner.
     let env: Value = client
         .get(format!("{base}/api/grows/{grow_id}/env"))
         .send()
@@ -363,7 +340,6 @@ async fn a_steady_light_lands_from_the_subscribe_seed() {
 
 #[tokio::test]
 async fn app_works_with_supervisor_unreachable() {
-    // Point at a dead port; every API endpoint must still answer.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, _db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
@@ -384,7 +360,6 @@ async fn app_works_with_supervisor_unreachable() {
         .unwrap();
     assert_eq!(entry["notes"], "offline test");
 
-    // Entities falls back to the (empty) live map, not an error.
     let entities: Value = client
         .get(format!("{base}/api/ha/entities"))
         .send()
@@ -395,8 +370,6 @@ async fn app_works_with_supervisor_unreachable() {
         .unwrap();
     assert_eq!(entities["source"], "live");
 
-    // History reports unreachable as a 503 (D203), not a crash or a
-    // client error.
     let history = client
         .get(format!("{base}/api/ha/history?entity_id=sensor.x"))
         .send()
@@ -412,7 +385,6 @@ async fn token_never_appears_in_responses_or_logs() {
     let client = reqwest::Client::new();
     let grow_id = create_grow(&base).await;
 
-    // Exercise the surface that talks to the Supervisor.
     let mut bodies = Vec::new();
     for url in [
         format!("{base}/api/health"),
@@ -428,7 +400,6 @@ async fn token_never_appears_in_responses_or_logs() {
         bodies.push((url, text));
     }
 
-    // The SPA shell and its assets must not contain it either.
     let index = client
         .get(format!("{base}/"))
         .send()
@@ -439,7 +410,6 @@ async fn token_never_appears_in_responses_or_logs() {
         .unwrap();
     assert!(!index.contains(SECRET));
 
-    // SSE stream: read only the first chunk (the stream stays open).
     let mut sse = reqwest::get(format!("{base}/api/live")).await.unwrap();
     let chunk = tokio::time::timeout(Duration::from_secs(5), sse.chunk()).await;
     if let Ok(Ok(Some(bytes))) = chunk {
@@ -462,8 +432,6 @@ async fn token_never_appears_in_responses_or_logs() {
 
 #[tokio::test]
 async fn history_percent_encodes_entity_id_in_supervisor_url() {
-    // A capturing stand-in Supervisor: record the raw request target of
-    // every request it sees and answer history with an empty array.
     let captured: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
     let recorder = captured.clone();
     let router = axum::Router::new().fallback(move |uri: axum::http::Uri| {
@@ -480,8 +448,6 @@ async fn history_percent_encodes_entity_id_in_supervisor_url() {
     });
 
     let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
-    // An entity id whose `&`/`=` would, unencoded, flip minimal_response
-    // off and append an extra query param to the admin-token request.
     bridge
         .history("sensor.x&minimal_response=false&evil=1", 1)
         .await
@@ -602,7 +568,6 @@ async fn bridge_reconnects_after_the_socket_drops() {
     bridge.track_entities(vec!["sensor.grow_temperature".to_owned()]);
     wait_connected(&bridge).await;
 
-    // Kill the server; the bridge must notice and go offline...
     server.abort();
     for _ in 0..40 {
         if !bridge.live_now().connected {
@@ -610,13 +575,8 @@ async fn bridge_reconnects_after_the_socket_drops() {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    // Even if the socket close has not been noticed yet (TCP half-open
-    // takes a heartbeat cycle), the reconnect behaviour is what
-    // matters; skip the strict offline assert.
     tokio::time::sleep(Duration::from_secs(3)).await;
 
-    // ...then a fresh mock on the same port brings it back (backoff
-    // schedule starts at 1s, so this lands within the retry loop).
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     let router = mock_ha::app(mock_ha::MockState {
         room: Arc::new(tokio::sync::Mutex::new(mock_ha::FakeRoom::new())),
@@ -664,8 +624,6 @@ async fn rejecting_subscribe_socket(socket: WebSocket, replied: Arc<AtomicUsize>
     {
         return;
     }
-    // Every connection (the bridge retries with backoff) gets the same
-    // rejection; other commands (pings) are ignored.
     while let Some(Ok(message)) = receiver.next().await {
         let Ok(text) = message.into_text() else {
             continue;
@@ -687,7 +645,6 @@ async fn rejecting_subscribe_socket(socket: WebSocket, replied: Arc<AtomicUsize>
 }
 
 /// The WS route handing each connection to the scripted socket.
-// Extractors are taken by value because Axum requires it.
 async fn rejecting_websocket(
     State(replied): State<Arc<AtomicUsize>>,
     upgrade: WebSocketUpgrade,
@@ -710,9 +667,6 @@ async fn failed_subscribe_entities_result_leaves_bridge_disconnected() {
     let bridge = HaBridge::spawn(format!("http://{addr}"), SupervisorToken::new(SECRET));
     bridge.track_entities(vec!["sensor.grow_temperature".to_owned()]);
 
-    // Wait until the scripted Supervisor really answered the failed
-    // subscription, so a "disconnected" verdict cannot come from the
-    // handshake never having run.
     for _ in 0..40 {
         if replied.load(Ordering::SeqCst) > 0 {
             break;
@@ -724,8 +678,6 @@ async fn failed_subscribe_entities_result_leaves_bridge_disconnected() {
         "scripted supervisor never saw a subscribe_entities command"
     );
 
-    // A rejected subscription is not live data: the bridge must report
-    // itself disconnected for the whole window.
     for _ in 0..20 {
         assert!(
             !bridge.live_now().connected,
@@ -814,7 +766,6 @@ async fn dimmed_light_socket(socket: WebSocket) {
     }
 }
 
-// Extractors are taken by value because Axum requires it.
 async fn dimmed_light_websocket(upgrade: WebSocketUpgrade) -> Response {
     upgrade.on_upgrade(dimmed_light_socket)
 }
@@ -877,7 +828,6 @@ async fn lamp_advice_reads_the_dim_level_from_the_bound_light() {
     );
 }
 
-// Extractors are taken by value because Axum requires it.
 async fn silent_websocket(upgrade: WebSocketUpgrade) -> Response {
     upgrade.on_upgrade(silent_socket)
 }
@@ -920,8 +870,6 @@ async fn a_socket_silent_before_auth_ok_is_retried() {
     );
     _bridge.track_entities(vec!["light.grow_led".to_owned()]);
 
-    // The handshake waits at most 250 ms (2.5 heartbeats) for
-    // auth_ok; a second attempt proves the first one was abandoned.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while attempts.load(Ordering::SeqCst) < 2 {
         assert!(
@@ -949,9 +897,6 @@ async fn a_socket_silent_past_the_idle_limit_is_dropped_and_replaced() {
     bridge.track_entities(vec!["light.grow_led".to_owned()]);
     wait_connected(&bridge).await;
 
-    // 100 ms pings, so silence for 250 ms (2.5 pings) must end the
-    // connection: the live map is marked offline instead of staying
-    // "connected" on a socket that will never deliver a state again.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while bridge.live_now().connected {
         assert!(
@@ -961,7 +906,6 @@ async fn a_socket_silent_past_the_idle_limit_is_dropped_and_replaced() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    // Dropped, not abandoned: a fresh connection takes over.
     wait_connected(&bridge).await;
 }
 
@@ -983,10 +927,6 @@ async fn entity_picker_filters_by_device_class() {
             .unwrap_or_default()
     };
 
-    // The sensor-item picker (spec §4.1): temperature and humidity are
-    // the two classes v1 offers, and nothing else sneaks in. The room
-    // fixture (D196) is a temperature-class entity like the tent's, so
-    // the temperature picker offers both.
     let temperature: Value = client
         .get(format!("{base}/api/ha/entities?device_class=temperature"))
         .send()
@@ -1011,7 +951,6 @@ async fn entity_picker_filters_by_device_class() {
         .unwrap();
     assert_eq!(ids(&humidity), ["sensor.grow_humidity"]);
 
-    // Unfiltered still lists everything.
     let all: Value = client
         .get(format!("{base}/api/ha/entities"))
         .send()
@@ -1030,8 +969,6 @@ async fn grow_days_count_local_calendar_days_in_the_ha_timezone() {
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     let client = reqwest::Client::new();
 
-    // The bridge refreshes the canonical zone from
-    // GET /core/api/config on connect; the mock serves Europe/Berlin.
     let mut waited = 0_u32;
     while bridge.cached_timezone().as_deref() != Some("Europe/Berlin") {
         assert!(waited < 100, "timezone never arrived from the mock");
@@ -1039,9 +976,6 @@ async fn grow_days_count_local_calendar_days_in_the_ha_timezone() {
         waited += 1;
     }
 
-    // A grow started 2026-11-10 with an entry at 23:30Z — 00:30 local
-    // on the 11th in Berlin, but still the 10th in UTC. The local
-    // calendar day wins (spec §2): grow day 1, not 0.
     let grow: Value = client
         .post(format!("{base}/api/grows"))
         .json(&json!({
@@ -1089,7 +1023,6 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
     let (base, db, bridge) = spawn_api(&mock_url).await;
     let client = reqwest::Client::new();
 
-    // Out of band from the start: 32 °C against the ~29 °C ceiling.
     *mock.room.lock().await = mock_ha::FakeRoom {
         temperature: 32.0,
         humidity: 40.0,
@@ -1098,7 +1031,6 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
         light_on: true,
     };
 
-    // Opt in, and a grow watching the mock's sensors.
     client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "env_alert_notifications": true }))
@@ -1137,8 +1069,6 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
         .await
         .unwrap();
 
-    // Wait until the live map carries the hot reading, then run one
-    // evaluator pass by hand (the ticker runs the same function).
     let mut waited = 0_u32;
     loop {
         let live = bridge.live_now();
@@ -1165,14 +1095,11 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
         "an out-of-band temperature notifies: {sent:?}"
     );
 
-    // Rate limit: an immediate second pass adds nothing.
     leaflog_backend::alerts::evaluate(&db, &bridge, &mut last_sent)
         .await
         .unwrap();
     assert_eq!(mock.notifications.lock().await.len(), sent.len());
 
-    // Quiet hours bracketing this exact minute block even fresh
-    // alerts (a one-minute window containing now, DST-zone aware).
     let now_minutes =
         leaflog_core::tz::local_wall_minutes_now("Europe/Berlin").expect("zone from the mock");
     let start = (now_minutes, now_minutes / 60, now_minutes % 60);
@@ -1196,7 +1123,6 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
         "quiet hours suppress the notification"
     );
 
-    // And with the opt-in off, nothing routes at all.
     client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "env_alert_notifications": false }))
@@ -1210,22 +1136,18 @@ async fn env_alerts_route_to_ha_under_optin_rate_limited_and_quiet() {
     assert_eq!(mock.notifications.lock().await.len(), sent.len());
 }
 
-// --- Grow history chart (grow-overview ticket 05) ---
-
 #[tokio::test]
 async fn grow_history_validates_role_and_window() {
-    // The endpoint must reject unknown parameters loudly (400), while
-    // an unknown grow stays 404 — before any Home Assistant call.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, _db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
     let grow_id = create_grow(&base).await;
 
     for query in [
-        "window=day",                   // missing role
-        "role=temperature",             // missing window
-        "role=moisture&window=day",     // unknown role
-        "role=temperature&window=year", // unknown window
+        "window=day",
+        "role=temperature",
+        "role=moisture&window=day",
+        "role=temperature&window=year",
     ] {
         let response = client
             .get(format!("{base}/api/grows/{grow_id}/history?{query}"))
@@ -1250,9 +1172,6 @@ async fn grow_history_validates_role_and_window() {
 
 #[tokio::test]
 async fn grow_history_degrades_to_snapshots_when_supervisor_unreachable() {
-    // Dead binding rule: HA unreachable means snapshot-only with
-    // degraded=true, never an error wall. A role without a binding is
-    // an explicit bound=false no-data state, not an error either.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
@@ -1279,8 +1198,6 @@ async fn grow_history_degrades_to_snapshots_when_supervisor_unreachable() {
         .unwrap();
     let entry_id = entry["id"].as_str().unwrap().to_owned();
 
-    // A snapshot captured in Fahrenheit still feeds the Celsius chart
-    // API when HA is offline.
     db.with(move |conn| {
         leaflog_backend::store::sensors::snapshot_with_unit(
             conn,
@@ -1312,14 +1229,12 @@ async fn grow_history_degrades_to_snapshots_when_supervisor_unreachable() {
     assert_eq!(points.len(), 1, "exactly the injected snapshot point");
     assert_eq!(points[0]["source"], "snapshot");
     assert_eq!(points[0]["value"], 22.5);
-    // The corridor is preset-driven and survives the outage.
     let bands = body["bands"].as_array().unwrap();
     assert!(!bands.is_empty(), "temperature bands must exist offline");
     for band in bands {
         assert!(band["min"].as_f64().unwrap() < band["max"].as_f64().unwrap());
     }
 
-    // An unbound role is an explicit no-sensor state, not an error.
     let body: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=co2&window=week"
@@ -1337,16 +1252,10 @@ async fn grow_history_degrades_to_snapshots_when_supervisor_unreachable() {
 
 #[tokio::test]
 async fn grow_history_serves_live_series_with_phase_bands() {
-    // Against the mock Supervisor the endpoint answers 200 with a
-    // bound flag, snapshot points from the log-time capture, and the
-    // temperature Target Band — the tolerance-shifted alert
-    // thresholds (env-section ticket 06).
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     wait_connected(&bridge).await;
     let client = reqwest::Client::new();
-    // A grow started today keeps the band assertion clock-robust: its
-    // current phase is germination on any run date.
     let today = time::OffsetDateTime::now_utc().date();
     let grow: Value = client
         .post(format!("{base}/api/grows"))
@@ -1373,9 +1282,6 @@ async fn grow_history_serves_live_series_with_phase_bands() {
         .send()
         .await
         .unwrap();
-    // PUT resubscribes the bridge (which clears and refills the live
-    // map); auto-capture only sees entities already in the map, so
-    // the action must wait until the bound sensors have landed.
     for _ in 0..40 {
         if bridge
             .live_now()
@@ -1404,8 +1310,6 @@ async fn grow_history_serves_live_series_with_phase_bands() {
         .await
         .unwrap();
 
-    // Auto-capture lands asynchronously after the binding resubscribe;
-    // poll until the merged series carries the snapshot point.
     let mut body = Value::Null;
     for _ in 0..40 {
         body = client
@@ -1433,12 +1337,6 @@ async fn grow_history_serves_live_series_with_phase_bands() {
         points.iter().any(|point| point["source"] == "snapshot"),
         "the auto-captured snapshot must back the series"
     );
-    // The temperature Target Band (env-section ticket 06): the
-    // tolerance-shifted alert thresholds, a flat corridor with no
-    // light state. The grow started today (germination) with default
-    // Average tolerances, so every segment carries the default
-    // 60–80 °F thresholds; how many segments appear depends only on
-    // the phase spans in the window.
     let bands = body["bands"].as_array().unwrap();
     assert!(!bands.is_empty());
     for pair in bands.windows(2) {
@@ -1462,10 +1360,6 @@ async fn grow_history_serves_live_series_with_phase_bands() {
         );
     }
 
-    // Humidity's corridor is the phase's VPD band converted at the
-    // segment's mean temperature (a clamped RH percentage). With the
-    // default cycle the window steps day/night, so multiple segments
-    // appear and every one stays a sane RH window.
     let body: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=humidity&window=month"
@@ -1489,8 +1383,6 @@ async fn grow_history_serves_live_series_with_phase_bands() {
         assert!(min <= max);
     }
 }
-
-// --- Stepped day/night bands (Light Cycle spec, ticket 07) ---
 
 /// Creates a grow whose germination phase covers any day window:
 /// started three days ago, so the first phase span predates the
@@ -1550,11 +1442,6 @@ fn assert_germination_stepping(bands: &[Value]) -> Vec<bool> {
 
 #[tokio::test]
 async fn grow_history_steps_day_and_night_by_the_light_cycle() {
-    // No light bound: the grow's Light Cycle drives the split. The
-    // schedule runs 08:00–20:00 UTC in germination (12 h on), so the
-    // day window shows both states with their own corridors, and the
-    // humidity chart solves at the temperature series — not at a
-    // humidity reading fed in as °C.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
@@ -1580,9 +1467,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         .await
         .unwrap();
 
-    // One log entry whose auto-capture is replaced by exact known
-    // snapshots: temperature 22.0 °C is the mean the humidity window
-    // must solve at; the humidity reading (70.0) must NOT shape it.
     let entry: Value = client
         .post(format!("{base}/api/grows/{grow_id}/actions"))
         .json(&json!({
@@ -1635,10 +1519,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         }
     };
 
-    // VPD is the reference stepping (env-section ticket 06): the
-    // Target Band steps between the phase's day range and the
-    // sourced lights-off range with the light state, and every
-    // segment carries its state's range.
     let vpd = history("vpd").await;
     let vpd_bands = vpd["bands"].as_array().unwrap().to_vec();
     let steps = assert_germination_stepping(&vpd_bands);
@@ -1649,8 +1529,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
             "VPD range must match the light state (on: {on})"
         );
     }
-    // The band covering the window end (the snapshot lands there too:
-    // its captured_at is the server's wall-clock now).
     let to_epoch = leaflog_core::chart::parse_epoch(vpd["series"]["to"].as_str().unwrap()).unwrap();
     let covering = vpd_bands
         .iter()
@@ -1662,9 +1540,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         .expect("bands cover the window end")
         .clone();
 
-    // Temperature: a flat tolerance Target Band (env-section ticket
-    // 06) — the same thresholds the env snapshot's temp_ok checks,
-    // with no light state, across the whole day window.
     let temperature = history("temperature").await;
     assert_eq!(temperature["degraded"], true, "dead supervisor");
     let temp_bands = temperature["bands"].as_array().unwrap();
@@ -1686,7 +1561,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         "the tolerance thresholds are the band edges"
     );
 
-    // CO₂: bare (env-section ticket 06) — no Target Band at all.
     let co2 = history("co2").await;
     assert_eq!(
         co2["bands"].as_array().unwrap().len(),
@@ -1694,13 +1568,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         "CO₂ renders without a Target Band"
     );
 
-    // Humidity: the RH window solved at the segment's actual mean
-    // temperature with the day/night leaf offset. The one injected
-    // temperature snapshot (22.0 °C, at wall-clock now) gives exactly
-    // one light segment a mean, so exactly one humidity band exists —
-    // and it must equal the independently tested core solver at 22.0
-    // °C with that segment's leaf offset (the 70.0 humidity reading
-    // never feeds the solver as °C).
     let humidity = history("humidity").await;
     let humidity_bands = humidity["bands"].as_array().unwrap();
     assert_eq!(
@@ -1731,12 +1598,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
         (min, max),
         "humidity band must solve at 22.0 °C (offset {offset}), light on: {on_at_snapshot}"
     );
-    // The humidity band segments with the VPD band at the snapshot:
-    // same stretch, so the step boundaries come from the same light
-    // timeline. Each response reads its own wall clock, so the two
-    // window ends differ by the requests' skew — the interior
-    // boundary is shared and exact, while each band's terminal edge
-    // is its own response's window end.
     assert_eq!(humid_band["start"], covering["start"]);
     let humid_to =
         leaflog_core::chart::parse_epoch(humidity["series"]["to"].as_str().unwrap()).unwrap();
@@ -1754,10 +1615,6 @@ async fn grow_history_steps_day_and_night_by_the_light_cycle() {
 
 #[tokio::test]
 async fn grow_history_steps_follow_the_bound_light_history() {
-    // A bound light entity wins over the schedule. The grow's cycle is
-    // 24 h on — under the schedule alone every band would be lit — so
-    // every dark band below is a fixture-driven override. The mock's
-    // staircase: off at now−23 h, on at now−20 h, off at now−18 h.
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     wait_connected(&bridge).await;
@@ -1785,8 +1642,6 @@ async fn grow_history_steps_follow_the_bound_light_history() {
         .unwrap();
     assert_eq!(put.status(), 200);
 
-    // VPD is the stepped role (env-section ticket 06): its day/night
-    // Target Band follows the light timeline.
     let body: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=vpd&window=day"
@@ -1801,7 +1656,6 @@ async fn grow_history_steps_follow_the_bound_light_history() {
     assert_eq!(body["bound"], true);
     let bands = body["bands"].as_array().unwrap();
 
-    // Four stretches: the schedule-lit prefix, then the staircase.
     assert_eq!(bands.len(), 4, "schedule prefix + off + on + off");
     let states: Vec<bool> = bands
         .iter()
@@ -1821,9 +1675,6 @@ async fn grow_history_steps_follow_the_bound_light_history() {
         );
         assert_eq!(band["phase"], "germination");
     }
-    // The step instants are the fixture's staircase times (the mock
-    // stamps them relative to its own request-time now; allow a small
-    // skew against this test's now).
     let now = time::OffsetDateTime::now_utc();
     let boundary = |hours_ago: i64| now - time::Duration::hours(hours_ago);
     let assert_near = |band: &Value, key: &str, expected: time::OffsetDateTime| {
@@ -1841,7 +1692,6 @@ async fn grow_history_steps_follow_the_bound_light_history() {
     assert_near(&bands[2], "start", boundary(20));
     assert_near(&bands[2], "end", boundary(18));
     assert_near(&bands[3], "start", boundary(18));
-    // The last dark stretch runs to the window end.
     let to = leaflog_core::chart::parse_epoch(body["series"]["to"].as_str().unwrap()).unwrap();
     assert_eq!(
         leaflog_core::chart::parse_epoch(bands[3]["end"].as_str().unwrap()),
@@ -1851,12 +1701,6 @@ async fn grow_history_steps_follow_the_bound_light_history() {
 
 #[tokio::test]
 async fn grow_history_steps_follow_any_on_off_entity_bound_to_light() {
-    // The Light binding role is domain-agnostic: any on/off entity
-    // (light.*, switch.*, binary_sensor.*) is pickable, and its
-    // on/off history drives the staircase exactly like the light.*
-    // fixture. The mock serves switch.grow_panel the same
-    // request-anchored staircase, and the 24 h schedule alone would
-    // keep every band lit — so every dark band is switch-driven.
     let (mock_url, _mock) = spawn_mock().await;
     let (base, _db, bridge) = spawn_api(&mock_url).await;
     wait_connected(&bridge).await;
@@ -1884,8 +1728,6 @@ async fn grow_history_steps_follow_any_on_off_entity_bound_to_light() {
         .await
         .unwrap();
 
-    // VPD steps with the switch-driven light timeline exactly like
-    // the light.* fixture above.
     let body: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=vpd&window=day"
@@ -1912,10 +1754,6 @@ async fn grow_history_steps_follow_any_on_off_entity_bound_to_light() {
 
 #[tokio::test]
 async fn grow_history_temperature_band_follows_the_grow_tolerances() {
-    // The temperature Target Band personalizes with the grow's heat
-    // and cold tolerances (env-section ticket 06): a doubly sensitive
-    // grow draws a tighter corridor than the defaults. The supervisor
-    // stays dead — the band needs no HA history, only the grow row.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, _db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
@@ -1959,15 +1797,12 @@ async fn grow_history_temperature_band_follows_the_grow_tolerances() {
             "the sensitive grow's thresholds are the band edges"
         );
     }
-    // Tighter than the default Average tolerances on both edges.
     let (default_min, default_max) = leaflog_core::env::temperature_target_band(
         leaflog_core::grows::Tolerance::Average,
         leaflog_core::grows::Tolerance::Average,
     );
     assert!(expected.0 > default_min && expected.1 < default_max);
 }
-
-// --- Coach light state (ticket 08) ---
 
 /// The tip with the given code out of a coach response.
 fn tip_by_code<'a>(coach: &'a Value, code: &str) -> &'a Value {
@@ -1997,8 +1832,6 @@ async fn coach_tips_follow_the_bound_light_state() {
         .await
         .unwrap();
 
-    // The mock room starts with the light off; wait until the live
-    // map carries it.
     assert!(!mock.room.lock().await.light_on);
     for _ in 0..40 {
         if bridge
@@ -2031,7 +1864,6 @@ async fn coach_tips_follow_the_bound_light_state() {
     assert_eq!(vpd["title"], Value::Null, "the tip carries no prose (D195)");
     assert_eq!(vpd["why"], Value::Null, "the tip carries no prose (D195)");
 
-    // Flip the fixture: the light state follows the live entity.
     mock.room.lock().await.toggle_light();
     for _ in 0..40 {
         if bridge
@@ -2134,20 +1966,11 @@ async fn observed_reality_merges_snapshots_into_the_ha_history() {
 
 #[tokio::test]
 async fn grow_history_carries_role_relevant_windowed_markers() {
-    // Ticket 04: the history response carries the action log's
-    // role-relevant events inside the window as `markers` — root-zone
-    // roles get water/feed/transplant, air roles lights/light-change/
-    // flip/phase-change, and every other kind (and out-of-window
-    // event) drops. Timestamps run relative to the real clock so the
-    // day/week windows filter like they do in production.
     let dead_url = "http://127.0.0.1:1".to_owned();
     let (base, db, _bridge) = spawn_api(&dead_url).await;
     let client = reqwest::Client::new();
     let grow_id = create_grow(&base).await;
 
-    // The acceptance shape: a grow with bound sensors, snapshot
-    // points on the chart, and log events — the markers must ride a
-    // real history response, not an empty one.
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -2172,8 +1995,8 @@ async fn grow_history_carries_role_relevant_windowed_markers() {
         ("transplant", json!({}), 5),
         ("lights", json!({}), 4),
         ("phase_change", json!({"target_phase": "vegetative"}), 6),
-        ("water", json!({}), 30), // week-only: outside the day window
-        ("note", json!({}), 1),   // never a marker
+        ("water", json!({}), 30),
+        ("note", json!({}), 1),
     ];
     let mut snapshot_entry_id = String::new();
     for (action_type, details, hours_ago) in events {
@@ -2195,14 +2018,11 @@ async fn grow_history_carries_role_relevant_windowed_markers() {
             json!(action_type),
             "{action_type} must log"
         );
-        // The note entry anchors the snapshots (a log-time capture).
         if action_type == "note" {
             snapshot_entry_id = entry["id"].as_str().unwrap().to_owned();
         }
     }
 
-    // Inject the snapshot captures the dead HA cannot provide: one
-    // reading per bound role, taken now (inside both windows).
     db.with(move |conn| {
         leaflog_backend::store::sensors::snapshot_with_unit(
             conn,
@@ -2242,9 +2062,6 @@ async fn grow_history_carries_role_relevant_windowed_markers() {
             .unwrap()
     }
 
-    // Root zone, day window: transplant, feed, water ascending, each
-    // `at` inside the window; lights, phase picks and notes drop.
-    // The chart carries its snapshot point alongside the markers.
     let soil_day = fetch_history(&client, &base, &grow_id, "soil_moisture", "day").await;
     let kinds = |body: &Value| -> Vec<String> {
         body["markers"]
@@ -2278,15 +2095,12 @@ async fn grow_history_carries_role_relevant_windowed_markers() {
     let window = soil_ats.windows(2).all(|pair| pair[0] <= pair[1]);
     assert!(window, "markers must ascend: {soil_ats:?}");
 
-    // Air roles read light and phase events only.
     let air_day = fetch_history(&client, &base, &grow_id, "temperature", "day").await;
     assert_eq!(kinds(&air_day), ["phase_change", "lights"]);
 
-    // The week window also holds the 30-hour-old watering.
     let soil_week = fetch_history(&client, &base, &grow_id, "soil_moisture", "week").await;
     assert_eq!(kinds(&soil_week), ["water", "transplant", "feed", "water"]);
 
-    // Roles outside the environment section take no markers at all.
     let light = fetch_history(&client, &base, &grow_id, "light", "day").await;
     assert_eq!(light["markers"], json!([]));
 }
@@ -2309,12 +2123,6 @@ async fn grow_history_marker_scan_filters_the_window_before_its_limit() {
             .unwrap()
     };
 
-    // Seeded straight through the store: 1000+ API round-trips buy
-    // nothing. `MARKER_SCAN_LIMIT` + 5 future-dated waterings are the
-    // log's newest rows; the transplant is 20 days old, well inside
-    // the month window. Under the pre-fix scan (newest 1000 rows
-    // first, window filter second) the waterings fill the read and
-    // the marker is lost.
     let marker_grow_id = grow_id.clone();
     db.with(move |conn| {
         use leaflog_backend::store::actions;
@@ -2370,8 +2178,6 @@ async fn grow_history_marker_scan_filters_the_window_before_its_limit() {
         "the in-window marker must survive a log of newer out-of-window rows: {history:?}"
     );
 }
-
-// --- Night shading behind the Air charts (env-section ticket 05) ---
 
 /// Parses one response night interval's `[start, end)` epoch pair.
 fn night_bounds(entry: &Value) -> (i64, i64) {
@@ -2460,9 +2266,6 @@ async fn grow_history_strip_follows_the_light_cycle_when_unbound() {
             continue;
         }
         total_dark += end - start;
-        // Interior edges are cycle boundaries: nights start at
-        // lights-off (20:00) and end at lights-on (08:00). The
-        // canonical timezone is UTC when HA is unreachable.
         if start > from {
             let wall = time::OffsetDateTime::from_unix_timestamp(start).unwrap();
             assert_eq!(
@@ -2483,8 +2286,6 @@ async fn grow_history_strip_follows_the_light_cycle_when_unbound() {
     assert_eq!(edge, to, "the timeline reaches the window's end");
     assert_eq!(total_dark, 12 * 3600, "half the day window is dark");
 
-    // Editing the Light Cycle moves the strip on the next fetch:
-    // nights now run 08:00–20:00 instead.
     let put = client
         .put(format!("{base}/api/grows/{grow_id}/light-cycle"))
         .json(&json!({ "lights_on": "20:00", "hours_on": { "germination": 12 } }))
@@ -2519,8 +2320,6 @@ async fn grow_history_strip_follows_the_light_cycle_when_unbound() {
         }
     }
 
-    // Every chart carries the strip: the root-zone and light charts
-    // read the same timeline.
     let soil = fetch_day("soil_moisture").await;
     assert_eq!(
         nights_of(&soil).len(),
@@ -2590,8 +2389,6 @@ async fn grow_history_strip_follows_the_bound_light_history() {
         2,
         "the staircase's two dark stretches, schedule-lit prefix"
     );
-    // The mock stamps and the response `now` run off slightly
-    // different clocks; a two-minute slack absorbs the drift.
     let slack = 120;
     let (first_start, first_end) = night_bounds(&nights[0]);
     let (second_start, second_end) = night_bounds(&nights[1]);
@@ -2605,8 +2402,6 @@ async fn grow_history_strip_follows_the_bound_light_history() {
         "second dark stretch [now−18 h, now]: got [{second_start}, {second_end}) with to {to}"
     );
 
-    // Every chart reads the same timeline — CO₂ here; the
-    // root-zone roles carry it too (asserted by the unbound test).
     let co2: Value = client
         .get(format!(
             "{base}/api/grows/{grow_id}/history?role=co2&window=day"
@@ -2617,11 +2412,6 @@ async fn grow_history_strip_follows_the_bound_light_history() {
         .json()
         .await
         .unwrap();
-    // Same timeline, but each request stamps its own `now`, so the
-    // bounds can differ by a second between the two calls. Compare
-    // with the same slack the bounds checks above use rather than
-    // demanding byte equality (which made this test fail whenever the
-    // two requests straddled a second boundary).
     let co2_nights = nights_of(&co2);
     assert_eq!(
         co2_nights.len(),
@@ -2667,8 +2457,6 @@ async fn auto_capture_snapshots_the_reference_reading_under_its_role() {
         "sensor.room_temperature"
     );
 
-    // The resubscription after the save restarts the socket: wait
-    // for both entities to be live before the capture.
     for _ in 0..60 {
         let live = bridge.live_now();
         if live.entities.contains_key("sensor.room_temperature")
@@ -2774,9 +2562,6 @@ async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
     );
     assert_eq!(unbound["reference"], Value::Null, "no binding, no series");
 
-    // A reference bound to a role that reports nothing in the window
-    // is still no series (humidity's reference entity has no data
-    // path here: the room fixture is a temperature).
     client
         .put(format!("{base}/api/grows/{grow_id}/bindings"))
         .json(&json!({
@@ -2791,9 +2576,6 @@ async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
         .as_array()
         .expect("the reference series is present");
     let tent = bound["series"]["points"].as_array().unwrap();
-    // The mock anchors its history loop at the request time and
-    // stamps its first object with a far-past last_changed, so the
-    // day window keeps the same stretch of both entities' loops.
     assert!(raw.len() >= 11, "the mock's history loop: {raw:?}");
     assert_eq!(raw.len(), tent.len(), "both loops span the window alike");
     assert!(
@@ -2809,9 +2591,6 @@ async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
         );
     }
 
-    // The mean is smoothed like the tent's: the mock's points sit two
-    // hours apart, wider than the day window's 30-minute mean, so
-    // every mean point equals its own reading at the same instant.
     let mean = bound["reference"]["mean"]["points"].as_array().unwrap();
     assert_eq!(mean.len(), raw.len());
     for (mean_point, raw_point) in mean.iter().zip(raw) {
@@ -2842,8 +2621,6 @@ async fn the_chart_carries_the_reference_series_only_when_bound_with_data() {
         "an unbound role has no reference"
     );
 }
-
-// --- Locale endpoint (D112) ----------------------------------------------
 
 #[tokio::test]
 async fn locale_endpoint_reports_ha_units_or_defaults_to_metric() {
@@ -2927,10 +2704,8 @@ async fn locale_endpoint_prefers_the_settings_override() {
         .await
         .unwrap();
     wait_connected(&bridge).await;
-    // The override beats the mock's de-DE.
     wait_language(&base, "fr").await;
 
-    // Clearing the override falls back to the HA user language.
     client
         .put(format!("{base}/api/settings"))
         .json(&json!({ "language": null }))
@@ -2939,8 +2714,6 @@ async fn locale_endpoint_prefers_the_settings_override() {
         .unwrap();
     wait_language(&base, "de-DE").await;
 }
-
-// --- Alert catalog (D113) -------------------------------------------------
 
 /// Hot room, alert opt-in on, one grow bound to the mock's temperature
 /// sensor: the full alert path up to the evaluator pass (the tests
@@ -2988,7 +2761,6 @@ async fn run_one_alert_pass(mock: &mock_ha::MockState, base: &str, bridge: &HaBr
         .send()
         .await
         .unwrap();
-    // Wait for the bridge to carry the hot reading, then evaluate.
     for _ in 0..100 {
         let hot = bridge
             .live_now()
@@ -3067,11 +2839,6 @@ async fn env_alerts_render_english_by_default() {
 
 #[tokio::test]
 async fn the_dead_light_stance_drives_the_coach_dark() {
-    // The flaky plug light is permanently `unavailable` in the mock's
-    // live map. With a 24/7 schedule behind it, the coach without the
-    // stance falls through to the schedule (lights on, whatever the
-    // wall clock says); with the stance the dead entity itself reads
-    // as off — no snapshot or schedule fallthrough (D159).
     let (mock_url, _mock) = spawn_mock().await;
     let (base, db, bridge) = spawn_api(&mock_url).await;
     TEST_BRIDGE
@@ -3108,8 +2875,6 @@ async fn the_dead_light_stance_drives_the_coach_dark() {
         .json()
         .await
         .unwrap();
-    // The subscription seed has to land before the coach can see
-    // the dead entity in the live map.
     wait_connected(&bridge).await;
     wait_state_contains(&bridge, "unavailable").await;
 
@@ -3215,8 +2980,6 @@ async fn the_dead_light_stance_strips_the_history_nights_dark() {
         }
     };
 
-    // The mock stamps its history off its own now; two minutes of
-    // slack absorb the clock drift against the response's `to`.
     let slack = 120;
     let near = |bounds: (i64, i64), expected: (i64, i64)| {
         (bounds.0 - expected.0).abs() <= slack && (bounds.1 - expected.1).abs() <= slack

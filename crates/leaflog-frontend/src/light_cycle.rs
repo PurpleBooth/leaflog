@@ -142,8 +142,6 @@ pub fn LightCycleEditor(
 ) -> impl IntoView {
     let i18n = use_i18n();
     let locale = i18n.get_locale();
-    // Loads whatever is stored (the endpoint answers the empty cycle
-    // when nothing is, so blanks always mean "on the default").
     let page = Loader::new(i18n, move || {
         let id = grow_id.get_untracked();
         async move { get::<LightCycleResponse>(i18n, &format!("api/grows/{id}/light-cycle")).await }
@@ -162,8 +160,6 @@ pub fn LightCycleEditor(
             .unwrap_or_default()
     });
     Effect::new(move |_| {
-        // A binding change re-derives the observed reality (D102):
-        // tracking the epoch reloads alongside the grow id.
         bindings_epoch.get();
         grow_id.get();
         page.load();
@@ -198,7 +194,6 @@ pub fn LightCycleEditor(
         );
     };
 
-    // prevent_default first — see docs/DECISIONS.md D061.
     let save = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         match build_input(locale, &lights_on.get(), &hours.get()) {
@@ -207,10 +202,6 @@ pub fn LightCycleEditor(
         }
     };
 
-    // Undoable reset (D126): the values on screen before the reset are
-    // captured first, so one Undo re-PUTs them through the ordinary
-    // save endpoint. Same one-banner, last-delete-wins rule as the
-    // timeline: dismissing, undoing or lapsing clears the stack.
     let undo_pending = RwSignal::<Vec<PendingUndo<(String, HoursText)>>>::new(Vec::new());
     let undo_message = RwSignal::<Option<String>>::new(None);
     let dismiss_undo = move || {
@@ -220,8 +211,6 @@ pub fn LightCycleEditor(
     let undo_reset = move || {
         let records = undo_pending.get();
         let Some(record) = live_undo(&records, now_ms(), UNDO_WINDOW_MS).cloned() else {
-            // The window lapsed between the timer firing and the
-            // click — the same as dismissing.
             dismiss_undo();
             return;
         };
@@ -235,8 +224,6 @@ pub fn LightCycleEditor(
 
     let reset = move |_: leptos::ev::MouseEvent| {
         let id = grow_id.get();
-        // Capture what the form shows now: undo restores exactly that,
-        // through the same save endpoint reset replaces.
         let previous = (lights_on.get_untracked(), hours.get_untracked());
         undo_pending.update(|records| {
             records.push(PendingUndo {
@@ -248,11 +235,6 @@ pub fn LightCycleEditor(
             async move {
                 let outcome = api::delete(&format!("api/grows/{id}/light-cycle")).await;
                 if outcome.is_err() {
-                    // Nothing was reset: the capture must not offer an
-                    // undo of a no-op. Remove exactly this reset's
-                    // record, not whichever sits on top — two resets
-                    // can be in flight at once (reviewer P2, follows
-                    // the same payload-keyed rule as grows.rs).
                     undo_pending.update(|records| {
                         if let Some(pos) =
                             records.iter().position(|record| record.payload == previous)

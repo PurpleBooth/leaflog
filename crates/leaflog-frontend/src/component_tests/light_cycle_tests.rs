@@ -64,7 +64,6 @@ async fn light_cycle_editor_starts_blank_with_placeholders() {
         lights_on_input(&mount).value() == "" && lights_on_input(&mount).placeholder() == "06:00"
     })
     .await;
-    // No stored override: no reset button, no reality caption.
     assert!(
         mount
             .q_all("button")
@@ -185,10 +184,7 @@ async fn light_cycle_apply_puts_the_form_values() {
     fresh_environment();
     let _stub = FetchStub::new(|method, url, body| match (method, url) {
         ("GET", u) if u.ends_with("/light-cycle") => (200, EMPTY_CYCLE.to_string()),
-        ("PUT", u) if u.ends_with("/light-cycle") => {
-            // Echo back what was stored so the form keeps the values.
-            (200, body.to_string())
-        }
+        ("PUT", u) if u.ends_with("/light-cycle") => (200, body.to_string()),
         _ => (404, String::new()),
     });
     let mount = editor();
@@ -227,14 +223,12 @@ async fn light_cycle_reset_deletes_then_undo_reputs() {
         .find(|b| b.text_content().as_deref() == Some("Reset to default"))
         .expect("reset button");
     click(&reset);
-    // Fields clear and the undo banner appears.
     wait_for(|| lights_on_input(&mount).value().is_empty() && mount.q("[role='status']").is_some())
         .await;
     assert!(
         mount.text().contains("Reset to default."),
         "reset status message shows"
     );
-    // Undo re-PUTs the captured values.
     let undo = mount
         .q("[role='status'] button")
         .expect("undo button on the banner");

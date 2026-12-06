@@ -140,8 +140,6 @@ pub async fn observed_for(
         .await
         .ok()?;
     let Some(entity_id) = loaded.entity_id else {
-        // Unbound: nothing to serve, and any stale entry belongs to a
-        // binding that no longer exists.
         state.observed.invalidate(grow_id);
         return None;
     };
@@ -168,8 +166,6 @@ pub async fn observed_for(
                 leaflog_core::light_cycle::observed_cycle(&staircase, now_epoch, tz)
             })
         }
-        // A dead Supervisor keeps the endpoint usable: no observed
-        // block until HA answers again.
         Err(_) => None,
     };
     state.observed.store(grow_id, &entity_id, derived);

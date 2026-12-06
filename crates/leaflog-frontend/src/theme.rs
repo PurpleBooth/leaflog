@@ -40,7 +40,6 @@ const APPLIED_PROPERTIES: &[&str] = &[
 pub fn init_parent_theme_match() {
     apply_current();
 
-    // The observer needs a readable parent; standalone stays built-in.
     let (Some(window), Some(parent)) = (web_sys::window(), parent_window()) else {
         return;
     };
@@ -58,13 +57,11 @@ pub fn init_parent_theme_match() {
     };
     let init = web_sys::MutationObserverInit::new();
     init.set_attributes(true);
-    // The filter wants a sequence; one name in a `js_sys::Array` fits.
     let attribute_filter = js_sys::Array::of1(&JsValue::from_str("style"));
     init.set_attribute_filter(attribute_filter.as_ref());
     if observer.observe_with_options(&root, &init).is_err() {
         return;
     }
-    // One observer per page load; the pair must outlive this call.
     std::mem::forget((observer, callback));
 }
 

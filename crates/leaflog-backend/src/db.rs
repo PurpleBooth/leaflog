@@ -340,8 +340,6 @@ fn adopt_legacy_history(conn: &mut Connection) -> Result<(), StoreError> {
         )?)
     };
     if table(HISTORY_TABLE)? {
-        // Interrupted adoption: refinery knows the history, the legacy
-        // table just never got dropped.
         if table(LEGACY_HISTORY_TABLE)? {
             conn.execute(&format!("DROP TABLE {LEGACY_HISTORY_TABLE}"), [])?;
         }

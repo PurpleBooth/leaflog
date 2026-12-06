@@ -230,7 +230,6 @@ fn strip_base_tags(html: &str) -> String {
         match rest[start..].find('>') {
             Some(end) => rest = &rest[start + end + 1..],
             None => {
-                // Unterminated tag: drop the remainder rather than emit it.
                 return out;
             }
         }
@@ -421,15 +420,11 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
         // The external references stay covered by 'self', not a hash.
         assert!(policy.contains("script-src 'self' 'wasm-unsafe-eval' 'sha256-"));
         assert!(!policy.contains("unsafe-inline' 'sha256"));
-        // And the base-script hash is still there alongside it.
         assert!(policy.contains("'sha256-AEesw44Mnq5qKta2TJ7d7OT2cUsXlnb0xxvKbIPhr+8='"));
     }
 
     #[test]
     fn inline_script_extraction_rules() {
-        // External scripts (src) are excluded; inline contents are
-        // returned byte-exact (no trimming); all inline scripts are
-        // collected.
         let html = "<script src=\"./a.js\"></script>\
                     <script>  one();  </script>\
                     <script type=\"module\">\ntwo();\n</script>";
@@ -438,7 +433,6 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
             vec!["  one();  ", "\ntwo();\n"],
             "inline contents byte-exact, src scripts skipped"
         );
-        // Unterminated markup yields nothing rather than panicking.
         assert_eq!(
             super::inline_script_sources("<script>never closed"),
             Vec::<&str>::new()
@@ -463,7 +457,6 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
     #[test]
     fn csp_hash_follows_the_ingress_base() {
-        // SHA-256 of `window.__LEAFLOG_BASE__="/api/hassio_ingress/tok";`.
         assert!(
             super::content_security_policy(&IngressPath::new(Some("/api/hassio_ingress/tok")), "")
                 .contains("'sha256-GVL7MyGmf7Vwea0rhsVonqMNYfP8zoFFd2Zlp05r2i4='")

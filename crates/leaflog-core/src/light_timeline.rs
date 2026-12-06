@@ -118,9 +118,6 @@ pub fn schedule_light_periods(
             Err(_) => break,
         }
     }
-    // Interleave the off periods: between and around the on-periods.
-    // A window whose phases are all unlit yields no on-periods and
-    // therefore no schedule at all.
     if periods.is_empty() {
         return Vec::new();
     }
@@ -188,8 +185,6 @@ pub fn sensor_light_periods(from: &str, to: &str, staircase: &[(i64, f64)]) -> V
         .map(|(at, value)| (at, light_value_is_on(value)))
         .collect();
     reads.sort_by_key(|(at, _)| *at);
-    // Collapse runs of repeated state: the run's first reading anchors
-    // its whole stretch.
     reads.dedup_by(|later, kept| later.1 == kept.1);
 
     let mut periods = Vec::new();
@@ -229,7 +224,6 @@ pub fn resolve_light_periods(
         .iter()
         .filter_map(|interval| parse_epoch(&interval.start))
         .min()?;
-    // Schedule intervals clipped to the pre-sensor stretch.
     let mut resolved: Vec<LightInterval> = schedule
         .iter()
         .filter_map(|interval| {
@@ -517,9 +511,6 @@ mod tests {
 
     #[test]
     fn schedule_periods_alternate_on_and_off_across_the_window() {
-        // Worked example: Berlin in November is UTC+1, so a 08:00
-        // lights-on with 12 h on runs 07:00Z–19:00Z. The off periods
-        // fill everything else, clipped to the window.
         let spans = windows(&[(Phase::Germination, 0)]);
         let periods = schedule_light_periods(
             "2026-11-16T00:00:00Z",
@@ -537,8 +528,6 @@ mod tests {
                 parse_epoch("2026-11-16T19:00:00Z").unwrap()
             )]
         );
-        // Three alternating periods: off, on, off — the off edges
-        // exactly the window edges and the on edges.
         assert_eq!(periods.len(), 3);
         assert_eq!(
             epochs(&[&periods[0].start, &periods[0].end]),
@@ -554,8 +543,6 @@ mod tests {
 
     #[test]
     fn schedule_periods_wrap_midnight_and_reach_back_one_day() {
-        // 23:00 on with 4 h on spans midnight: the previous day's
-        // on-period must still cover the window's first hours.
         let spans = windows(&[(Phase::Germination, 0)]);
         let periods = schedule_light_periods(
             "2026-11-16T00:00:00Z",
@@ -589,9 +576,6 @@ mod tests {
 
     #[test]
     fn schedule_periods_follow_the_phase_in_effect() {
-        // Veg 18 h until 2026-11-17 local midnight, then flower 12 h:
-        // the on-length changes at the phase boundary, not the
-        // calendar, and both phases anchor at the same local on-time.
         let spans = windows(&[(Phase::Vegetative, 0), (Phase::Flower, 2)]);
         let cycle = LightCycle {
             lights_on: Some(ClockTime { hour: 6, minute: 0 }),
@@ -640,8 +624,6 @@ mod tests {
             ),
             Vec::new()
         );
-        // A window entirely before the grow starts has no grow day,
-        // hence no phase in effect, hence no schedule.
         let germinating = windows(&[(Phase::Germination, 0)]);
         assert_eq!(
             schedule_light_periods(
@@ -659,7 +641,6 @@ mod tests {
 
     #[test]
     fn schedule_periods_anchor_to_local_summer_time() {
-        // Berlin 2026-06 is UTC+2: 06:00 local is 04:00Z.
         let spans = windows(&[(Phase::Germination, 0)]);
         let periods = schedule_light_periods(
             "2026-06-15T00:00:00Z",
@@ -681,9 +662,6 @@ mod tests {
 
     #[test]
     fn schedule_periods_cross_the_dst_transition_on_local_time() {
-        // Berlin springs forward 2026-03-29 (02:00 → 03:00): the
-        // 06:00 anchor lands at 05:00Z on Saturday and 04:00Z on
-        // Sunday — local wall-clock, absolute hours-on.
         let spans = windows(&[(Phase::Vegetative, 0)]);
         let cycle = LightCycle {
             lights_on: Some(ClockTime { hour: 6, minute: 0 }),
@@ -746,12 +724,8 @@ mod tests {
         );
     }
 
-    // --- the coach's point query ---
-
     #[test]
     fn light_on_at_reads_the_interval_covering_the_instant() {
-        // Berlin in November is UTC+1: a 08:00 lights-on with 12 h on
-        // runs 07:00Z–19:00Z. 12:00Z sits inside it, 20:00Z after it.
         let spans = windows(&[(Phase::Germination, 0)]);
         let cycle = cycle(ClockTime { hour: 8, minute: 0 }, 12);
         assert_eq!(
@@ -793,9 +767,6 @@ mod tests {
 
     #[test]
     fn light_on_at_sees_an_on_period_wrapping_from_the_previous_day() {
-        // 23:00 on with 4 h on spans midnight: at 01:00Z (02:00
-        // local) the previous day's on-period still covers the
-        // instant.
         let spans = windows(&[(Phase::Germination, 0)]);
         let cycle = cycle(
             ClockTime {
@@ -870,8 +841,6 @@ mod tests {
         );
     }
 
-    // --- sensor staircase ---
-
     #[test]
     fn sensor_periods_hold_each_reading_until_the_next() {
         // The staircase: off until the first reading (not covered —
@@ -896,7 +865,6 @@ mod tests {
 
     #[test]
     fn sensor_periods_treat_any_positive_value_as_on() {
-        // A dimmer at 42 % is a lit fixture; exactly zero is dark.
         let staircase = [
             (parse_epoch("2026-11-16T02:00:00Z").unwrap(), 42.0),
             (parse_epoch("2026-11-16T06:00:00Z").unwrap(), 0.0),
@@ -924,8 +892,6 @@ mod tests {
             Vec::new()
         );
     }
-
-    // --- precedence resolve ---
 
     #[test]
     fn resolve_prefers_the_sensor_and_fills_the_leading_gap_from_the_schedule() {
@@ -958,7 +924,6 @@ mod tests {
         let to = "2026-11-16T12:00:00Z";
         let schedule = vec![interval(from, to, true)];
         assert_eq!(resolve_light_periods(from, &schedule, &[]), Some(schedule));
-        // Neither schedule nor sensor: no light state at all.
         assert_eq!(resolve_light_periods(from, &[], &[]), None);
     }
 
@@ -972,8 +937,6 @@ mod tests {
         assert!(!light_value_is_on(-0.5));
         assert!(!light_value_is_on(f64::NAN));
     }
-
-    // --- stepped bands ---
 
     /// The test corridor: day and night ranges per light state, the
     /// lights-on range when the state is unknown (today's behaviour).
@@ -1024,7 +987,6 @@ mod tests {
             epochs(&["2026-11-16T19:00:00Z", "2026-11-17T00:00:00Z"])
         );
         assert_eq!(bands[2].light_on, Some(false));
-        // Segments butt-join with no gap.
         assert_eq!(bands[0].end, bands[1].start);
         assert_eq!(bands[1].end, bands[2].start);
     }
@@ -1032,8 +994,6 @@ mod tests {
     #[test]
     fn bands_merge_adjacent_segments_that_agree_on_range_phase_and_light() {
         let spans = [span("2026-11-01T00:00:00Z", Phase::Germination)];
-        // Two adjacent on-intervals draw as one band; the off pieces
-        // around them cannot merge across the on stretch.
         let light = [
             interval("2026-11-16T07:00:00Z", "2026-11-16T09:00:00Z", true),
             interval("2026-11-16T09:00:00Z", "2026-11-16T19:00:00Z", true),
@@ -1098,9 +1058,6 @@ mod tests {
 
     #[test]
     fn uncovered_regions_of_a_lit_phase_carry_no_light_state() {
-        // Light intervals cover only the middle of the day: the edges
-        // are unknown (no schedule filled them), so they keep the
-        // lights-on band.
         let spans = [span("2026-11-01T00:00:00Z", Phase::Germination)];
         let light = [interval(
             "2026-11-16T07:00:00Z",
@@ -1127,9 +1084,6 @@ mod tests {
 
     #[test]
     fn the_humidity_band_solves_at_the_segments_actual_mean_temperature() {
-        // The points are *temperatures*: the warm day segment's RH
-        // window differs from the cool night's, and each solves at its
-        // own mean — never at a humidity reading fed as °C.
         let spans = [span("2026-11-01T00:00:00Z", Phase::Germination)];
         let light = [
             interval("2026-11-16T00:00:00Z", "2026-11-16T12:00:00Z", true),
@@ -1162,9 +1116,6 @@ mod tests {
         assert_eq!(bands.len(), 2);
         let (day_lo, day_hi) = (bands[0].min, bands[0].max);
         let (night_lo, night_hi) = (bands[1].min, bands[1].max);
-        // The same VPD band at 26 °C solves to a higher RH window than
-        // at 14 °C (cooler air holds less vapour): the segment's
-        // temperature, not a humidity reading, drove both.
         assert!(day_hi > night_hi, "day {day_hi} > night {night_hi}");
         assert!(day_lo > night_lo, "day {day_lo} > night {night_lo}");
         assert!((0.0..=100.0).contains(&day_lo) && (0.0..=100.0).contains(&day_hi));
@@ -1192,7 +1143,6 @@ mod tests {
             epochs(&["2026-11-16T00:00:00Z", "2026-11-17T00:00:00Z"]),
             "an interval spanning the window clips to it"
         );
-        // Unparseable window edges yield no bands (fail closed).
         assert_eq!(
             build_light_bands(
                 "nope",

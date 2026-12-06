@@ -77,7 +77,6 @@ impl Assets {
         match self {
             #[cfg(feature = "embed-assets")]
             Self::Embedded => DIST.get_file(&clean).map(|file| Asset {
-                // The embedded bytes are `'static`, so this does not copy.
                 bytes: Bytes::from_static(file.contents()),
                 etag: embedded_etags()
                     .get(clean.as_str())

@@ -341,8 +341,6 @@ pub fn build_role_bands(
     match role.spec().band {
         BandStrategy::Bare => Vec::new(),
         BandStrategy::TemperatureTolerance => {
-            // The same thresholds the env snapshot's temp_ok checks;
-            // one segment per phase span, no light state.
             let band = env::temperature_target_band(grow.heat_tolerance, grow.cold_tolerance);
             chart::build_bands(&series.from, &series.to, band_points, spans, |_, _| {
                 Some(band)
@@ -468,7 +466,6 @@ mod tests {
         assert_eq!(reduced.compare.as_ref().and_then(only_value), Some(5.8));
         assert!(!reduced.degraded);
         assert!(reduced.bound);
-        // No sources: an empty windowed series, never degraded, unbound.
         let reduced = reduce_response(Role::Ph, vec![], NOW, 24);
         assert_eq!(
             (reduced.series.from.as_str(), reduced.series.to.as_str()),
@@ -573,9 +570,6 @@ mod tests {
 
     #[test]
     fn phase_spans_anchor_to_local_midnight_in_the_grow_zone() {
-        // Window starts are grow-day offsets; each span begins at that
-        // day's midnight in the grow's zone. Berlin in November is
-        // UTC+1, so 2026-11-01 00:00 local is 2026-10-31T23:00Z.
         let windows = [
             phase_window(Phase::Germination, 0),
             phase_window(Phase::Seedling, 5),
@@ -585,7 +579,6 @@ mod tests {
         assert_eq!(spans[0].phase, Phase::Germination);
         assert_eq!(spans[0].start, 1_793_487_600);
         assert_eq!(spans[1].phase, Phase::Seedling);
-        // Five days later: 2026-11-06 00:00 local is 2026-11-05T23:00Z.
         assert_eq!(
             spans[1].start,
             chart::parse_epoch("2026-11-05T23:00:00Z").unwrap()
@@ -594,8 +587,6 @@ mod tests {
 
     #[test]
     fn phase_spans_respect_summer_time() {
-        // Berlin 2026-06-01 is UTC+2: local midnight is 22:00Z the day
-        // before.
         let windows = [phase_window(Phase::Vegetative, 0)];
         let spans = phase_spans("2026-06-01", "Europe/Berlin", &windows);
         assert_eq!(spans.len(), 1);
@@ -835,8 +826,6 @@ mod tests {
         ];
         assert_eq!(
             rolling_mean(&points, 1_200),
-            // (0): 1, 2 → 1.5; (600): 1, 2, 3 (±600 inclusive); (1 200): 2, 3, 4;
-            // (1 800): 3, 4 → 3.5; the far point stands alone.
             vec![
                 (0, 1.5),
                 (600, 2.0),

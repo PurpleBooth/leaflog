@@ -147,7 +147,6 @@ proptest! {
             }
         }
         prop_assert_eq!(lit_seconds, i64::from(hours) * 3_600);
-        // The lights-on instant itself is lit.
         let on_offset = i64::from(hour) * 3_600 + i64::from(minute) * 60;
         let containing = intervals
             .iter()

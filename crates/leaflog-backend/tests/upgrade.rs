@@ -84,10 +84,6 @@ async fn upgrade_adopts_reids_and_the_drop_surfaces_the_label() {
     let path = temp.path();
     pre_upgrade_database(&path);
 
-    // Stage one of the upgrade: apply V8 through V16 only. The bundled
-    // strain was adopted onto its stable id (exactly one row — no
-    // duplicate), the clone's parent link and the grow's reference
-    // followed, and adoption marked it read-only.
     {
         let mut conn = Connection::open(&path).expect("reopen pre-drop db");
         conn.pragma_update(None, "foreign_keys", "ON")
@@ -132,9 +128,6 @@ async fn upgrade_adopts_reids_and_the_drop_surfaces_the_label() {
         assert_eq!(grow_strain, "seed-strain-northern-lights");
     }
 
-    // Stage two: a plain boot applies V17. The catalogue drops — but
-    // the grow keeps its identity: the label and photoperiod are
-    // backfilled from the adopted link before the table goes.
     let db = Db::open(&path).expect("boot applies the strain drop");
     db.with(|conn| -> Result<(), StoreError> {
         let strain_table: bool = conn.query_row(
@@ -159,8 +152,6 @@ async fn upgrade_adopts_reids_and_the_drop_surfaces_the_label() {
     .await
     .expect("upgrade assertions");
 
-    // First boot after the upgrade seeds the one thing that is still
-    // bundled data: the substrate/feed presets.
     seed::seed_feed_presets(&db).await.expect("feed presets");
     let profiles: i64 = db
         .with(|conn| {
@@ -170,8 +161,6 @@ async fn upgrade_adopts_reids_and_the_drop_surfaces_the_label() {
         .await
         .expect("preset count");
     assert!(profiles >= 3, "the presets seeded once: {profiles}");
-    // The feeding-schedule library ships empty (ADR 0004): the bundled
-    // grow data is substrate guidance only.
     let schedules: i64 = db
         .with(|conn| {
             conn.query_row("SELECT COUNT(*) FROM feed_schedule", [], |r| r.get(0))

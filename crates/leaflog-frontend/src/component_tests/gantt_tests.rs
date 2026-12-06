@@ -44,8 +44,6 @@ fn stub(forecast: &'static str) -> FetchStub {
 #[wasm_bindgen_test(async)]
 async fn gantt_shows_loading_without_data() {
     fresh_environment();
-    // An empty window set settles immediately: no rows, the today
-    // marker, and the bare caption count (open-ended shape).
     let _stub = stub(r#"{"today_day":0,"phase":"germination","phase_day":0,"windows":[]}"#);
     let mount = Mounted::new(move || {
         with_i18n(move || view! { <crate::gantt::GanttTimeline grow_id="g1".to_string() /> })
@@ -71,7 +69,6 @@ async fn gantt_renders_one_row_per_window() {
     let mount = Mounted::new(move || {
         with_i18n(move || view! { <crate::gantt::GanttTimeline grow_id="g1".to_string() /> })
     });
-    // Six phase rows land once the forecast resolves.
     wait_for(|| mount.q_all(".gantt-row").len() >= 6).await;
     let t = mount.text();
     assert!(
@@ -89,7 +86,6 @@ async fn gantt_open_ended_forecast_hides_the_total() {
         with_i18n(move || view! { <crate::gantt::GanttTimeline grow_id="g1".to_string() /> })
     });
     wait_for(|| mount.q_all(".gantt-row").len() >= 3).await;
-    // Open-ended: caption shows the bare count, no " / total" suffix.
     let text = mount.text();
     assert!(
         !text.contains(" / "),

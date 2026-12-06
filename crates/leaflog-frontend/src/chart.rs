@@ -163,8 +163,6 @@ pub fn HistoryChart(
     #[prop(optional)] children: Option<ChildrenFn>,
 ) -> impl IntoView {
     let i18n = use_i18n();
-    // The Chart window is read per load: the Effect below re-runs on
-    // every window switch and loads the new window in place.
     let id = grow_id.clone();
     let page = Loader::new(i18n, move || {
         let id = id.clone();
@@ -180,19 +178,9 @@ pub fn HistoryChart(
             .await
         }
     });
-    // The loader's data and failure text: a failure keeps the last
-    // data and raises the degraded banner; a success clears it (the
-    // chart recovered).
     let data = page.data();
     let fetch_failed = page.error();
-    // The bound bit for a failed fetch, resolved against the bindings
-    // endpoint (the response normally carries it). Only a role with a
-    // binding row flips true, so the pH/EC log-detail roles stay
-    // hidden on failure exactly as in flight.
     let fallback_bound = RwSignal::new(false);
-    // The visibility bit: the card mounts once `bound` flips true and
-    // unmounts if it ever flips false, without re-mounting on every
-    // in-card refetch (a window switch keeps the card in place).
     let bound =
         Memo::new(move |_| data.get().is_some_and(|chart| chart.bound) || fallback_bound.get());
 
@@ -211,10 +199,6 @@ pub fn HistoryChart(
             fallback_bound.set(false);
             return;
         }
-        // The response that would say `bound` never arrived; the
-        // bindings endpoint is the independent source. A sensor role
-        // with a binding keeps its card (degraded); an unbound one
-        // stays hidden.
         page.side_get(
             format!("api/grows/{grow_id}/bindings"),
             move |bindings: BindingsView| {
@@ -230,9 +214,6 @@ pub fn HistoryChart(
         // staying `Fn`. Returning `None` unmounts the card entirely.
         {move || {
             bound.get().then(|| {
-                // The card builds per visibility activation; the
-                // footer (the soil band editor) re-mounts with it
-                // and its own signals re-run.
                 let locale = i18n.get_locale();
                 let footer = children.clone().map(|build| build());
                 view! {
@@ -343,21 +324,13 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
     let i18n = use_i18n();
     let instance = StoredValue::new_local(None::<JsValue>);
     let units = crate::presentation_units();
-    // The plot's laid-out width after a resize; the strip's Day/Night
-    // words depend on it, so a new width rebuilds the option.
     let resized_width = RwSignal::new(None::<f64>);
 
     Effect::new(move |_| {
         let Some(mut chart) = data.get() else { return };
-        // The toggle hides the ticks by stripping the marker set
-        // before the builder sees it (a hidden set renders no series).
-        // Reading the signal here re-runs the effect on every flip.
         if !markers.get() {
             chart.markers.clear();
         }
-        // Reading the locale here makes a locale swap rebuild the
-        // option (series names, marker captions, decimal separators)
-        // in the new language.
         let locale = i18n.get_locale();
         let decimal_style = crate::decimal_style(locale);
         let Some(el) = container.get() else { return };
@@ -415,8 +388,6 @@ fn EChartsHistory(data: RwSignal<Option<GrowHistory>>, markers: RwSignal<bool>) 
         if let Some(existing) = instance.get_value() {
             call_chart_method(&existing, "resize", &[]);
         }
-        // A new width re-labels the strip; the same width leaves the
-        // option alone.
         if let Some(width) = container
             .get()
             .and_then(|el| el.dyn_ref::<web_sys::HtmlElement>().map(container_width))
@@ -492,8 +463,6 @@ pub(crate) fn Sparkline(
     let container = NodeRef::<leptos::html::Div>::new();
     let instance = StoredValue::new_local(None::<JsValue>);
     let history = RwSignal::new(None::<GrowHistory>);
-    // A fetch that failed, as opposed to one still in flight: the
-    // tile holds its height only for the latter.
     let failed = RwSignal::new(false);
     Effect::new(move |_| {
         let key = (grow_id.clone(), role);
@@ -559,12 +528,7 @@ pub(crate) fn Sparkline(
         {move || {
             match history.get() {
                 Some(chart) if chart_option::sparkline_is_empty(&chart) => ().into_any(),
-                // A failed fetch, like an empty one, leaves no tile.
                 None if failed.get() => ().into_any(),
-                // In flight: a blank tile of the mounted height (the
-                // caption line over the picture), so a row of these
-                // keeps the card's layout until the pictures arrive and
-                // falls back only when every tile came back empty.
                 None => view! { <div class="h-[3.5rem]" /> }.into_any(),
                 Some(_) => view! {
                     // min-w-0: a grid cell may shrink below its
@@ -1087,8 +1051,6 @@ pub fn render_tooltip(
             None => stamp,
         });
     }
-    // The main line first, its raw line under it; the reference pair
-    // after the tent's; everything else in encounter order.
     let order = |entry: &TooltipEntry| match entry.series {
         Some(SeriesName::Readings) => 0,
         Some(SeriesName::ReadingsRaw) => 1,
@@ -1176,7 +1138,6 @@ mod tests {
         let words = ChartWords::for_locale(Locale::en);
         let style = DecimalStyle::Dot;
         let stamp = "2026-11-16 00:03 UTC";
-        // Tent mean and raw under one stamp; no light timeline: no word.
         let text = render_tooltip(
             &[
                 entry(Some("Readings raw"), Some("Readings raw"), 21.6),
@@ -1282,7 +1243,7 @@ mod preview_tests {
 
     #[test]
     fn the_staircase_ends_on_the_last_interval_so_the_line_reaches_the_edge() {
-        let midnight = 1_793_827_200; // 2026-11-05T00:00:00Z
+        let midnight = 1_793_827_200;
         let hour = 3_600;
         let chart = preview_history(&[
             (midnight, midnight + 6 * hour, false),

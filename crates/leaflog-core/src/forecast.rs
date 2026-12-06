@@ -198,7 +198,6 @@ pub fn forecast(input: &ForecastInput) -> Vec<PhaseWindow> {
     let d = input.defaults;
     let mut windows: Vec<PhaseWindow> = Vec::with_capacity(6);
 
-    // --- Germination: pinned or 0 .. (likely mid, 3–10 range) ---
     let germ_likely = i64::midpoint(d.germination_min, d.germination_max);
     add(
         &mut windows,
@@ -211,7 +210,6 @@ pub fn forecast(input: &ForecastInput) -> Vec<PhaseWindow> {
         None,
     );
 
-    // --- Seedling: 14–21 ---
     let seedling_pin = input.actuals.seedling_start;
     let germ_end = windows[0].likely_end;
     let seed_start = seedling_pin.map_or(germ_end, |pin| pin_start(&mut windows, pin));
@@ -226,7 +224,6 @@ pub fn forecast(input: &ForecastInput) -> Vec<PhaseWindow> {
         None,
     );
 
-    // --- Veg (photoperiod: grower weeks; auto: by age) ---
     let Some((flip_day, flower_len)) = add_vegetative(&mut windows, input, d) else {
         finish_open_ended(&mut windows, input, d);
         normalize(&mut windows);
@@ -249,7 +246,6 @@ pub fn forecast(input: &ForecastInput) -> Vec<PhaseWindow> {
         flower_actual_end,
     );
 
-    // --- Dry: after flower end ---
     let dry_window = add(
         &mut windows,
         Phase::Drying,
@@ -261,7 +257,6 @@ pub fn forecast(input: &ForecastInput) -> Vec<PhaseWindow> {
         None,
     );
 
-    // --- Cure: after dry, or pinned ---
     let cure_start = input
         .actuals
         .curing_start
@@ -289,19 +284,14 @@ fn normalize(windows: &mut [PhaseWindow]) {
     // so they compress proportionally to fit.
     for index in 0..windows.len() {
         if windows[index].likely_start > windows[index].likely_end {
-            // Zero-length-or-inverted: clamp to a point.
             windows[index].likely_end = windows[index].likely_start;
         }
         if index > 0 && windows[index].likely_start < windows[index - 1].likely_end {
-            // This phase starts before the previous ends: compress the
-            // previous phase to end where this one starts.
             let start = windows[index].likely_start;
             let previous = &mut windows[index - 1];
             if previous.likely_start < start {
                 previous.likely_end = start;
             } else {
-                // Both must collapse to the same point; the start band
-                // of this window clamps up with its likely start.
                 let collapsed = previous.likely_start;
                 previous.likely_end = collapsed;
                 windows[index].likely_start = collapsed;
@@ -311,7 +301,6 @@ fn normalize(windows: &mut [PhaseWindow]) {
             }
         }
     }
-    // Final monotonicity pass on the end bands.
     for window in windows {
         window.earliest_end = window.earliest_end.clamp(
             window.likely_start,
@@ -440,10 +429,6 @@ fn add_vegetative(
                 .unwrap_or((d.flower_min, d.flower_max));
             let pinned = input.actuals.vegetative_start.is_some();
             let Some(weeks) = input.planned_veg_weeks else {
-                // No plan: veg runs until the grower flips it. A
-                // logged flip (or Flowering pick) pins its end; without
-                // one there is no projected end and no downstream
-                // windows.
                 let flip = input.actuals.flip_day.or(input.actuals.flower_start);
                 add(
                     windows,
@@ -476,15 +461,10 @@ fn add_vegetative(
             Some((flip, flower))
         }
         PhotoperiodType::Auto => {
-            // A Flowering pick pins the auto's flower start; otherwise
-            // the age estimate stands, never earlier than the veg
-            // start.
             let auto_flip = input
                 .actuals
                 .flower_start
                 .map_or_else(|| AUTO_FLIP_DAY.max(start), |pin| pin.max(start));
-            // The flower window: an explicit override (the adapter's
-            // derived default total) or the default ranges.
             let flower = input
                 .flower_days_override
                 .unwrap_or((d.flower_min, d.flower_max));
@@ -516,12 +496,7 @@ fn add(
     actual_start: bool,
     actual_end: Option<Day>,
 ) -> PhaseWindow {
-    // When the actual end contradicts the natural start (an early
-    // flip/harvest), reality wins: the phase compresses to start
-    // at the actual end of the phase BEFORE it.
     let start = actual_end.map_or(start, |end| end.min(start));
-    // A pinned end can predate the natural start; the boundary never
-    // moves before the previous phase began.
     let floor = windows
         .last()
         .map_or(start, |previous| previous.likely_start);
@@ -627,8 +602,6 @@ mod tests {
         }
     }
 
-    // --- Property-style: many input combinations stay ordered ---
-
     #[test]
     fn contiguity_across_veg_weeks_and_flower_ranges() {
         for veg in 1_u8..=12 {
@@ -696,12 +669,8 @@ mod tests {
             ..base_input()
         };
         let windows = forecast(&input);
-        // Only the front of the chain is projected: no flower, drying
-        // or curing window exists.
         assert_eq!(windows.len(), 3);
         assert_eq!(windows[2].phase, Phase::Vegetative);
-        // Defaults: germ 3–10 (likely 6), seedling 14–21 (likely 17),
-        // so veg starts at day 23 and has no projected end.
         assert_eq!(windows[2].likely_start, 23);
         assert_eq!(windows[2].likely_end, 23);
         assert!(!windows[2].actual_start);
@@ -719,8 +688,6 @@ mod tests {
             ..base_input()
         };
         let windows = forecast(&input);
-        // 2 planned weeks = 14 days of veg from day 23 → flip at 37,
-        // and the full chain follows.
         assert_eq!(windows.len(), 6);
         let veg = &windows[2];
         assert_eq!(veg.phase, Phase::Vegetative);
@@ -744,14 +711,12 @@ mod tests {
         };
         let windows = forecast(&input);
         assert_eq!(windows.len(), 6);
-        // The pinned flip ends veg and starts flower.
         let veg = &windows[2];
         assert_eq!(veg.likely_end, 45);
         assert_eq!(veg.latest_end, 45);
         let flower = &windows[3];
         assert_eq!(flower.likely_start, 45);
         assert!(flower.actual_start);
-        // Defaults 56–77 (likely 66) → dry starts at 111.
         assert_eq!(flower.likely_end, 111);
         assert_eq!(windows[4].phase, Phase::Drying);
         assert_eq!(windows[4].likely_start, 111);
@@ -759,8 +724,6 @@ mod tests {
 
     #[test]
     fn germination_pin_moves_germ_start() {
-        // A "back to Germination" pick restarts the chain at the pinned
-        // day.
         let input = ForecastInput {
             actuals: Actuals {
                 germination_start: Some(5),
@@ -788,7 +751,6 @@ mod tests {
         assert_eq!(windows[1].phase, Phase::Seedling);
         assert_eq!(windows[1].likely_start, 10);
         assert!(windows[1].actual_start);
-        // Germination is history: it ends where seedling began.
         assert_eq!(windows[0].likely_end, 10);
         phases_ordered_and_contiguous(&windows).unwrap();
     }
@@ -808,15 +770,12 @@ mod tests {
         assert_eq!(windows[2].likely_start, 30);
         assert!(windows[2].actual_start);
         assert_eq!(windows[1].likely_end, 30);
-        // Still open-ended: the pin only moved the boundary.
         assert_eq!(windows.len(), 3);
         phases_ordered_and_contiguous(&windows).unwrap();
     }
 
     #[test]
     fn flower_pin_pins_open_photoperiod() {
-        // A Flowering pick on a photoperiod with no flip and no plan
-        // still projects the whole downstream chain.
         let input = ForecastInput {
             planned_veg_weeks: None,
             actuals: Actuals {
@@ -856,8 +815,6 @@ mod tests {
 
     #[test]
     fn flip_beats_flower_pin_on_photoperiod() {
-        // A logged flip is the more precise record for the same
-        // boundary.
         let input = ForecastInput {
             planned_veg_weeks: None,
             actuals: Actuals {
@@ -883,7 +840,6 @@ mod tests {
             ..base_input()
         };
         let windows = forecast(&input);
-        // Dry ran long (reality wins) and cure starts at the pin.
         assert_eq!(windows[4].likely_end, 130);
         let cure = &windows[5];
         assert_eq!(cure.phase, Phase::Curing);
@@ -894,8 +850,6 @@ mod tests {
 
     #[test]
     fn curing_pin_on_open_chain_skips_history() {
-        // Curing pinned without a flip or plan: the skipped flower and
-        // drying phases collapse into history at the pin.
         let input = ForecastInput {
             planned_veg_weeks: None,
             actuals: Actuals {
@@ -972,14 +926,12 @@ mod tests {
 
     #[test]
     fn re_forecast_from_flip_is_consistent() {
-        // Without a flip, flower starts after the planned veg.
         let planned = forecast(&base_input());
         let planned_flower = planned
             .iter()
             .find(|w| w.phase == Phase::Flower)
             .expect("flower window");
 
-        // With the flip pinned to that same day, the result matches.
         let pinned = forecast(&ForecastInput {
             actuals: Actuals {
                 flip_day: Some(planned_flower.likely_start),
@@ -995,13 +947,8 @@ mod tests {
         assert_eq!(planned_flower.likely_end, pinned_flower.likely_end);
     }
 
-    // --- Grow-sourced inputs (ticket 02: the grow carries the
-    // photoperiod; no strain record is consulted) ---
-
     #[test]
     fn input_for_unset_photoperiod_is_a_photoperiod_grow() {
-        // An unlabelled photoperiod grow with a 4-week plan: the whole
-        // chain projects on the default windows alone.
         let input = input_for(
             crate::grows::PhotoperiodType::Photoperiod,
             Some(4),
@@ -1013,9 +960,6 @@ mod tests {
         );
         let windows = forecast(&input);
         assert_eq!(windows.len(), 6);
-        // Defaults: germ 3–10 (likely 6), seedling 14–21 (likely 17),
-        // so veg starts at day 23; 4 planned weeks project the flip at
-        // 51 and the default 56–77 flower days follow.
         let flower = &windows[3];
         assert_eq!(flower.phase, Phase::Flower);
         assert_eq!(flower.likely_start, 51);
@@ -1026,8 +970,6 @@ mod tests {
 
     #[test]
     fn input_for_autoflower_projects_the_default_total_window() {
-        // An autoflower grow with no other data finishes 63–77 days
-        // from seed (spec §4.5: ~9–11 weeks), anchored on the age flip.
         let input = input_for(
             crate::grows::PhotoperiodType::Auto,
             None,
@@ -1039,19 +981,13 @@ mod tests {
         assert_eq!(flower.phase, Phase::Flower);
         assert!(flower.actual_start, "autos flip by age");
         assert_eq!(flower.likely_start, super::AUTO_FLIP_DAY);
-        // The seed-to-harvest total lands exactly in the default
-        // window: earliest 63, likely 70, latest 77.
         assert_eq!(flower.earliest_end, 63);
         assert_eq!(flower.likely_end, 70);
         assert_eq!(flower.latest_end, 77);
     }
 
-    // --- Golden tests (spec §13) ---
-
     #[test]
     fn golden_photoperiod_grow() {
-        // A photoperiod grow, 4 veg weeks planned. Defaults: germ 3–10
-        // (likely 6), seedling 14–21 (likely 17).
         let input = input_for(
             crate::grows::PhotoperiodType::Photoperiod,
             Some(4),
@@ -1066,21 +1002,16 @@ mod tests {
                 .unwrap_or_else(|| panic!("{phase:?} window missing"))
         };
 
-        // Germ: day 0, likely end 6 (mid of 3–10).
         assert_eq!(by_phase(Phase::Germination).likely_end, 6);
-        // Seedling: 17 days (mid of 14–21), so veg starts at 6+17=23.
         assert_eq!(by_phase(Phase::Seedling).likely_start, 6);
         assert_eq!(by_phase(Phase::Seedling).likely_end, 23);
-        // Veg: 4 weeks = 28 days → flower starts at 51.
         assert_eq!(by_phase(Phase::Vegetative).likely_start, 23);
         assert_eq!(by_phase(Phase::Vegetative).likely_end, 51);
-        // Flower: default 56–77 days, likely 66 → ends at 117.
         let flower = by_phase(Phase::Flower);
         assert_eq!(flower.likely_start, 51);
         assert_eq!(flower.earliest_end, 51 + 56);
         assert_eq!(flower.likely_end, 51 + 66);
         assert_eq!(flower.latest_end, 51 + 77);
-        // Dry: 7–14 (likely 10) → 127; cure: 14–30 (likely 22) → 149.
         assert_eq!(by_phase(Phase::Drying).likely_start, 117);
         assert_eq!(by_phase(Phase::Drying).likely_end, 127);
         assert_eq!(by_phase(Phase::Curing).likely_start, 127);
@@ -1089,8 +1020,6 @@ mod tests {
 
     #[test]
     fn golden_autoflower_grow() {
-        // An autoflower grow on the default total window: flip at day
-        // 28, harvest inside 63–77 days from seed.
         let input = input_for(
             crate::grows::PhotoperiodType::Auto,
             None,
@@ -1102,10 +1031,7 @@ mod tests {
             .iter()
             .find(|w| w.phase == Phase::Flower)
             .expect("flower window");
-        // Autos flip by age (day 28), flower actual_start is true.
         assert!(flower.actual_start);
-        // The total window lands within the seed-to-harvest default
-        // (63–77 days from seed).
         let harvest = flower.likely_end;
         assert!(
             (63..=77).contains(&harvest),
@@ -1113,11 +1039,8 @@ mod tests {
         );
     }
 
-    // --- Phase day anchoring (grow page rework, ticket 05) ---
-
     #[test]
     fn phase_day_counts_from_the_transition_event() {
-        // Day 0 is the transition day itself (GLOSSARY.md).
         let actuals = Actuals {
             flower_start: Some(30),
             ..Actuals::default()
@@ -1136,9 +1059,6 @@ mod tests {
 
     #[test]
     fn phase_day_anchors_backdated_transitions() {
-        // A pick logged today but dated day 17 keeps its anchor there.
-        // The forecast windows clamp forward to stay contiguous; the
-        // diary truth of when the transition happened stays put.
         let actuals = Actuals {
             flower_start: Some(17),
             ..Actuals::default()
@@ -1148,7 +1068,6 @@ mod tests {
 
     #[test]
     fn phase_day_reads_the_flip_when_no_pick_pinned_flower() {
-        // Photoperiod grows log a flip event, not a flower pin.
         let actuals = Actuals {
             flip_day: Some(10),
             ..Actuals::default()
@@ -1175,7 +1094,6 @@ mod tests {
 
     #[test]
     fn phase_day_never_runs_below_zero() {
-        // Defensive: an anchor after today still reports day 0.
         let actuals = Actuals {
             flower_start: Some(40),
             ..Actuals::default()
@@ -1189,8 +1107,6 @@ mod tests {
             planned_veg_weeks: Some(4),
             ..base_input()
         });
-        // Germ 3–10 (likely 6): the boundary day belongs to the next
-        // phase.
         assert_eq!(phase_at(&windows, 0), Phase::Germination);
         assert_eq!(phase_at(&windows, 5), Phase::Germination);
         assert_eq!(phase_at(&windows, 6), Phase::Seedling);

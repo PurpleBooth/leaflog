@@ -709,9 +709,6 @@ mod tests {
 
     #[test]
     fn the_groups_carry_the_dialog_membership_in_chip_order() {
-        // The quick-add dialog's five headings in order, each listing
-        // its actions in the chip order; Set phase closes Milestones
-        // (D148).
         let membership: [(ActionGroup, &[ActionType]); 5] = [
             (
                 ActionGroup::Watering,

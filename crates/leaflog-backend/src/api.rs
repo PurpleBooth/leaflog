@@ -79,8 +79,6 @@ impl IntoResponse for ApiError {
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         };
-        // The wrapper phrase follows the HA language (D112); the
-        // detail payload stays English.
         let error = catalog::render(self.message(), catalog::current_locale());
         (status, Json(json!({ "error": error }))).into_response()
     }
@@ -96,8 +94,6 @@ impl From<StoreOrNotFound> for ApiError {
 }
 
 impl From<StoreError> for ApiError {
-    // The store's text names SQL and tables (D170); the browser gets a
-    // fixed phrase.
     fn from(error: StoreError) -> Self {
         tracing::error!("store failure answered with a 500: {error}");
         Self::Internal("storage failed".to_owned())
@@ -137,14 +133,11 @@ fn setting_shape_ok(key: &str, value: &Value) -> bool {
         }
         "display_timezone" | "language" | "quiet_hours" => value.is_string(),
         "photo_warn_bytes" | "snapshot_retention_months" => value.as_u64().is_some(),
-        // The band editor sends `{ "min": 25, "max": 45 }`; that is
-        // also the only shape the chart reader parses (parse_soil_band).
         "soil_moisture_band" => {
             matches!(value.as_object(), Some(band) if band.len() == 2
                 && band.get("min").is_some_and(Value::is_number)
                 && band.get("max").is_some_and(Value::is_number))
         }
-        // Unknown keys were rejected by the allow-list above.
         _ => true,
     }
 }

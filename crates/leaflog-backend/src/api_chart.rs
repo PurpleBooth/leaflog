@@ -285,10 +285,6 @@ async fn fetch_role_series(
     hours: u32,
     now: &str,
 ) -> Vec<SourceSeries> {
-    // The roles' history requests are independent: a slow or timing-out
-    // HA must not make the chart wait once per role. The grow's
-    // dead-light stance (D159) rides along for the light role's
-    // binary staircase; other roles parse numerically regardless.
     let stance = loaded.grow.light_unavailable_as_off;
     futures_util::future::join_all(loaded.roles.iter().map(|(role, points)| async {
         let mut ha_points = Vec::new();
@@ -385,10 +381,6 @@ async fn grow_history(
         .ok_or_else(|| ApiError::BadRequest("window must be day, week, month or run".to_owned()))?;
     let tz = crate::app::canonical_timezone(&state).await;
 
-    // Every chart shares the light timeline: the stepped bands read
-    // it directly, and every chart draws its Day/Night strip from it
-    // (D198). The timeline resolves after the series: its window is
-    // the series' own.
     let sources = role.spec().sources;
     let id_for_db = id.clone();
     let loaded = state
@@ -396,9 +388,6 @@ async fn grow_history(
         .with(move |conn| load_grow_db(conn, &id_for_db, sources, role))
         .await?;
 
-    // HA history per bound entity (never the token itself). A failure
-    // degrades the chart to snapshot-only points instead of surfacing
-    // an error wall (the Dead binding rule).
     let now = crate::db::now_rfc3339();
     let span_hours = match window {
         ChartWindow::Run => {
@@ -413,23 +402,15 @@ async fn grow_history(
     };
     let hours = u32::try_from(span_hours)
         .map_err(|_| ApiError::BadRequest("window must be day, week, month or run".to_owned()))?;
-    // The charted role's series, its Reference reading and the light
-    // staircase fetch concurrently: three HA round trips never queue.
     let (fetched, reference_series, staircase) = tokio::join!(
         fetch_role_series(&state, &loaded, hours, &now),
         fetch_reference_series(&state, &loaded, role, hours, &now),
         fetch_light_staircase(&state, &loaded, hours, &now),
     );
-    // The humidity band solves at the temperature series' points —
-    // its second source — pulled off before the reduce consumes the
-    // fetched series.
     let humidity_band_points = fetched
         .get(1)
         .map_or_else(Vec::new, |source| series_points(&source.series));
 
-    // Pair roles carry [input, runoff]: the input side decides the
-    // no-data state. The humidity chart's degraded/bound state rides
-    // on its own role; the temperature series only feeds the band.
     let ReducedSeries {
         series,
         compare,
@@ -437,14 +418,8 @@ async fn grow_history(
         bound,
     } = reduce_response(role, fetched, &now, span_hours);
 
-    // The windows are the one Phase lookup (D189): projected to
-    // boundaries once, every band below reads the same list.
     let spans: Vec<PhaseSpan> = phase_spans(&loaded.grow.started_on, &tz, &loaded.windows);
 
-    // The light-state timeline: the bound light entity's real history
-    // wins wherever it has readings; the Light Cycle schedule fills
-    // the gaps (and the whole window when unbound). Every chart needs
-    // it — the stepped bands and the Day/Night strip alike.
     let light = resolve_light_timeline(
         &staircase,
         &loaded.grow,
@@ -455,10 +430,6 @@ async fn grow_history(
     )
     .unwrap_or_default();
 
-    // The humidity band solves at the temperature series' points;
-    // every other role's band input is its own series (the VPD
-    // corridor ignores the mean, and the temperature closure below
-    // ignores it too — the points still anchor the segments).
     let band_points = if role == Role::Humidity {
         humidity_band_points
     } else {
@@ -475,16 +446,9 @@ async fn grow_history(
         loaded.soil_band,
     );
 
-    // The log-event markers come from the action log, not the sensor
-    // stores, so they load in their own small pass after the chart
-    // pass — same window, same `now`.
     let from = chart::window_from_hours(&now, span_hours).unwrap_or_default();
     let markers = history_markers(&state.db, &id, role, &from, &now).await?;
 
-    // The main line is the window-scaled mean of the raw series
-    // (D197), computed here where the series are merged; the
-    // Reference reading gets the same smoothing and rides along only
-    // when it has data in the window.
     let mean = mean_series(role, &series, window);
     let compare_mean = compare
         .as_ref()
@@ -575,7 +539,6 @@ mod tests {
             assert!((point.value - celsius).abs() < 1e-9);
         }
         assert_eq!(points[0].at, "2026-11-08T10:00:00Z");
-        // Other roles keep the raw number whatever the unit says.
         let humidity = ha_history_points(
             Role::Humidity,
             &[point(
@@ -599,9 +562,7 @@ mod tests {
         assert_eq!(parse_value(Role::Light, "on", false), Some(1.0));
         assert_eq!(parse_value(Role::Light, "OFF", false), Some(0.0));
         assert_eq!(parse_value(Role::Light, "unavailable", false), None);
-        // Numeric light states (a dimmer's percentage) still parse.
         assert_eq!(parse_value(Role::Light, "42", false), Some(42.0));
-        // Other roles stay strictly numeric.
         assert_eq!(parse_value(Role::Temperature, "on", false), None);
     }
 
@@ -616,12 +577,9 @@ mod tests {
         // off, spec §4.2).
         assert_eq!(parse_value(Role::Light, "unavailable", true), Some(0.0));
         assert_eq!(parse_value(Role::Light, "unknown", true), Some(0.0));
-        // The stance never rewrites a live reading.
         assert_eq!(parse_value(Role::Light, "on", true), Some(1.0));
         assert_eq!(parse_value(Role::Light, "OFF", true), Some(0.0));
         assert_eq!(parse_value(Role::Light, "42", true), Some(42.0));
-        // And it stays a light-role rule: other roles never gain a
-        // dead-as-zero read.
         assert_eq!(parse_value(Role::Temperature, "unavailable", true), None);
         assert_eq!(parse_value(Role::Humidity, "unknown", true), None);
     }
@@ -633,16 +591,12 @@ mod tests {
             point("2026-11-08T14:00:00Z", Reading::Unavailable, None),
             point("2026-11-08T20:00:00Z", Reading::Binary(true), None),
         ];
-        // Stance off: the dead stretch is simply missing (a held
-        // staircase — today's behaviour).
         let off = ha_history_points(Role::Light, &history, false);
         assert_eq!(off.len(), 2);
-        // Stance on: the dead stretch is dark.
         let stance = ha_history_points(Role::Light, &history, true);
         assert_eq!(stance.len(), 3);
         assert_eq!(stance[1].value, 0.0);
         assert_eq!(stance[1].at, "2026-11-08T14:00:00Z");
-        // The stance never turns another role's history into points.
         assert_eq!(
             ha_history_points(Role::Temperature, &history, true),
             Vec::new()
@@ -656,8 +610,6 @@ mod tests {
             parse_soil_band(&json!({"min": 25.0, "max": 45.0})),
             Some((25.0, 45.0))
         );
-        // Out of range, inverted, null (the reset value) and garbage
-        // all fall back to the sourced default.
         assert_eq!(parse_soil_band(&json!({"min": 45.0, "max": 25.0})), None);
         assert_eq!(parse_soil_band(&json!({"min": -1.0, "max": 45.0})), None);
         assert_eq!(parse_soil_band(&json!(null)), None);

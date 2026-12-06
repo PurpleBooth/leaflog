@@ -76,7 +76,6 @@ fn legacy_database(path: &std::path::Path) {
 async fn boot_applies_pending_migrations() {
     let temp = TempDb::new("pending");
     let path = temp.path();
-    // A database the old binary left at version 3.
     legacy_database(&path);
 
     let db = Db::open(&path).expect("boot opens and migrates");
@@ -98,8 +97,6 @@ async fn legacy_history_is_adopted_and_the_old_table_dropped() {
 
     let db = Db::open(&path).expect("adopting open");
     db.with(|conn| -> Result<(), StoreError> {
-        // Adoption rewrote the history with the embedded names and
-        // checksums for V1..V3 and refinery then applied the rest.
         let legacy: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')",
             [],
@@ -117,7 +114,6 @@ async fn legacy_history_is_adopted_and_the_old_table_dropped() {
     .await
     .expect("adoption checks");
 
-    // Data written before the upgrade survives adoption.
     db.with(|conn| -> Result<(), StoreError> {
         conn.execute(
             "INSERT INTO settings (key, value, updated_at) VALUES ('adopted', '1', 'x')",
@@ -279,8 +275,6 @@ async fn partially_adopted_history_is_completed() {
     let temp = TempDb::new("interrupted");
     let path = temp.path();
     legacy_database(&path);
-    // Simulate an adoption interrupted after marking but before the
-    // legacy drop: refinery table at 3, legacy table still present.
     let mut conn = Connection::open(&path).expect("adopt connection");
     conn.pragma_update(None, "foreign_keys", "ON")
         .expect("pragmas");
@@ -388,8 +382,6 @@ fn catalogue_trim_recategorizes_prunes_and_parks() {
             )
             .expect("tray existence");
         assert!(!tray, "the bundled trim-tray row is removed");
-        // The space kept its reference to the recategorized filter and
-        // lost (by cascade) the reference to the removed tray.
         let refs: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM grow_space_equipment WHERE grow_space_id = 'sp-1'",
@@ -417,7 +409,6 @@ async fn v14_adds_grow_columns_without_touching_existing_grows() {
             .set_target(Target::Version(13))
             .run(&mut conn)
             .expect("apply through V13");
-        // A grow written by the pre-strip binary: no V14 columns.
         conn.execute_batch(
             "INSERT INTO grow (id, name, strain_id, substrate, started_on,
                  status, notes, created_at, updated_at)
@@ -443,9 +434,6 @@ async fn v14_adds_grow_columns_without_touching_existing_grows() {
     assert_eq!(v14.name, "grow_strain_lamp_fields");
 
     db.with(|conn| -> Result<(), StoreError> {
-        // The old row still loads, keeps its old values, and reads the
-        // defaults for every new field (D075 defaults: empty label,
-        // photoperiod, average tolerances, unset watts, dimmable).
         let grow =
             store::grows::get(conn, "01GROWPRESTRIP00000000").expect("pre-strip grow still loads");
         assert_eq!(grow.name, "Pre-strip run");
@@ -572,9 +560,6 @@ async fn dropping_the_strain_catalogue_backfills_label_and_photoperiod() {
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("pragmas");
         db::embedded::migrations::runner()
-            // V16 (spaces and equipment) is ticket 04's drop; absent in
-            // this tree it simply leaves the fixture one version
-            // earlier — the assertions are about the state after V17.
             .set_target(Target::Version(16))
             .run(&mut conn)
             .expect("apply through the last pre-drop migration");
@@ -654,9 +639,6 @@ async fn dropping_the_strain_catalogue_backfills_label_and_photoperiod() {
         )?;
         assert!(!has_strain_column, "grow loses its strain_id column");
 
-        // Linked grows carry the derived label and photoperiod; the
-        // never-linked grow stays unlabelled; the grower's own values
-        // were kept.
         let linked = store::grows::get(conn, "01GROWLINKEDNL00000000").expect("linked grow");
         assert_eq!(linked.name, "NL run");
         assert_eq!(linked.strain_label, "Northern Lights");
@@ -676,13 +658,10 @@ async fn dropping_the_strain_catalogue_backfills_label_and_photoperiod() {
             "user toggle is kept"
         );
 
-        // Tolerances were never derived from the catalogue: the unset
-        // columns read back as Average (the D075 default).
         assert_eq!(linked.heat_tolerance, Tolerance::Average);
         assert_eq!(linked.cold_tolerance, Tolerance::Average);
         assert_eq!(linked.light_tolerance, Tolerance::Average);
 
-        // The grow row and its children survive the rebuild.
         let plants: i64 = conn.query_row(
             "SELECT COUNT(*) FROM plant WHERE grow_id = '01GROWLINKEDNL00000000'",
             [],
@@ -690,8 +669,6 @@ async fn dropping_the_strain_catalogue_backfills_label_and_photoperiod() {
         )?;
         assert_eq!(plants, 1, "the grow's plants survive the drop");
 
-        // The store still writes and reads grows afterwards, without a
-        // strain reference.
         let created = store::grows::create(
             conn,
             &GrowInput {
@@ -786,8 +763,6 @@ async fn dropping_the_seed_bank_loses_tables_and_the_grow_column() {
         )?;
         assert!(!has_batch_column, "grow loses its seed_batch_id column");
 
-        // The grow row survives the drop with its data, and its child
-        // rows stay attached.
         let (name, substrate): (String, String) = conn.query_row(
             "SELECT name, substrate FROM grow WHERE id = 'g-1'",
             [],
@@ -802,9 +777,6 @@ async fn dropping_the_seed_bank_loses_tables_and_the_grow_column() {
         )?;
         assert_eq!(plants, 1, "the grow's plants survive the rebuild");
 
-        // The store still writes and reads grows afterwards — a fresh
-        // create carrying the V14 strain/lamp fields, and a full
-        // listing.
         let created = store::grows::create(
             conn,
             &GrowInput {
@@ -917,9 +889,6 @@ async fn dropping_spaces_and_equipment_loses_tables_and_the_grow_column() {
         )?;
         assert!(!has_space_column, "grow loses its grow_space_id column");
 
-        // The grow row survives the drop with its data, and its child
-        // rows stay attached — plants, and the sensor bindings the
-        // live tiles, charts and auto-log run on.
         let (name, substrate, label): (String, String, String) = conn.query_row(
             "SELECT name, substrate, COALESCE(strain_label, '') FROM grow WHERE id = 'g-1'",
             [],
@@ -945,8 +914,6 @@ async fn dropping_spaces_and_equipment_loses_tables_and_the_grow_column() {
             "the grow's sensor bindings survive the drop"
         );
 
-        // The store still writes and reads grows afterwards — a fresh
-        // create, and a full listing.
         let created = store::grows::create(
             conn,
             &GrowInput {

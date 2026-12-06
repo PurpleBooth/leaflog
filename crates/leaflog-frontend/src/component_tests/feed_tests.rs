@@ -1,5 +1,3 @@
-// Component tests for the feeding section (D139): the quiet row, the
-// pending card (D130) and the fitted grid with the this-week card.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen_test::*;
@@ -17,8 +15,6 @@ fn schedule_json() -> String {
     r#"{"id":"s1","name":"BioBizz","source":null,"flower_weeks":4,"products":[],"created_at":"2026-11-01T10:00:00Z","updated_at":"2026-11-01T10:00:00Z"}"#.to_string()
 }
 
-// A short plan: one veg dose, one flower-week dose due today, and the
-// protected WATER tail far ahead.
 fn plan_json() -> String {
     r#"{"schedule_id":"s1","schedule_name":"BioBizz","flower_weeks":4,"fitted_at":"2026-11-01T10:00:00Z","days":[
         {"grow_day":5,"phase":"Veg","week":null,"doses":[{"name":"Bio Grow","unit":"ml_per_l","group":"","note":null,"dose":{"min":2000,"max":4000}}]},
@@ -99,7 +95,6 @@ async fn feed_section_pending_card_when_unforecast() {
         (404, String::new())
     });
     let mount = section("g1");
-    // D130: assigned but no forecast flower window → pending card.
     wait_text(&mount, "The plan appears once").await;
     let text = mount.text();
     assert!(text.contains("BioBizz"), "schedule name: {text:?}");
@@ -131,16 +126,10 @@ async fn feed_section_fitted_grid_with_data() {
     let table_text = table.text_content().unwrap_or_default();
     assert!(table_text.contains("Bio Grow"), "veg row: {table_text:?}");
     assert!(table_text.contains("WK 3"), "week columns: {table_text:?}");
-    // The current week's column is marked.
     let marked = mount.q_all("th.bg-primary\\/10").len();
     assert_eq!(marked, 1, "exactly one marked column");
 }
 
-// The feeding section must not size its grid track to the fitted
-// table's max-content: an implicit auto track pans the whole page on
-// a phone. The cards shrink (daisyUI card is a flex column, so its
-// items need min-w-0) and the table scrolls inside the card with the
-// product column pinned (D143).
 #[wasm_bindgen_test]
 async fn feed_section_layout_containment_and_this_week_metrics() {
     fresh_environment();
@@ -155,7 +144,6 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
     });
     let mount = section("g1");
     wait_text(&mount, "This week").await;
-    // Explicit single track capped at the container width.
     let section_grid = mount
         .q("div.grid.grid-cols-\\[minmax\\(0\\,1fr\\)\\]")
         .expect("section grid with capped track");
@@ -164,23 +152,18 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
         "track classes: {:?}",
         classes(&section_grid)
     );
-    // Both cards are shrinkable flex items.
     let cards = mount.q_all("div.card.min-w-0");
     assert_eq!(cards.len(), 2, "both feed cards shrinkable");
-    // The table wrapper scrolls instead of stretching the card.
     let wrapper = mount
         .q("div.min-w-0.overflow-x-auto")
         .expect("scroll wrapper");
     assert!(classes(&wrapper).contains("min-w-0"), "wrapper classes");
-    // Product column pinned while dose columns scroll.
     let sticky = mount.q_all("th.sticky.left-0");
     assert!(
         sticky.len() >= 2,
         "header and body product columns sticky: {}",
         sticky.len()
     );
-    // Prototype This-Week metrics: column gap and a dashed rule per
-    // product row, so a dose reads inside its own cell (D143).
     let list = mount
         .q("ol.grid.gap-x-6")
         .expect("this-week list with prototype gap");
@@ -289,8 +272,6 @@ async fn feed_section_error_banner_on_plan_failure() {
     );
 }
 
-// Sanity on the quiet-row fallback types: a schedule without an id
-// still renders the pending card with its (empty) href.
 #[wasm_bindgen_test]
 async fn feed_schedule_deserializes_minimal() {
     fresh_environment();

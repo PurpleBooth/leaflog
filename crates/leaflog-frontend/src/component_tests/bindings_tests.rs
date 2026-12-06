@@ -46,13 +46,10 @@ async fn entity_bindings_render_the_seven_role_pickers() {
             move || view! { <crate::bindings::EntityBindings grow_id="g1".to_string() bindings_epoch=epoch /> },
         )
     });
-    // 7 roles, each picker starts unbound once the fetch lands.
     wait_for(|| role_selects(&mount).len() == 7).await;
     for select in role_selects(&mount) {
         assert_eq!(select.value(), "", "all pickers start unbound");
     }
-    // textContent concatenates without spaces, so match the words
-    // individually.
     let text = mount.text();
     assert!(
         text.contains("Entity"),
@@ -121,7 +118,6 @@ async fn entity_bindings_change_puts_the_whole_map_and_bumps_the_epoch() {
             .is_some_and(|s| s.value() == "sensor.tent_temp")
     })
     .await;
-    // Bind humidity via the second picker.
     let second = &role_selects(&mount)[1];
     second.set_value("sensor.tent_hum");
     fire_change(second);
@@ -141,7 +137,6 @@ async fn entity_bindings_change_puts_the_whole_map_and_bumps_the_epoch() {
         "new binding added: {}",
         put.body
     );
-    // No error alert after a successful save.
     assert!(mount.q("[role='alert']").is_none());
 }
 
@@ -200,8 +195,6 @@ async fn entity_bindings_fetch_failure_shows_the_error_banner() {
         )
     });
     wait_for(|| mount.q("[role='alert']").is_some()).await;
-    // A non-JSON error body maps to the status-only message (the raw
-    // backend text never enters the DOM, D121).
     assert!(
         mount.text().contains("500"),
         "failure text reaches the alert"
@@ -261,8 +254,6 @@ async fn entity_bindings_show_the_stance_toggle_only_with_a_light_binding() {
         "no light bound: the stance toggle stays hidden"
     );
 
-    // Re-render with a bound light: the toggle appears, reflecting the
-    // grow's stored stance.
     fresh_environment();
     let _stub = FetchStub::new(|method, url, _body| match (method, url) {
         ("GET", u) if u.ends_with("/bindings") => (
@@ -374,16 +365,12 @@ async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
             move || view! { <crate::bindings::EntityBindings grow_id="g1".to_string() bindings_epoch=epoch /> },
         )
     });
-    // Both fetches landed: the bound tent entity shows, and the
-    // entity list offers the two sensors.
     wait_for(|| {
         role_selects(&mount)
             .first()
             .is_some_and(|s| s.value() == "sensor.tent_temp" && s.options().length() == 3)
     })
     .await;
-    // One Reference reading picker per charted role, each starting
-    // unbound, each labelled by the catalogue.
     let pickers = reference_selects(&mount);
     assert_eq!(pickers.len(), 4, "a reference picker per charted role");
     assert!(pickers.iter().all(|s| s.value().is_empty()));
@@ -392,7 +379,6 @@ async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
         "the picker family is labelled: {:?}",
         mount.text().get(..300).unwrap_or(&mount.text())
     );
-    // The tent's own entity is never offered as its reference.
     let first = &pickers[0];
     let options = first.options();
     assert_eq!(options.length(), 2, "unbound + the one other entity");
@@ -424,7 +410,6 @@ async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
     );
     drop(mount);
 
-    // A stored reference shows as the picker's value.
     fresh_environment();
     let _stub = bindings_stub(
         r#"{"bindings":{"temperature":"sensor.tent_temp"},"references":{"temperature":"sensor.tent_hum"}}"#,
@@ -436,7 +421,6 @@ async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
         )
     });
     wait_for(|| reference_selects(&mount)[0].value() == "sensor.tent_hum").await;
-    // The unbound choice clears it.
     let first = &reference_selects(&mount)[0];
     first.set_value("");
     fire_change(first);

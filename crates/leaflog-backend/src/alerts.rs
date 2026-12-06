@@ -190,8 +190,6 @@ pub async fn evaluate<S: std::hash::BuildHasher>(
     if !pass.enabled {
         return Ok(());
     }
-    // The notification language follows the HA config language
-    // (D112); kinds and grow names stay English inside the template.
     let locale = Locale::from_language(bridge.cached_language().as_deref());
     let title = catalog::render(Message::EnvAlertTitle, locale);
     let wall_minutes = leaflog_core::tz::local_wall_minutes_now(&pass.tz);
@@ -333,7 +331,6 @@ mod tests {
         assert!(!should_send(None, now, night, Some(23 * 60)));
         assert!(!should_send(None, now, night, Some(2 * 60)));
         assert!(should_send(None, now, night, Some(12 * 60)));
-        // Unknown wall clock never blocks.
         assert!(should_send(None, now, night, None));
     }
 

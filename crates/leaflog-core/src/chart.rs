@@ -267,8 +267,6 @@ pub fn merge_series_span(
     };
     let to_epoch = parse_epoch(now).unwrap_or(from_epoch);
 
-    // (epoch, preference, point): snapshots win exact ties, so they
-    // sort first (lower rank) and dedup keeps them.
     let mut ordered: Vec<(i64, u8, SeriesPoint)> = Vec::new();
     for (batch, source, rank) in [
         (ha, PointSource::Ha, 1_u8),
@@ -328,8 +326,6 @@ pub fn build_bands(
 
     let mut bands = Vec::new();
     for (index, span) in sorted.iter().enumerate() {
-        // A span ends where the next begins; the last runs to the
-        // window end.
         let span_end = sorted.get(index + 1).map_or(to_epoch, |next| next.start);
         let segment_start = span.start.max(from_epoch);
         let segment_end = span_end.min(to_epoch);
@@ -539,7 +535,6 @@ mod tests {
 
     #[test]
     fn window_start_is_exactly_n_hours_before_now() {
-        // Worked example: 2026-11-16T12:00Z minus 24 h is 2026-11-15T12:00Z.
         let from = window_from(NOW, ChartWindow::Day).unwrap();
         assert_eq!(parse_epoch(&from), parse_epoch("2026-11-15T12:00:00Z"));
         let week = window_from(NOW, ChartWindow::Week).unwrap();
@@ -615,7 +610,6 @@ mod tests {
         );
         assert_eq!(series.points[0].source, PointSource::Ha);
         assert_eq!(series.points[1].source, PointSource::Snapshot);
-        // Window edges echo back for the chart's x scale.
         assert_eq!(
             parse_epoch(&series.from),
             parse_epoch("2026-11-15T12:00:00Z")
@@ -625,12 +619,11 @@ mod tests {
 
     #[test]
     fn merge_drops_points_outside_the_window() {
-        // Rolling window is [now − 24 h, now]: both edges inclusive.
         let ha = [
-            point("2026-11-15T12:00:00Z", 20.0), // exactly from: kept
-            point("2026-11-16T12:00:00Z", 24.0), // exactly to: kept
-            point("2026-11-15T11:59:59Z", 19.0), // one second early: dropped
-            point("2026-11-16T12:00:01Z", 25.0), // one second late: dropped
+            point("2026-11-15T12:00:00Z", 20.0),
+            point("2026-11-16T12:00:00Z", 24.0),
+            point("2026-11-15T11:59:59Z", 19.0),
+            point("2026-11-16T12:00:01Z", 25.0),
         ];
         let series = merge_series(NOW, ChartWindow::Day, &ha, &[]);
         let values: Vec<f64> = series.points.iter().map(|p| p.value).collect();
@@ -666,8 +659,6 @@ mod tests {
         assert_eq!(series.points, Vec::new());
     }
 
-    // --- band corridor ---
-
     fn span(start: &str, phase: Phase) -> PhaseSpan {
         PhaseSpan {
             start: parse_epoch(start).expect("a test instant"),
@@ -690,9 +681,6 @@ mod tests {
         };
         let bands = build_bands(from, to, &[], &spans, corridor);
         assert_eq!(bands.len(), 2);
-        // The vegetative band is clipped to the window start; the
-        // flower band starts exactly at the boundary and runs to the
-        // window end. Segments butt-join with no gap.
         assert_eq!(parse_epoch(&bands[0].start), parse_epoch(from));
         assert_eq!(
             parse_epoch(&bands[0].end),
@@ -725,7 +713,6 @@ mod tests {
 
     #[test]
     fn bands_ignore_spans_that_never_overlap_the_window() {
-        // A span starting after the window end contributes nothing.
         let spans = [span("2026-12-01T00:00:00Z", Phase::Curing)];
         let bands = build_bands(
             "2026-11-12T00:00:00Z",
@@ -811,21 +798,12 @@ mod tests {
             3,
             "even the zero-length segment keeps its corridor"
         );
-        // Vegetative mean (24 + 26 + 22) / 3 = 24: the pre-window
-        // point (12.0) and the post-segment point (26.0 at +1 h past
-        // the flower edge) stay out of it.
         assert_eq!((bands[0].min, bands[0].max), (22.0, 26.0));
-        // Flower mean (22 + 26) / 2 = 24 — the edge point counts for
-        // both segments it borders.
         assert_eq!((bands[1].min, bands[1].max), (23.0, 25.0));
-        // The zero-length curing band at the window end keeps its
-        // static corridor even though no reading falls inside it.
         assert_eq!(bands[2].phase, Phase::Curing);
         assert_eq!(bands[2].start, bands[2].end);
         assert_eq!((bands[2].min, bands[2].max), (5.0, 9.0));
     }
-
-    // ── Log-event markers (ticket 5a8eb6a) ──────────────────────────
 
     fn entry(
         action_type: crate::actions::ActionType,
@@ -859,8 +837,6 @@ mod tests {
             entry(ActionType::Transplant, "not-a-time"),
         ];
         let markers = event_markers(Role::SoilMoisture, "2026-11-15T12:00:00Z", NOW, &entries);
-        // Ascending, window ends inclusive, notes and unparseable
-        // timestamps dropped.
         assert_eq!(
             markers,
             vec![
@@ -936,8 +912,8 @@ mod vpd_derive_tests {
             ChartWindow::Day,
             &[
                 point("2026-11-15T18:00:00Z", 24.0),
-                point("2026-11-15T18:10:00Z", 25.0), // pairs with 18:08 RH
-                point("2026-11-15T18:20:00Z", 26.0), // no RH within 5 min: dropped
+                point("2026-11-15T18:10:00Z", 25.0),
+                point("2026-11-15T18:20:00Z", 26.0),
             ],
             &[],
         );
@@ -945,7 +921,7 @@ mod vpd_derive_tests {
             NOW,
             ChartWindow::Day,
             &[
-                point("2026-11-15T17:56:00Z", 60.0), // 4 min from 18:00: pairs
+                point("2026-11-15T17:56:00Z", 60.0),
                 point("2026-11-15T18:08:00Z", 50.0),
             ],
             &[],
@@ -962,7 +938,6 @@ mod vpd_derive_tests {
 
     #[test]
     fn vpd_is_zero_at_saturation() {
-        // 100 % RH with a zero leaf offset saturates the air: VPD 0.
         let temp_series = merge_series(
             NOW,
             ChartWindow::Day,
@@ -979,10 +954,6 @@ mod vpd_derive_tests {
         assert_eq!(derived.points.len(), 1);
         assert_eq!(derived.points[0].value, 0.0);
 
-        // With a negative leaf offset the raw difference goes below
-        // zero (the leaf's saturation pressure sits under the air's
-        // actual vapour pressure); the derivation clamps at zero so no
-        // consumer can see a negative VPD.
         let offsets = [
             crate::env::DEFAULT_LEAF_OFFSET_C,
             crate::env::NIGHT_LEAF_OFFSET_C,
@@ -1023,9 +994,6 @@ mod vpd_derive_tests {
 
     #[test]
     fn merge_series_span_windows_arbitrary_hour_spans() {
-        // The 72 h observed-reality window (D102): a point 71 h old
-        // stays, one 73 h old drops, windowed on the span, not a
-        // ChartWindow variant.
         let kept = merge_series_span(NOW, 72, &[point("2026-11-13T13:00:00Z", 1.0)], &[]);
         assert_eq!(kept.points.len(), 1);
         let dropped = merge_series_span(NOW, 72, &[point("2026-11-13T11:00:00Z", 1.0)], &[]);

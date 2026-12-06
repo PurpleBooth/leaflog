@@ -26,7 +26,6 @@ pub enum SeedError {
 ///
 /// Returns a [`SeedError`] when the inserts fail.
 pub async fn seed_feed_presets(db: &Db) -> Result<(), SeedError> {
-    // Substrate profiles.
     let profiles = db.with(store::feeds::profile_count).await?;
     if profiles == 0 {
         let presets = leaflog_core::feed::substrate_presets();
@@ -53,15 +52,11 @@ mod tests {
         seed_feed_presets(&db).await?;
         let profiles = profile_count(&db).await?;
         assert!(profiles >= 3, "soil, coco and hydro profiles seeded");
-        // A second pass is a no-op (only an empty table is filled).
         seed_feed_presets(&db).await?;
         assert_eq!(profile_count(&db).await?, profiles, "no duplication");
         Ok(())
     }
 
-    // Provenance note: the presets are generated from the §5.3
-    // substrate science presets, not third-party records — their
-    // `source` column names the derivation, asserted here once.
     #[tokio::test]
     async fn seeded_presets_carry_their_source() -> Result<(), SeedError> {
         let db = Db::open_in_memory()?;

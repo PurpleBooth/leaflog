@@ -243,9 +243,6 @@ impl EntryDraft {
                         failed = true;
                     }
                 }
-                // A failed upload leaves the entry with its error surfaced:
-                // the photo can be re-uploaded from the gallery, not
-                // silently lost with the entry.
                 if !failed {
                     entry.chip.set(None);
                     entry.photo_files.set(Vec::new());
@@ -291,8 +288,6 @@ impl EntryDraft {
         let machine = *self;
         let entry_id = entry.id;
         spawn_local(async move {
-            // The delete endpoint is global (api/actions/{id}); the
-            // grow-scoped route only lists and creates.
             match api::delete(&format!("api/actions/{entry_id}")).await {
                 Ok(()) => {
                     machine.error.set(None);
@@ -332,9 +327,6 @@ impl EntryDraft {
         let machine = *self;
         spawn_local(async move {
             let (_, input) = record.payload;
-            // Undo re-POSTs the captured payload; the backend mints a new id
-            // and re-derives phase and grow day from the same occurred_at
-            // (D126 — ids are internal).
             match api::post::<ActionInput, ActionEntry>(
                 &format!("api/grows/{grow_id}/actions"),
                 &input,

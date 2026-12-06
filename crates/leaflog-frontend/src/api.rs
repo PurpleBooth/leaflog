@@ -220,8 +220,6 @@ fn json_body<T: Serialize>(builder: RequestBuilder, body: &T) -> Request {
 /// decoding the JSON `error` field when the status is not a success.
 async fn check(result: Result<Response, gloo_net::Error>) -> Result<Response, ApiFailure> {
     let response = result.map_err(|error| {
-        // Transport failures are invisible in the UI's error buckets;
-        // mirror them to the devtools console (D158).
         warn!("api request failed: {error}");
         ApiFailure {
             status: 0,

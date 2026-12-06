@@ -340,8 +340,6 @@ async fn story_groups_notes_photos_and_paginates_whole_days() {
         .unwrap();
     assert_eq!(third["days"].as_array().unwrap().len(), 0);
     assert_eq!(third["before"], Value::Null);
-    // The photo calendar is window-independent: even a window that
-    // holds no photo day reports every photo date across the grow.
     let fourth: Value = client
         .get(format!("{base}/api/grows/{id}/story?before=2026-10-15"))
         .send()
@@ -646,7 +644,6 @@ async fn grow_plant_round_trip() {
     assert_eq!(plants.len(), 1);
     assert_eq!(plants[0]["name"], "NL #1");
 
-    // Bad start date is rejected.
     let mut bad = grow_payload("Bad");
     bad["started_on"] = json!("01.10.2026");
     let response = client
@@ -657,7 +654,6 @@ async fn grow_plant_round_trip() {
         .unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
 
-    // Delete plant then grow.
     client
         .delete(format!(
             "{base}/api/plants/{}",
@@ -699,8 +695,6 @@ async fn grow_round_trips_strain_and_lamp_fields() {
     let id = created["id"].as_str().unwrap().to_owned();
     assert_strain_lamp_fields(&created, &fields);
 
-    // The edit flips every field (autoflower → photoperiod, the
-    // tolerance levels each move, watts set and cleared differently).
     let mut update = payload.clone();
     update["name"] = json!("Labelled run v2");
     update["strain_label"] = json!("Moby Dick");
@@ -721,7 +715,6 @@ async fn grow_round_trips_strain_and_lamp_fields() {
         .unwrap();
     assert_strain_lamp_fields(&updated, &update);
 
-    // A fresh read sees the persisted values, not just the echo.
     let fetched: Value = client
         .get(format!("{base}/api/grows/{id}"))
         .send()
@@ -762,8 +755,6 @@ async fn grow_defaults_strain_and_lamp_fields_when_omitted() {
     });
     assert_strain_lamp_fields(&created, &defaults);
 
-    // A full replace that omits the fields resets to the defaults too
-    // (PUT is a full update, like every other grow field).
     let mut update = grow_payload("Plain run v2");
     update["strain_label"] = json!("should be replaced");
     let _ = client
@@ -826,8 +817,6 @@ async fn action_log_derives_phase_and_day() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // Day 3: germination — the chips follow the forecast windows
-    // (D171), whose germination window runs to day 6.
     let entry: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("water", "2026-10-04T10:00:00Z"))
@@ -840,7 +829,6 @@ async fn action_log_derives_phase_and_day() {
     assert_eq!(entry["grow_day"], 3);
     assert_eq!(entry["phase"], "germination");
 
-    // Day 30: still vegetative without a flip.
     let entry: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("measurement", "2026-10-31T10:00:00Z"))
@@ -853,7 +841,6 @@ async fn action_log_derives_phase_and_day() {
     assert_eq!(entry["grow_day"], 30);
     assert_eq!(entry["phase"], "vegetative");
 
-    // The flip on day 31: its own entry is already "flower".
     let flip: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("flip", "2026-11-01T12:00:00Z"))
@@ -866,7 +853,6 @@ async fn action_log_derives_phase_and_day() {
     assert_eq!(flip["grow_day"], 31);
     assert_eq!(flip["phase"], "flower");
 
-    // Day 45: flower now that the flip is in the past.
     let mut feed = action_payload("feed", "2026-11-15T10:00:00Z");
     feed["details"] = json!({
         "volume_ml": 1000.0,
@@ -887,7 +873,6 @@ async fn action_log_derives_phase_and_day() {
     assert_eq!(entry["phase"], "flower");
     assert_eq!(entry["details"]["input_ec_us"], 1200);
 
-    // Harvest: its own entry flips to drying.
     let harvest: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("harvest", "2026-11-20T10:00:00Z"))
@@ -899,7 +884,6 @@ async fn action_log_derives_phase_and_day() {
         .unwrap();
     assert_eq!(harvest["phase"], "drying");
 
-    // Filter by type.
     let waters: Vec<Value> = client
         .get(format!("{base}/api/grows/{id}/actions?kind=water"))
         .send()
@@ -910,7 +894,6 @@ async fn action_log_derives_phase_and_day() {
         .unwrap();
     assert_eq!(waters.len(), 1);
 
-    // Invalid pH rejected.
     let mut bad = action_payload("water", "2026-11-16T10:00:00Z");
     bad["details"] = json!({ "input_ph": 22.0 });
     let response = client
@@ -980,7 +963,6 @@ async fn update_retyping_to_flip_rederives_phase() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // Day 39 note: vegetative, no flip in the log.
     let note: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("note", "2026-11-09T10:00:00Z"))
@@ -992,7 +974,6 @@ async fn update_retyping_to_flip_rederives_phase() {
         .unwrap();
     let action_id = note["id"].as_str().unwrap().to_owned();
 
-    // Re-type the same entry into a flip, same occurred_at.
     let response = client
         .put(format!("{base}/api/actions/{action_id}"))
         .json(&action_payload("flip", "2026-11-09T10:00:00Z"))
@@ -1055,8 +1036,6 @@ async fn update_retyping_to_flip_refits_the_feed_plan() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // A day-39 note: no flip in the log and no planned veg weeks, so
-    // the veg phase is open-ended and the fit refuses — no plan.
     let note: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("note", "2026-11-09T10:00:00Z"))
@@ -1081,7 +1060,6 @@ async fn update_retyping_to_flip_refits_the_feed_plan() {
         "no flip and no planned veg weeks: open-ended veg fits nothing"
     );
 
-    // Re-type the note into a flip through the edit path.
     let response = client
         .put(format!("{base}/api/actions/{action_id}"))
         .json(&action_payload("flip", "2026-11-09T10:00:00Z"))
@@ -1105,8 +1083,6 @@ async fn update_retyping_to_flip_refits_the_feed_plan() {
         "the edit re-fit the plan now that a flip bounds the veg phase"
     );
 
-    // Deleting the flip again moves the timeline back to open-ended:
-    // the plan must be gone, not left over from the edit (D145).
     let response = client
         .delete(format!("{base}/api/actions/{action_id}"))
         .send()
@@ -1159,7 +1135,6 @@ async fn delete_flip_refits_the_feed_plan() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // Creating the flip through the create path fits a plan.
     let flip: Value = client
         .post(format!("{base}/api/grows/{id}/actions"))
         .json(&action_payload("flip", "2026-11-09T10:00:00Z"))
@@ -1477,13 +1452,10 @@ async fn photo_upload_strips_exif_and_serves() {
         .await
         .unwrap();
 
-    // EXIF capture time (2026-10-20) beats upload time; day 19 from the
-    // Oct 1 start; tags trimmed.
     assert_eq!(photo["captured_at"], "2026-10-20T09:30:00Z");
     assert_eq!(photo["grow_day"], 19);
     assert_eq!(photo["tags"], json!(["canopy", "day-30"]));
 
-    // The stored original must carry no Exif/GPS markers.
     let original = client
         .get(format!(
             "{base}/api/photos/{}/original",
@@ -1501,7 +1473,6 @@ async fn photo_upload_strips_exif_and_serves() {
     assert!(!bytes.windows(6).any(|window| window == b"Exif\0\0"));
     assert!(!bytes.windows(4).any(|window| window == b"GPS\0"));
 
-    // Thumbnail is WebP.
     let thumb = client
         .get(format!(
             "{base}/api/photos/{}/thumbnail",
@@ -1516,14 +1487,11 @@ async fn photo_upload_strips_exif_and_serves() {
     assert_eq!(&thumb_bytes[..4], b"RIFF");
     assert_eq!(&thumb_bytes[8..12], b"WEBP");
 
-    // Layout on disk matches the backup contract: originals/ and
-    // thumbnails/ trees under the photo root.
     let original_name = photo["original_name"].as_str().unwrap().to_owned();
     let stored = root.join("originals").join(&id).join(&original_name);
     assert!(stored.exists(), "original stored at {stored:?}");
     assert!(root.join("thumbnails").join(&id).file_name().is_some());
 
-    // Usage endpoint reports the stored bytes.
     let usage: Value = client
         .get(format!("{base}/api/photos/usage"))
         .send()
@@ -1535,7 +1503,6 @@ async fn photo_upload_strips_exif_and_serves() {
     assert_eq!(usage["total_bytes"], photo["bytes_stored"]);
     assert!(usage["warn_bytes"].as_u64().unwrap() > 0);
 
-    // Deleting the photo removes row and files.
     let photo_id = photo["id"].as_str().unwrap().to_owned();
     client
         .delete(format!("{base}/api/photos/{photo_id}"))
@@ -1581,7 +1548,6 @@ async fn photo_upload_rejects_garbage() {
         .unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
 
-    // Missing file field entirely.
     let response = client
         .post(format!("{base}/api/grows/{id}/photos"))
         .multipart(reqwest::multipart::Form::new().text("tags", "x"))
@@ -1799,8 +1765,6 @@ async fn photo_upload_stores_every_file_part() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // One multipart POST carrying two "file" parts, exactly as the
-    // frontend appends every selected photo under the same field name.
     let form = reqwest::multipart::Form::new()
         .part(
             "file",
@@ -1824,8 +1788,6 @@ async fn photo_upload_stores_every_file_part() {
         .unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::CREATED);
 
-    // Every uploaded part must be stored: two rows, each with its own
-    // file on disk.
     let rows: Vec<Value> = client
         .get(format!("{base}/api/grows/{id}/photos"))
         .send()
@@ -1857,10 +1819,6 @@ async fn failed_multi_part_upload_stores_nothing() {
         .unwrap();
     let id = grow["id"].as_str().unwrap().to_owned();
 
-    // First part valid, second part corrupt — exactly what a multi-file
-    // selection with one broken image produces. The whole request must
-    // fail and leave neither rows nor files behind, or a retry would
-    // duplicate the first photo (there is no idempotency key).
     let form = reqwest::multipart::Form::new()
         .part(
             "file",
@@ -1897,7 +1855,6 @@ async fn failed_multi_part_upload_stores_nothing() {
         "a failed multi-part upload must not persist earlier parts: {rows:?}"
     );
 
-    // Nothing on disk either: no originals, no thumbnails.
     for kind in ["originals", "thumbnails"] {
         let dir = root.join(kind).join(&id);
         let empty = std::fs::read_dir(&dir)
@@ -1906,8 +1863,6 @@ async fn failed_multi_part_upload_stores_nothing() {
         assert!(empty, "{kind} must hold no files after the failure");
     }
 
-    // The user fixes the selection and retries with the good photo
-    // only: exactly one row, no duplicate of the first attempt.
     let form = reqwest::multipart::Form::new().part(
         "file",
         reqwest::multipart::Part::bytes(plain_jpeg(16, 16, [90, 90, 30]))

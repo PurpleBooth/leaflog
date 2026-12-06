@@ -136,12 +136,7 @@ pub fn build_router(state: AppState) -> Router {
         ))
         // Outside the gate so gate rejections (403) are covered too.
         .layer(middleware::from_fn(security_headers))
-        // Brotli and gzip for everything compressible (the wasm bundle
-        // shrinks by two thirds on the wire). Images are left alone:
-        // already compressed, and the predicate skips `image/*`.
         .layer(CompressionLayer::new())
-        // API and HTML responses default to never being stored; the
-        // asset, photo and index handlers set their own policy.
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -250,8 +245,6 @@ async fn fallback(
 ) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") {
-        // The unknown-API 404 is one of the four wrapper phrases; it
-        // follows the HA language like the JSON wrappers (D112).
         let text = catalog::render(Message::NotFound, catalog::current_locale());
         return (StatusCode::NOT_FOUND, text).into_response();
     }
@@ -261,8 +254,6 @@ async fn fallback(
     let rel = path.trim_start_matches('/');
     if let Some(asset) = state.assets.get(rel).await {
         let cache = asset_cache_control(rel);
-        // Revalidation (the `no-cache` policy sends the validator back):
-        // unchanged files answer 304 and the browser keeps its copy.
         let [cache, etag] = [(header::CACHE_CONTROL, cache), (header::ETAG, asset.etag)];
         if if_none_match_matches(headers.get(header::IF_NONE_MATCH), &etag.1) {
             return (StatusCode::NOT_MODIFIED, [cache, etag]).into_response();
@@ -341,8 +332,6 @@ async fn serve_index(state: &AppState, headers: &HeaderMap) -> Response {
         |template| {
             let base = resolve_base(state, headers);
             let rendered = render_index(&template, &base);
-            // The shell varies with the ingress base, so its validator
-            // covers the rendered page, not the template.
             let etag = etag_of(rendered.as_bytes());
             if if_none_match_matches(headers.get(header::IF_NONE_MATCH), &etag) {
                 return (
@@ -362,8 +351,6 @@ async fn serve_index(state: &AppState, headers: &HeaderMap) -> Response {
                 .expect("CSP is ASCII by construction");
             let out = response.headers_mut();
             out.insert(axum::http::header::CONTENT_SECURITY_POLICY, csp);
-            // The shell names the hashed bundle; a cached copy would
-            // keep pointing at the previous release's assets.
             out.insert(
                 axum::http::header::CACHE_CONTROL,
                 HeaderValue::from_static("no-cache"),
@@ -480,7 +467,6 @@ mod tests {
 
     #[test]
     fn hashed_bundles_are_immutable_and_everything_else_revalidates() {
-        // Trunk's content-hashed names: safe to cache forever.
         for hashed in [
             "tailwind-92ceaeb80d912784.css",
             "leaflog-frontend-393f9ea0eff0d312.js",
@@ -498,8 +484,6 @@ mod tests {
                 "{hashed} carries a content hash"
             );
         }
-        // Stable names: a new release reuses them, so they must be
-        // revalidated or the browser keeps the previous release.
         for stable in [
             "index.html",
             "echarts.js",
@@ -560,7 +544,6 @@ mod tests {
             rewritten(&format!("{prefix}/pkg/app.css"), prefix),
             "/pkg/app.css"
         );
-        // A path that merely shares characters is left alone.
         assert_eq!(
             rewritten(&format!("{prefix}9/pkg/app.css"), prefix),
             "/api/hassio_ingress/dev-429/pkg/app.css"

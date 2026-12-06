@@ -1,6 +1,3 @@
-// Component tests for the Environment section (D192): the chart cards
-// render in the core table's card order — the Air group with the
-// section, the lazy Root zone grid once it scrolls into view.
 use super::support::*;
 use leptos::prelude::*;
 use wasm_bindgen_test::*;
@@ -66,11 +63,7 @@ async fn the_section_renders_its_cards_in_card_order() {
         (404, String::new())
     });
     let mount = section();
-    // The Air cards mount with the section, once their fetches answer.
     wait_for(|| mount.q_all("#env-section h5").len() == 4).await;
-    // The Root zone grid waits for its first scroll into view; the
-    // section sits anywhere in the shared test page, so keep the
-    // group's label in view until the lazy block mounts.
     let settled = try_wait_for(&mut || {
         let root_zone_label = mount.q_all("#env-section h4").into_iter().find(|heading| {
             heading
@@ -99,7 +92,6 @@ async fn the_section_renders_its_cards_in_card_order() {
             "EC"
         ]
     );
-    // Each card sits under its group's label, Air before Root zone.
     assert!(
         at("Air") < at("Temperature"),
         "Air before its cards: {outline:?}"

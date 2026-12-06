@@ -138,8 +138,6 @@ proptest! {
         let last_at = rfc3339(base + 3600);
         prop_assert_eq!(smoothed.points.first().map(|p| p.at.as_str()), Some(first_at.as_str()));
         prop_assert_eq!(smoothed.points.last().map(|p| p.at.as_str()), Some(last_at.as_str()));
-        // The generated `window` seconds ride along through the
-        // rolling call itself (mean_window(Week) is a constant).
         let raw: Vec<(i64, f64)> = [(base, 1.0), (base + 3600, 3.0)].to_vec();
         let expected = rolling_mean(&raw, mean_window(window));
         for (point, (_, value)) in smoothed.points.iter().zip(&expected) {
@@ -215,9 +213,6 @@ fn mean_window_scales_with_the_chart_window() {
 
 #[test]
 fn rolling_mean_includes_points_on_the_window_edge() {
-    // half-window = 2: the reading at +2s sits exactly on the edge
-    // of the first point's window and must be averaged in, not
-    // excluded — each point's mean covers both.
     let points = [(0_i64, 1.0), (2_i64, 3.0)];
     assert_eq!(
         chart_pipeline::rolling_mean(&points, 4),

@@ -1,6 +1,3 @@
-// Component tests for the schedules library and the schedule
-// editor (D139): library states, editor load/save/refit, dose
-// validation.
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -63,7 +60,6 @@ async fn schedules_page_lists_rows_with_badges() {
     assert!(text.contains("ml/L"), "unit display mapping: {text:?}");
     assert!(text.contains("Unused"), "unused badge: {text:?}");
     assert!(text.contains('2'), "used-by count: {text:?}");
-    // Every row has edit / duplicate / delete affordances.
     assert_eq!(mount.labelled("button", "Duplicate").len(), 2);
     assert_eq!(mount.labelled("button", "Delete").len(), 2);
 }
@@ -94,7 +90,6 @@ async fn schedules_page_delete_requires_confirm() {
         .cloned()
         .expect("delete button");
     click(&delete);
-    // Armed: the confirm button appears; nothing deleted yet.
     let armed = try_wait_for(&mut || !mount.labelled("button", "Confirm delete").is_empty()).await;
     if armed {
         assert!(
@@ -158,12 +153,9 @@ async fn schedule_editor_new_defaults() {
     let _stub = FetchStub::new(|_method, _url, _body| (404, String::new()));
     let mount = editor(None);
     wait_text(&mount, "New feeding schedule").await;
-    // One empty row, PROPAGATION + VEG + 8 weeks + WATER.
     let inputs = mount.q_all("input[type='text']");
-    // name + source + row fields (name/group/note) + dose cells.
     assert!(inputs.len() >= 14, "grid inputs: {}", inputs.len());
     assert!(mount.text().contains("Doses: number or range"));
-    // No delete button on a new schedule.
     assert!(
         !mount.text().contains("Delete schedule"),
         "no delete affordance when unsaved"
@@ -180,12 +172,10 @@ async fn schedule_editor_existing_loads() {
         (404, String::new())
     });
     let mount = editor(Some("s1"));
-    // Record any uncaught JS errors while we wait.
     let () = eval(
         r"window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message || e))); window.addEventListener('unhandledrejection', e => window.__errs.push('rej:' + String(e.reason)));
 ",
     );
-    // The refit note only renders once the stored schedule has loaded.
     wait_for(|| mount.text().contains("Applies to growing plants")).await;
     let text = mount.text();
     assert!(
@@ -208,8 +198,6 @@ async fn schedule_editor_existing_loads() {
             .map(|l| l.text_content())
             .collect::<Vec<_>>()
     );
-    // 4 weeks → WK 1..WK 4 columns; "Bio Grow" row present. Product
-    // names live in input values, not text content.
     let grid = mount.text();
     assert!(grid.contains("WK 4"), "week columns: {grid:?}");
     let products = mount
@@ -237,9 +225,7 @@ async fn schedule_editor_invalid_dose_blocks_save() {
         (404, String::new())
     });
     let mount = editor(Some("s1"));
-    // The dose grid renders only once the stored schedule has loaded.
     wait_for(|| !mount.q_all("table input").is_empty()).await;
-    // Type a non-dose into the first dose cell (PROPAGATION).
     let cell = mount
         .q("table input[inputmode='decimal']")
         .expect("dose cell input");
@@ -277,7 +263,6 @@ async fn schedule_editor_save_puts_and_refits() {
         (404, String::new())
     });
     let mount = editor(Some("s1"));
-    // The dose grid renders only once the stored schedule has loaded.
     wait_for(|| !mount.q_all("table input").is_empty()).await;
     let save = mount
         .labelled("button", "Save schedule")

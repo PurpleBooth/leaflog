@@ -29,8 +29,6 @@ use crate::ui;
 use crate::ui::CardTitle;
 
 /// The `GET /api/onboarding` state.
-// The endpoint reports a snapshot of booleans by design; the flags are
-// the whole payload.
 #[derive(Debug, Clone, Copy, Default, Deserialize, Eq, PartialEq)]
 pub struct OnboardingState {
     /// Whether the wizard should show now.
@@ -55,9 +53,6 @@ pub fn OnboardingWizard() -> impl IntoView {
     // handler closures below stay Copy (view children may re-render).
     let navigate = StoredValue::new_local(leptos_router::hooks::use_navigate());
 
-    // Step 1: role → entity picks, applied to the grow created in the
-    // last step (a binding hangs off a grow, so the write lands once
-    // the grow exists — the picks here mirror the grow page's pickers).
     let picks = RwSignal::<BTreeMap<String, String>>::new(BTreeMap::new());
     let entities = RwSignal::<Vec<serde_json::Value>>::new(Vec::new());
     let plant_prefix =
@@ -85,8 +80,6 @@ pub fn OnboardingWizard() -> impl IntoView {
         );
     };
 
-    // Every step can be skipped: "skip" just advances; finishing with
-    // everything skipped only dismisses the wizard.
     let skip = move |_| {
         step.update(|current| *current = (*current).clamp(1, 2) + 1);
     };
@@ -99,8 +92,6 @@ pub fn OnboardingWizard() -> impl IntoView {
         ev.prevent_default();
         let navigate = navigate.get_value();
         spawn_local(async move {
-            // Step 3: the grow is the wizard's whole point, so skipping
-            // it entirely just dismisses.
             let mut grow_id = None;
             if plant_count.get() > 0 {
                 let prefix = {
@@ -121,8 +112,6 @@ pub fn OnboardingWizard() -> impl IntoView {
                     },
                     feed_schedule_id: None,
                     planned_veg_weeks: None,
-                    // The strain label is the free text the grow
-                    // carries (D075); photoperiod sits beside it.
                     strain_label: strain_label.get().trim().to_owned(),
                     photoperiod: photoperiod.get_untracked(),
                     heat_tolerance: Tolerance::default(),
@@ -149,8 +138,6 @@ pub fn OnboardingWizard() -> impl IntoView {
                                 return;
                             }
                         }
-                        // Step 1's sensor picks become the new grow's
-                        // bindings; empty picks write nothing.
                         let bound = picks.get();
                         if !bound.is_empty()
                             && let Err(failure) = api::put::<serde_json::Value, serde_json::Value>(
@@ -170,8 +157,6 @@ pub fn OnboardingWizard() -> impl IntoView {
                     }
                 }
             }
-            // Finishing dismisses the wizard whatever happened above;
-            // a created grow lands on its dashboard.
             let _ = api::put::<serde_json::Value, serde_json::Value>(
                 "api/settings",
                 &json!({ "onboarding_dismissed": true }),
@@ -188,8 +173,6 @@ pub fn OnboardingWizard() -> impl IntoView {
         });
     };
 
-    // Hidden once dismissed or done; a "set up" card restarts it after
-    // a dismissal while there is still nothing to show.
     let visible = move || state.get().is_some_and(|state| state.show_wizard);
     let restartable = move || {
         state
@@ -197,9 +180,6 @@ pub fn OnboardingWizard() -> impl IntoView {
             .is_some_and(|state| state.dismissed && !state.has_grows)
     };
 
-    // The step indicator class as a reactive value: `step` lights up
-    // every step reached so far (a bare inline closure trips the view!
-    // parser, so the closure is built here and called in the markup).
     let step_class = move |reached: u8| {
         let step = step;
         move || {
@@ -359,8 +339,6 @@ pub fn OnboardingWizard() -> impl IntoView {
             </section>
         </Show>
 
-        // The empty-state "set up" card: dismissed but still nothing
-        // grown — one tap restarts the wizard (spec §4.12).
         <Show when=restartable>
             <section class={format!("{} my-4", ui::card())}>
                 <CardTitle title=Signal::derive(move || t_string!(i18n, onboarding.restart_heading).into_owned()) />

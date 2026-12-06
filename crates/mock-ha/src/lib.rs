@@ -80,8 +80,6 @@ impl FakeRoom {
                 "°C",
                 "Grow tent temperature"
             ),
-            // The tent's Reference reading (D196): the room's
-            // temperature, a separate entity of the same device class.
             entity_state(
                 "sensor.room_temperature",
                 &format!("{:.1}", self.room_temperature()),
@@ -112,9 +110,6 @@ impl FakeRoom {
                 "",
                 "Grow light"
             ),
-            // A second on/off entity of a non-light domain: the Light
-            // binding role must accept any on/off entity, not only a
-            // light.* fixture.
             entity_state("switch.grow_panel", "on", "", "Grow panel switch"),
             // A light on a plug that kills its radio while off (the
             // D159 stance's premise): it reads `unavailable` exactly
@@ -135,8 +130,6 @@ impl FakeRoom {
             "sensor.grow_soil_moisture": { "s": format!("{:.0}", self.soil_moisture), "a": { "unit_of_measurement": "%" } },
             "sensor.grow_co2": { "s": format!("{:.0}", self.co2), "a": { "unit_of_measurement": "ppm" } },
             "light.grow_led": { "s": if self.light_on { "on" } else { "off" }, "a": {} },
-            // The flaky plug light (D159): dead in the live map too —
-            // the radio is off while the light is.
             "light.flaky_led": { "s": "unavailable", "a": {} },
         })
     }
@@ -153,17 +146,11 @@ impl FakeRoom {
         } else {
             self.humidity - 0.3
         };
-        // The wet–dry cycle the coach preaches: dry out to 15 %,
-        // then a watering resets the pot. Every tick still moves, so
-        // the live soil-moisture tile never freezes on its floor.
         self.soil_moisture = if self.soil_moisture <= 15.0 {
             27.0
         } else {
             (self.soil_moisture - 0.8).max(15.0)
         };
-        // Photosynthesis with the light on draws CO₂ down; a dark
-        // tent accumulates it. Always non-zero, so every push gives
-        // the live CO₂ tile a fresh value.
         let co2_delta = if self.light_on { -4.0_f64 } else { 2.0_f64 };
         self.co2 += co2_delta;
     }
@@ -382,8 +369,6 @@ async fn history(State(state): State<MockState>, Query(query): Query<HistoryQuer
 fn on_off_history(entity_id: &str) -> Value {
     let now = jiff::Timestamp::now();
     let stamp = |hours_ago: i64| (now - jiff::Span::new().hours(hours_ago)).to_string();
-    // minimal_response shape: one full state object first, then
-    // short {s, lu} objects.
     json!([
         [
             {
@@ -408,8 +393,6 @@ fn on_off_history(entity_id: &str) -> Value {
 fn flaky_light_history() -> Value {
     let now = jiff::Timestamp::now();
     let stamp = |hours_ago: i64| (now - jiff::Span::new().hours(hours_ago)).to_string();
-    // minimal_response shape: one full state object first, then
-    // short {s, lu} objects.
     json!([
         [
             {
@@ -437,11 +420,8 @@ async fn socket_loop(socket: WebSocket, state: MockState) {
     let (mut sender, mut receiver) = socket.split();
     let mut subscribed = false;
     let mut next_event_id = 1_u64;
-    // The light state this session has already pushed; HA pushes a
-    // binary entity only when its state changes.
     let mut pushed_light = false;
 
-    // Send auth_required.
     if sender
         .send(Message::text(
             json!({ "type": "auth_required" }).to_string(),
@@ -451,7 +431,6 @@ async fn socket_loop(socket: WebSocket, state: MockState) {
     {
         return;
     }
-    // Await auth.
     let Some(Ok(message)) = receiver.next().await else {
         return;
     };
@@ -476,10 +455,9 @@ async fn socket_loop(socket: WebSocket, state: MockState) {
         return;
     }
 
-    // Push the initial states once subscribed; then tick every 2s.
     let mut ticker = tokio::time::interval(Duration::from_secs(2));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    ticker.tick().await; // first tick is immediate
+    ticker.tick().await;
     loop {
         tokio::select! {
             message = receiver.next() => {
@@ -496,8 +474,6 @@ async fn socket_loop(socket: WebSocket, state: MockState) {
                     CommandOutcome::Close => break,
                     CommandOutcome::Subscribed => {
                         subscribed = true;
-                        // The subscribe batch carries the light's
-                        // current state; only a later flip is news.
                         pushed_light = state.room.lock().await.light_on;
                     }
                     CommandOutcome::Continue => {}
@@ -589,8 +565,6 @@ where
     }
 }
 
-// The light helper used by tests to flip the fake light and force a
-// state-changed push on the next tick.
 impl FakeRoom {
     /// Flips the fake light.
     pub const fn toggle_light(&mut self) {
@@ -654,8 +628,6 @@ mod tests {
         assert_eq!(co2["attributes"]["unit_of_measurement"], "ppm");
         assert_eq!(co2["state"], "850");
 
-        // The subscribe_entities initial batch seeds the same reading
-        // as full compressed states (real HA's `event.a` shape).
         let initial = initial_states(&room);
         assert_eq!(
             initial["sensor.grow_co2"]["s"], "850",
@@ -666,10 +638,6 @@ mod tests {
             "ppm"
         );
 
-        // Every tick pushes a fresh CO₂ state as a `+` addition (real
-        // HA's `event.c` shape): the live tile has something new to
-        // show on each push (the light starts off, so a dark tent
-        // accumulates CO₂).
         let mut after_tick = room;
         after_tick.tick();
         let changes = after_tick.tick_changes(false);
@@ -684,8 +652,6 @@ mod tests {
     #[test]
     fn humidity_and_soil_cycle_instead_of_freezing() {
         let mut room = FakeRoom::new();
-        // Deterministic dry-down from just above the floor: dip,
-        // clamp, refill — the cycle that keeps the tile moving.
         room.soil_moisture = 16.5;
         room.tick();
         assert!(
@@ -697,7 +663,6 @@ mod tests {
         room.tick();
         assert_eq!(room.soil_moisture, 27.0, "a watering restarts the cycle");
 
-        // The RH sawtooth: dry to the floor, humidifier back to 44.9 %.
         let mut tent = FakeRoom::new();
         tent.humidity = 35.3;
         tent.tick();

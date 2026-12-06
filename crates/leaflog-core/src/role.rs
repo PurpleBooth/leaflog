@@ -563,8 +563,6 @@ mod tests {
 
     #[test]
     fn the_card_order_is_the_tables_display_order() {
-        // The grow page's Environment section: Air (temperature,
-        // humidity, VPD, CO₂) then Root zone (soil moisture, pH, EC).
         assert_eq!(
             Role::card_order(),
             [
@@ -581,8 +579,6 @@ mod tests {
 
     #[test]
     fn a_card_position_belongs_to_a_charted_role_alone() {
-        // 0 means no card; every other position is used exactly once,
-        // and only a role in a charted group carries one.
         let mut positions: Vec<u8> = Role::ALL
             .iter()
             .map(|role| role.spec().display_order)
@@ -603,8 +599,6 @@ mod tests {
 
     #[test]
     fn only_bindable_card_roles_chip_when_unbound() {
-        // A missing binding can only hide the card of a role a
-        // binding feeds; VPD and the pH/EC pairs derive theirs.
         let chipping: Vec<Role> = Role::card_order()
             .into_iter()
             .filter(|role| role.spec().chips_when_unbound)

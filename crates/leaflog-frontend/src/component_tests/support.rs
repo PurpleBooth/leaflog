@@ -130,15 +130,11 @@ impl FetchStub {
             &JsValue::from_str("handler"),
             &JsValue::from(function.clone()),
         );
-        // Tests run concurrently in the browser, so each install adds
-        // its own matcher to the chain; see TEST_API_JS for dispatch.
         let stored =
             js_sys::Reflect::get(&api, &JsValue::from_str("handler")).expect("handler stored");
         prop(&api, "matchers")
             .unchecked_into::<js_sys::Array>()
             .push(&stored);
-        // Install after the handler is in place so no call can slip
-        // through with a half-configured script.
         let _ = prop(&api, "install")
             .unchecked_into::<js_sys::Function>()
             .call0(&api);
@@ -157,8 +153,6 @@ impl std::fmt::Debug for FetchStub {
 impl Drop for FetchStub {
     fn drop(&mut self) {
         let api = get_global("__testApi");
-        // Uninstall first: it splices `handler` out of the matcher
-        // chain, so the handler reference must still be in place.
         let _ = prop(&api, "uninstall")
             .unchecked_into::<js_sys::Function>()
             .call0(&api);
@@ -340,8 +334,6 @@ where
 {
     view! {
         <crate::i18n::I18nContextProvider children=leptos::children::ToChildren::to_children(move || {
-            // Pin the locale: headless Chrome inherits the host
-            // language (de-DE here), while assertions key on en strings.
             crate::i18n::use_i18n().set_locale(crate::i18n::Locale::en);
             children()
         }) />

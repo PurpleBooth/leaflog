@@ -28,7 +28,6 @@ impl UnitSystem {
     }
 }
 
-// Conversions (SI → imperial)
 const CM_PER_IN: f64 = 2.54;
 const ML_PER_FLOZ: f64 = 29.5735;
 const ML_PER_GAL: f64 = 3785.41;
@@ -326,7 +325,6 @@ mod tests {
 
     #[test]
     fn volumes_group_per_style() {
-        // 1 234 567 ml → 1 234.6 L / 326.14 gal
         let display = volume_both(1_234_567.0, DecimalStyle::Comma);
         assert!(display.contains("1.234,6 L"), "{display}");
         assert!(display.contains("326,14 gal"), "{display}");
