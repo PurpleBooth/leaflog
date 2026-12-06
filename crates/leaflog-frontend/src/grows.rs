@@ -1177,7 +1177,7 @@ pub fn empty_grow() -> GrowInput {
 /// from a timeline entry, leaving exactly the [`ActionInput`] a fresh create
 /// would carry. Every input field is carried over verbatim, so an undo replay
 /// re-POSTs the same payload and the backend re-derives phase and grow day from
-/// the same `occurred_at` (docs/DECISIONS.md).
+/// the same `occurred_at`.
 #[must_use]
 pub fn entry_to_input(entry: &ActionEntry) -> ActionInput {
     ActionInput {

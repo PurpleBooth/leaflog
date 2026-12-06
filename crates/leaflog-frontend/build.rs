@@ -38,7 +38,7 @@ fn key_paths(value: &Value, prefix: &str, out: &mut BTreeSet<String>) {
 }
 
 /// Enforces EN↔DE key parity at compile time: the codegen only *warns* on a
-/// missing key (falling back to the default locale), but the ticket requires
+/// missing key (falling back to the default locale), but key parity requires
 /// the build to fail. Panics — a build-script panic fails the build — listing
 /// every missing key per catalog.
 fn assert_key_parity() -> Result<(), Box<dyn std::error::Error>> {

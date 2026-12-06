@@ -308,11 +308,11 @@ fn normalize(windows: &mut [PhaseWindow]) {
     }
 }
 
-/// The grow day an autoflower starts flowering by age (: autos start ~3–5 weeks
+/// The grow day an autoflower starts flowering by age (autos start ~3–5 weeks
 /// from seed; the engine anchors the age flip at week 4).
 pub const AUTO_FLIP_DAY: Day = 28;
 
-/// The default autoflower seed-to-harvest window in days (: ~9–11 weeks from
+/// The default autoflower seed-to-harvest window in days (~9–11 weeks from
 /// seed). Unchanged default window — the grow's photoperiod toggle alone
 /// selects it.
 pub const AUTO_TOTAL_DAYS: (Day, Day) = (63, 77);

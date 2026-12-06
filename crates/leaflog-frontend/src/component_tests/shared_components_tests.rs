@@ -1,8 +1,7 @@
 //! Component tests for the shared form widgets introduced with the
 //! component-library start: [`crate::ui::Field`],
-//! [`crate::ui::NumberField`] and [`crate::ui::ArmConfirmButton`]
-//! (docs/DECISIONS.md "component library"). Each renders in its
-//! resting state and its interacting state.
+//! [`crate::ui::NumberField`] and [`crate::ui::ArmConfirmButton`].
+//! Each renders in its resting state and its interacting state.
 
 use super::support::*;
 use leptos::prelude::*;
