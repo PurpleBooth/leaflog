@@ -303,3 +303,41 @@ mod tests {
         assert!(data.entities.is_empty());
     }
 }
+
+#[cfg(test)]
+mod brightness_boundaries {
+    use super::LiveEntity;
+    use serde_json::json;
+
+    fn entity_with_brightness(value: serde_json::Value) -> LiveEntity {
+        let mut attributes = std::collections::BTreeMap::new();
+        attributes.insert("brightness".to_owned(), value);
+        LiveEntity {
+            entity_id: "light.grow".to_owned(),
+            state: "on".to_owned(),
+            attributes,
+        }
+    }
+
+    /// Full brightness reads as 100 %, and mid-range values do not
+    /// alias with a modulo (200 → 78, whose residue would be 110).
+    /// Values past the 8-bit scale fail to parse and read as none.
+    #[test]
+    fn brightness_pct_is_a_true_scale_not_a_residue() {
+        assert_eq!(
+            entity_with_brightness(json!(255)).brightness_pct(),
+            Some(100)
+        );
+        assert_eq!(
+            entity_with_brightness(json!(200)).brightness_pct(),
+            Some(78)
+        );
+        assert_eq!(entity_with_brightness(json!(0)).brightness_pct(), Some(0));
+        assert_eq!(
+            entity_with_brightness(json!("300")).brightness_pct(),
+            None,
+            "non-numeric readings never parse"
+        );
+        assert_eq!(entity_with_brightness(json!("nope")).brightness_pct(), None);
+    }
+}

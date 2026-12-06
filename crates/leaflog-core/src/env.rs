@@ -1665,3 +1665,151 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod lamp_boundaries {
+    use super::{LampInput, Phase, Tolerance, advise_lamp, advisor_watts};
+
+    /// A 330 W dimmable lamp in veg, no symptoms logged.
+    fn base(dimmable: bool, dim_pct: u8) -> LampInput {
+        LampInput {
+            real_watts: 330,
+            dimmable,
+            dim_pct,
+            canopy_temperature_c: None,
+            phase: Phase::Vegetative,
+            light_tolerance: Tolerance::Average,
+            stretch_logged: false,
+            stress_tags_logged: false,
+        }
+    }
+
+    fn approx(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < 1e-6
+    }
+
+    /// Dimming scales both height bounds down by 30 %, keeping the
+    /// same ratio — not a fixed offset, not a division.
+    #[test]
+    fn dimming_scales_both_height_bounds_by_seventy_percent() {
+        let advice = advise_lamp(&base(true, 50));
+        assert!(
+            approx(advice.height.min_in, 14.0),
+            "{}",
+            advice.height.min_in
+        );
+        assert!(
+            approx(advice.height.max_in, 16.8),
+            "{}",
+            advice.height.max_in
+        );
+        assert!(advice.why_codes.contains(&"dimmed_closer"));
+        assert_eq!(advice.dim_pct, None, "no hot/stress rule fires here");
+    }
+
+    /// A canopy exactly at the hot threshold is not yet hot — the
+    /// threshold constant and comparison are pinned together.
+    #[test]
+    fn the_hot_canopy_threshold_is_exclusive() {
+        let hot_c = f64::from(85_u8) * 5.0 / 9.0 - 17.78;
+        let mut input = base(true, 100);
+        input.canopy_temperature_c = Some(hot_c);
+        let advice = advise_lamp(&input);
+        assert!(
+            !advice.why_codes.contains(&"canopy_hot_dim"),
+            "the threshold itself does not trigger"
+        );
+    }
+
+    /// A hot canopy on a fixed lamp raises both bounds by two inches.
+    #[test]
+    fn a_hot_canopy_raises_a_fixed_lamp() {
+        let mut input = base(false, 100);
+        input.canopy_temperature_c = Some(35.0);
+        let advice = advise_lamp(&input);
+        assert!(
+            approx(advice.height.min_in, 22.0),
+            "{}",
+            advice.height.min_in
+        );
+        assert!(
+            approx(advice.height.max_in, 26.0),
+            "{}",
+            advice.height.max_in
+        );
+        assert!(advice.why_codes.contains(&"canopy_hot_raise"));
+    }
+
+    /// Stretch symptoms raise the near bound by two and the far bound
+    /// by four inches on a fixed lamp.
+    #[test]
+    fn stretch_symptoms_raise_the_lamp() {
+        let mut input = base(false, 100);
+        input.stretch_logged = true;
+        let advice = advise_lamp(&input);
+        assert!(
+            approx(advice.height.min_in, 22.0),
+            "{}",
+            advice.height.min_in
+        );
+        assert!(
+            approx(advice.height.max_in, 28.0),
+            "{}",
+            advice.height.max_in
+        );
+        assert!(advice.why_codes.contains(&"stretch_raise"));
+    }
+
+    /// Light-stress tags raise a fixed lamp by two and four inches.
+    #[test]
+    fn stress_tags_raise_a_fixed_lamp() {
+        let mut input = base(false, 100);
+        input.stress_tags_logged = true;
+        let advice = advise_lamp(&input);
+        assert!(
+            approx(advice.height.min_in, 22.0),
+            "{}",
+            advice.height.min_in
+        );
+        assert!(
+            approx(advice.height.max_in, 28.0),
+            "{}",
+            advice.height.max_in
+        );
+        assert!(advice.why_codes.contains(&"stress_raise"));
+    }
+
+    /// The DLI estimate uses the phase's photoperiod: veg runs 18 h
+    /// at the veg PPFD floor, flower runs 12 h at its own floor —
+    /// both land on 25.92 here, but only with the right pairing.
+    #[test]
+    fn the_dli_pairs_the_phase_photoperiod_with_its_ppfd() {
+        let veg = advise_lamp(&base(true, 100));
+        assert!(
+            approx(veg.dli.expect("veg has a DLI"), 25.92),
+            "veg: 400 µmol × 18 h × 0.0036 = {}",
+            veg.dli.expect("veg has a DLI")
+        );
+        let mut flower = base(true, 100);
+        flower.phase = Phase::Flower;
+        let flower = advise_lamp(&flower);
+        assert!(
+            approx(flower.dli.expect("flower has a DLI"), 25.92),
+            "flower: 600 µmol × 12 h × 0.0036 = {}",
+            flower.dli.expect("flower has a DLI")
+        );
+    }
+
+    /// The wattage resolver guards its fallbacks: unknown → default
+    /// fixture, unusable or sub-one readings → one watt.
+    #[test]
+    fn advisor_watts_guards_its_floor() {
+        assert_eq!(advisor_watts(None), 330);
+        assert_eq!(advisor_watts(Some(f64::NAN)), 1);
+        assert_eq!(advisor_watts(Some(0.4)), 1);
+        assert_eq!(advisor_watts(Some(1.0)), 1);
+        assert_eq!(advisor_watts(Some(2.4)), 2);
+        assert_eq!(advisor_watts(Some(-3.0)), 1);
+        assert_eq!(advisor_watts(Some(1_000.6)), 1_001);
+    }
+}

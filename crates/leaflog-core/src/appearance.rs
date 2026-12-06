@@ -305,3 +305,28 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod category_label_tests {
+    use super::Category;
+
+    /// The five category labels are UI copy (catalog keys shadow
+    /// them, but the English fallback ships verbatim).
+    #[test]
+    fn category_labels_are_exact_wire_text() {
+        let labels: Vec<&str> = Category::all()
+            .iter()
+            .map(|category| category.label())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Overall health",
+                "Colour",
+                "Light stress",
+                "Nutrient & water",
+                "Growth shape",
+            ]
+        );
+    }
+}
