@@ -97,7 +97,7 @@ e2e-install:
 # Frontend E2E: built dist/ served by the backend against the mock
 # Supervisor, under a fixed ingress prefix with a throwaway database,
 # then the Playwright suite (e2e/README.md). Skips when node or the
-# deps are absent, like gitleaks/deny — CI runs a dedicated e2e job.
+# deps are absent, like deny — CI runs a dedicated e2e job.
 # The whole stack is throwaway and port-parametric, so several stacks
 # run concurrently (CI agents, parallel agents):
 #
@@ -234,14 +234,15 @@ changelog:
     } > leaflog/CHANGELOG.md
     echo "CHANGELOG.md and leaflog/CHANGELOG.md regenerated for ${latest_tag}"
 
-# Scan full git history for committed secrets (gitleaks; skip if not installed).
+# Scan full git history for committed secrets (gitleaks; a secret
+# scan must never silently skip, so a missing binary fails the gate).
 gitleaks:
     #!/usr/bin/env bash
-    if command -v gitleaks &>/dev/null; then
-        gitleaks git --verbose --redact .
-    else
-        echo "gitleaks not installed; skipping secret scan"
+    if ! command -v gitleaks &>/dev/null; then
+        echo "gitleaks is required but not installed; run inside devbox: devbox run -- just gitleaks" >&2
+        exit 1
     fi
+    gitleaks git --verbose --redact .
 
 # Dependency hygiene: RustSec advisories + licence allowlist (cargo-deny;
 # skip if not installed). Config lives in deny.toml.
