@@ -202,15 +202,17 @@ async fn put_bindings(
         .with_tx(move |tx| -> Result<(), ApiError> {
             store::grows::get(tx, &replace_id)?;
             store::sensors::replace(tx, &replace_id, &input)?;
+            // Same transaction as the binding rows: one failed write
+            // rolls both back, so bindings and stance never disagree.
+            if let Some(flag) = stance {
+                store::grows::set_light_unavailable_as_off(tx, &replace_id, flag)?;
+            }
             Ok(())
         })
         .await?;
     let view = state
         .db
         .with(move |conn| -> Result<_, ApiError> {
-            if let Some(flag) = stance {
-                store::grows::set_light_unavailable_as_off(conn, &id, flag)?;
-            }
             let bindings = store::sensors::list(conn, &id)?;
             let references = store::sensors::list_references(conn, &id)?;
             let stance = store::grows::get(conn, &id)?.light_unavailable_as_off;
