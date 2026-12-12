@@ -324,6 +324,11 @@ ci:
 # The gate's implementation; run it through `ci` so the lock holds.
 _ci-impl: cog-check fmt clippy clippy-wasm build-frontend test test-wasm gitleaks deny lint-prose e2e
 
+# Inner loop between full gates: the fast half of ci (formatting,
+# native clippy with the same -D warnings gate, native tests). The
+# slow gates (wasm, e2e, prose, secrets, deps, commits) stay in ci.
+quick: fmt clippy test
+
 # Check formatting.
 fmt:
     cargo fmt --all --check

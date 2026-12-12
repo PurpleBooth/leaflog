@@ -77,7 +77,7 @@ Most important for architecture
 
 ### Issue tracker
 
-Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` / `git bug push`); reference tickets by shortId. Wayfinder maps stay local under `.scratch/`.
+Issues live in git-bug (`refs/bugs/*`, synced to origin via `git bug pull` / `git bug push`); reference tickets by shortId. Create with `git bug bug new --non-interactive -t <title> -m <body>`; label with `git bug bug label <id> new <label>`. Wayfinder maps stay local under `.scratch/`.
 
 ### Triage labels
 
