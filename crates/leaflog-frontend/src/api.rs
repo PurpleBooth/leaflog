@@ -4,21 +4,39 @@
 //!
 //! Payloads the backend builds from `leaflog-core` types deserialize from those
 //! same definitions; only backend-only envelopes are declared here.
+//!
+//! Every request through `api` is raced against a deadline. Page GETs get
+//! theirs (and one retry) through `loader`; a mutation that outruns its
+//! deadline surfaces the same transport failure any network hiccup produces,
+//! because a retried write could land twice.
 
 // WASM is single-threaded; gloo-net response types are not `Send`, and
 // `spawn_local` does not require it.
 #![allow(clippy::future_not_send)]
 
+use std::future::Future;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use futures::future::Either;
 use gloo_net::http::{Request, RequestBuilder, Response};
+use gloo_timers::future::TimeoutFuture;
 use leaflog_core::Phase;
 use leaflog_core::forecast::PhaseWindow;
 use leptos_i18n::td_string;
 use tracing::warn;
 
 use crate::i18n::Locale;
+
+/// How long one request may run before it is abandoned: page GETs get
+/// this limit plus one retry through `loader`, mutations get it with no
+/// retry (see the module doc).
+pub(crate) const REQUEST_TIMEOUT_MS: u32 = 10_000;
+
+/// The deadline for photo uploads: up to the file cap across the LAN
+/// takes longer than any JSON save.
+const UPLOAD_TIMEOUT_MS: u32 = 60_000;
 
 /// The HTTP status returned with an error body.
 #[derive(Debug, Clone)]
@@ -149,8 +167,11 @@ pub async fn post<T: Serialize, R: DeserializeOwned>(
     path: &str,
     body: &T,
 ) -> Result<R, ApiFailure> {
-    let response = check(json_body(Request::post(path), body).send().await).await?;
-    parse(response).await
+    raced(TimeoutFuture::new(REQUEST_TIMEOUT_MS), async {
+        let response = check(json_body(Request::post(path), body).send().await).await?;
+        parse(response).await
+    })
+    .await
 }
 
 /// `POST` with no body and parse the JSON response (used for clone).
@@ -160,8 +181,11 @@ pub async fn post<T: Serialize, R: DeserializeOwned>(
 /// Returns an [`ApiFailure`] on transport errors or non-success
 /// statuses.
 pub async fn post_empty<R: DeserializeOwned>(path: &str) -> Result<R, ApiFailure> {
-    let response = check(Request::post(path).send().await).await?;
-    parse(response).await
+    raced(TimeoutFuture::new(REQUEST_TIMEOUT_MS), async {
+        let response = check(Request::post(path).send().await).await?;
+        parse(response).await
+    })
+    .await
 }
 
 /// `PUT` a JSON body and parse the JSON response.
@@ -171,8 +195,11 @@ pub async fn post_empty<R: DeserializeOwned>(path: &str) -> Result<R, ApiFailure
 /// Returns an [`ApiFailure`] on transport errors or non-success
 /// statuses.
 pub async fn put<T: Serialize, R: DeserializeOwned>(path: &str, body: &T) -> Result<R, ApiFailure> {
-    let response = check(json_body(Request::put(path), body).send().await).await?;
-    parse(response).await
+    raced(TimeoutFuture::new(REQUEST_TIMEOUT_MS), async {
+        let response = check(json_body(Request::put(path), body).send().await).await?;
+        parse(response).await
+    })
+    .await
 }
 
 /// `POST` a `FormData` (photo uploads) and expect an empty response.
@@ -189,8 +216,11 @@ pub async fn post_form(path: &str, form: &leptos::web_sys::FormData) -> Result<(
     let request = Request::post(path)
         .body(form.clone())
         .expect("form body is always valid");
-    check(request.send().await).await?;
-    Ok(())
+    raced(TimeoutFuture::new(UPLOAD_TIMEOUT_MS), async {
+        check(request.send().await).await?;
+        Ok(())
+    })
+    .await
 }
 
 /// `DELETE` a resource (expects 204).
@@ -200,8 +230,11 @@ pub async fn post_form(path: &str, form: &leptos::web_sys::FormData) -> Result<(
 /// Returns an [`ApiFailure`] on transport errors or non-success
 /// statuses.
 pub async fn delete(path: &str) -> Result<(), ApiFailure> {
-    check(Request::delete(path).send().await).await?;
-    Ok(())
+    raced(TimeoutFuture::new(REQUEST_TIMEOUT_MS), async {
+        check(Request::delete(path).send().await).await?;
+        Ok(())
+    })
+    .await
 }
 
 /// Adds the JSON content type and body to a request builder.
@@ -247,6 +280,38 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, ApiFailure>
             message: Some(error.to_string()),
         }
     })
+}
+
+/// Races one request attempt — send, status check, body parse — against
+/// one deadline: the attempt's outcome when it lands first, the transport
+/// failure (status 0, no detail) once the deadline lapses. The losing
+/// future is dropped and its late response discarded; a mutation's write
+/// may still have landed server-side.
+async fn raced<T>(
+    deadline: impl Future<Output = ()>,
+    attempt: impl Future<Output = Result<T, ApiFailure>>,
+) -> Result<T, ApiFailure> {
+    race_timeout(attempt, deadline).await.unwrap_or_else(|| {
+        Err(ApiFailure {
+            status: 0,
+            message: None,
+        })
+    })
+}
+
+/// Races one task against one deadline: `Some(outcome)` when the task
+/// lands first, `None` once the deadline lapses (the losing task
+/// future is dropped with the race; its outcome is discarded).
+pub(crate) async fn race_timeout<T, D>(task: impl Future<Output = T>, deadline: D) -> Option<T>
+where
+    D: Future<Output = ()>,
+{
+    futures::pin_mut!(task);
+    futures::pin_mut!(deadline);
+    match futures::future::select(task, deadline).await {
+        Either::Left((outcome, _timer)) => Some(outcome),
+        Either::Right(((), _task)) => None,
+    }
 }
 
 /// The forecast response (grow day timeline).
@@ -432,5 +497,32 @@ mod tests {
         );
         assert!(!english.contains("missing field"));
         assert!(!german.contains("missing field"));
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::{ApiFailure, race_timeout, raced};
+    use std::future::{pending, ready};
+
+    /// `gloo`'s timer is wasm-only, so the race runs on plain futures:
+    /// an instantly-ready deadline stands in for a lapsed timer, a
+    /// pending future for a stalled request. A deadline that lapses
+    /// must read as the transport failure (status 0, no detail).
+    #[test]
+    fn a_lapsed_deadline_is_a_transport_failure() {
+        let outcome =
+            futures::executor::block_on(raced(ready(()), pending::<Result<u8, ApiFailure>>()));
+        let failure = outcome.expect_err("the deadline lapsed first");
+        assert_eq!(failure.status, 0);
+        assert_eq!(failure.message, None);
+    }
+
+    /// A request that lands before the deadline passes through
+    /// untouched.
+    #[test]
+    fn the_request_wins_when_it_lands_first() {
+        let outcome = futures::executor::block_on(race_timeout(ready(1u8), pending()));
+        assert_eq!(outcome, Some(1));
     }
 }

@@ -2,26 +2,23 @@
 //! owns one page load's data, loading flag, localized error and refresh
 //! revision, and [`get`] is the GET every page fetch goes through — a deadline
 //! per request, and one retry after a pause when the first attempt stalls or
-//! fails transiently. Mutations run through [`Loader::run`] with neither: a
-//! retried write could land twice. A page's second and third GET run through
-//! [`Loader::side_get`] under the same cycle rule.
+//! fails transiently. Mutations run through [`Loader::run`] with the one
+//! deadline `api` gives them and no retry: a retried write could land
+//! twice. A page's second and third GET run through [`Loader::side_get`]
+//! under the same cycle rule.
 
 use std::fmt;
 use std::future::Future;
 
-use futures::future::{Either, LocalBoxFuture};
+use futures::future::LocalBoxFuture;
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::{I18nContext, td_string};
 use serde::de::DeserializeOwned;
 
-use crate::api::{self, ApiFailure};
+use crate::api::{self, ApiFailure, REQUEST_TIMEOUT_MS, race_timeout};
 use crate::i18n::Locale;
-
-/// How long one request may run before it is abandoned and tried
-/// again (a stalled request must never pin a page).
-const REQUEST_TIMEOUT_MS: u32 = 10_000;
 
 /// The pause before the retry. A dropped connection or a gateway error from the
 /// ingress proxy is a blip — the backend restarting behind it — and a second
@@ -348,25 +345,6 @@ where
         }
     }
     Err(give_up())
-}
-
-/// Races one task against one deadline: `Some(outcome)` when the task
-/// lands first, `None` once the deadline lapses (the losing task
-/// future is dropped with the race, so a stalled request never
-/// lingers).
-// WASM is single-threaded; the gloo timer/request types are not `Send`
-// and `spawn_local` does not require it (same allowance as api.rs).
-#[allow(clippy::future_not_send)]
-async fn race_timeout<T, D>(task: impl Future<Output = T>, deadline: D) -> Option<T>
-where
-    D: Future<Output = ()>,
-{
-    futures::pin_mut!(task);
-    futures::pin_mut!(deadline);
-    match futures::future::select(task, deadline).await {
-        Either::Left((outcome, _timer)) => Some(outcome),
-        Either::Right(((), _task)) => None,
-    }
 }
 
 #[cfg(test)]
