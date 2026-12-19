@@ -30,7 +30,7 @@ fn plan_json_two_doses() -> String {
 }
 
 fn forecast_json(today: i64) -> String {
-    format!(r#"{{"today_day":{today}}}"#)
+    format!(r#"{{"today_day":{today},"phase":"flower"}}"#)
 }
 
 fn section(grow_id: &str) -> Mounted<impl IntoView + 'static> {
@@ -193,6 +193,46 @@ async fn feed_section_layout_containment_and_this_week_metrics() {
         classes(&amount).contains("tabular-nums"),
         "dose classes: {:?}",
         classes(&amount)
+    );
+}
+
+#[wasm_bindgen_test]
+async fn feed_section_this_week_follows_the_actual_phase_not_the_plan() {
+    fresh_environment();
+    let _stub = FetchStub::new(|method, url, _body| {
+        if method == "GET" && url.ends_with("/api/grows/g1/feed/plan") {
+            return (200, plan_json());
+        }
+        if method == "GET" && url.ends_with("/api/grows/g1/forecast") {
+            // The plan puts day 19 in flower week 3, but the flip was
+            // never logged: the card must serve the vegetative segment.
+            return (200, r#"{"today_day":19,"phase":"vegetative"}"#.to_string());
+        }
+        (404, String::new())
+    });
+    let mount = section("g1");
+    wait_text(&mount, "This week").await;
+    // The this-week card precedes the fitted chart in the DOM, so the
+    // first matches are its chip and dose list.
+    let chip = mount.q("div.card.min-w-0 span.badge").expect("phase chip");
+    assert_eq!(chip.text_content().as_deref(), Some("Veg"));
+    let list = mount.q("div.card.min-w-0 ol").expect("dose list");
+    let list_text = list.text_content().unwrap_or_default();
+    assert!(
+        list_text.contains("Bio Grow"),
+        "veg dose on the card: {list_text:?}"
+    );
+    assert!(
+        !list_text.contains("Bio Bloom"),
+        "no bloom dose before the flip: {list_text:?}"
+    );
+    // The chart keeps marking the plan's column for today: it shows
+    // where the plan expects the grow to be, the card shows where the
+    // grow actually is.
+    let marked = mount.q("th.bg-primary\\/10").expect("marked column");
+    assert!(
+        marked.text_content().unwrap_or_default().contains("WK 3"),
+        "the plan's flower column stays marked"
     );
 }
 

@@ -121,8 +121,11 @@ proptest! {
     }
 
     /// Every day inside a window's likely span reads as that window's phase
-    /// (the one Phase lookup). Windows clamped down to a point by forward
-    /// compression own no days, so they are skipped.
+    /// (the one Phase lookup) — except human-gated windows without a pin:
+    /// flowering, drying and curing never start by age, so their projected
+    /// spans keep reading the preceding biological phase. Windows clamped
+    /// down to a point by forward compression own no days, so they are
+    /// skipped.
     #[test]
     fn days_inside_a_window_read_as_its_phase(input in any_input(), offset in 0_i64..=400) {
         let windows: Vec<PhaseWindow> = forecast(&input);
@@ -132,7 +135,17 @@ proptest! {
                 continue;
             }
             let day = window.likely_start + offset % span;
-            prop_assert_eq!(phase_at(&windows, day), window.phase);
+            let reads_as_itself = window.starts_by_age();
+            if reads_as_itself {
+                prop_assert_eq!(phase_at(&windows, day), window.phase);
+            } else {
+                prop_assert_ne!(
+                    phase_at(&windows, day),
+                    window.phase,
+                    "unpinned {:?} never reads by age",
+                    window.phase
+                );
+            }
         }
     }
 }
