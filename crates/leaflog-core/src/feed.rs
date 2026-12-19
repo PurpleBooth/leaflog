@@ -630,14 +630,32 @@ pub struct ThisWeek {
 
 /// Distils the week context at `today` from a plan's days. `None`
 /// when the plan is empty or `today` lies outside it.
+///
+/// `actual_phase` is the grow's logged reality (from the forecast's
+/// pinned windows); it overrides the plan's day when they disagree —
+/// a plan fitted onto a projected timeline can put today in its
+/// flowering segment before the flip is logged, and the card must
+/// serve vegetative doses, not bloom ones. `None` trusts the plan
+/// (callers without phase context). Flower and Water stay on the
+/// plan's day: once the flip is logged the plan is re-fitted onto
+/// reality, so there is nothing for reality to override.
 #[must_use]
-pub fn this_week(days: &[FeedPlanDay], today: u16) -> Option<ThisWeek> {
+pub fn this_week(
+    days: &[FeedPlanDay],
+    today: u16,
+    actual_phase: Option<FittedPhase>,
+) -> Option<ThisWeek> {
     let total_weeks = days.iter().filter_map(|day| day.week).max();
     let flush_start_day = days
         .iter()
         .find(|day| day.phase == FittedPhase::Water)
         .map(|day| day.grow_day);
     let today_day = days.iter().find(|day| day.grow_day == today)?;
+
+    let phase = match actual_phase {
+        Some(p @ (FittedPhase::Propagation | FittedPhase::Veg)) => p,
+        _ => today_day.phase,
+    };
 
     let week_doses = |predicate: &dyn Fn(&FeedPlanDay) -> bool| -> Vec<FittedDose> {
         let mut doses: Vec<FittedDose> = Vec::new();
@@ -653,7 +671,7 @@ pub fn this_week(days: &[FeedPlanDay], today: u16) -> Option<ThisWeek> {
         doses
     };
 
-    let doses = match today_day.phase {
+    let doses = match phase {
         FittedPhase::Propagation => week_doses(&|day| day.phase == FittedPhase::Propagation),
         FittedPhase::Veg => week_doses(&|day| day.phase == FittedPhase::Veg),
         FittedPhase::Flower => week_doses(&|day| day.week == today_day.week),
@@ -664,8 +682,12 @@ pub fn this_week(days: &[FeedPlanDay], today: u16) -> Option<ThisWeek> {
         .filter(|remaining| *remaining > 0);
 
     Some(ThisWeek {
-        phase: today_day.phase,
-        week: today_day.week,
+        phase,
+        week: if phase == FittedPhase::Flower {
+            today_day.week
+        } else {
+            None
+        },
         total_weeks,
         doses,
         flush_start_day,
@@ -1040,7 +1062,7 @@ mod tests {
     fn this_week_reports_position_doses_and_flush_countdown() {
         let schedule = two_product_schedule(4);
         let plan = fit_schedule(&schedule, &timeline(7, 21, 28, 7));
-        let week = this_week(&plan.days, 30).expect("day 30 is on the plan");
+        let week = this_week(&plan.days, 30, None).expect("day 30 is on the plan");
         assert_eq!(week.phase, FittedPhase::Flower);
         assert_eq!(week.week, Some(1));
         assert_eq!(week.total_weeks, Some(4));
@@ -1053,12 +1075,45 @@ mod tests {
         assert_eq!(week.flush_start_day, Some(56));
         assert_eq!(week.days_until_flush, Some(26));
 
-        let flush_week = this_week(&plan.days, 58).expect("day 58 is on the plan");
+        let flush_week = this_week(&plan.days, 58, None).expect("day 58 is on the plan");
         assert_eq!(flush_week.phase, FittedPhase::Water);
         assert_eq!(flush_week.days_until_flush, None);
 
-        assert_eq!(this_week(&plan.days, 999), None);
-        assert_eq!(this_week(&[], 0), None);
+        assert_eq!(this_week(&plan.days, 999, None), None);
+        assert_eq!(this_week(&[], 0, None), None);
+    }
+
+    // A plan fitted onto a projected timeline reads flower before the
+    // flip is logged; the card must follow the grow's actual phase and
+    // serve the vegetative doses.
+    #[test]
+    fn this_week_follows_the_actual_phase_over_the_plan() {
+        let schedule = two_product_schedule(4);
+        let plan = fit_schedule(&schedule, &timeline(7, 21, 28, 7));
+
+        // Day 30 is inside the plan's flower segment (week 1).
+        let unflipped =
+            this_week(&plan.days, 30, Some(FittedPhase::Veg)).expect("day 30 is on the plan");
+        assert_eq!(unflipped.phase, FittedPhase::Veg);
+        assert_eq!(unflipped.week, None, "veg has no chart week");
+        let veg_dose = unflipped
+            .doses
+            .iter()
+            .find(|dose| dose.name == "MICROBES")
+            .expect("the veg dose");
+        assert_eq!(veg_dose.dose.max, 400);
+        let bloom = unflipped.doses.iter().find(|dose| dose.name == "BIO·BLOOM");
+        assert_eq!(bloom, None, "no bloom products before the flip");
+        assert_eq!(unflipped.flush_start_day, Some(56));
+        assert_eq!(unflipped.days_until_flush, Some(26));
+
+        // Reality agreeing with the plan changes nothing.
+        let planned = this_week(&plan.days, 30, None).expect("day 30 is on the plan");
+        let flipped =
+            this_week(&plan.days, 30, Some(FittedPhase::Flower)).expect("day 30 is on the plan");
+        assert_eq!(flipped.phase, FittedPhase::Flower);
+        assert_eq!(flipped.week, Some(1));
+        assert_eq!(flipped.doses, planned.doses);
     }
 
     #[test]

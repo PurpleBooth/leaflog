@@ -463,6 +463,8 @@ mod tests {
 
     /// Forecast windows as `(phase, likely start day)`.
     fn windows(entries: &[(Phase, i64)]) -> Vec<PhaseWindow> {
+        // Pinned windows: the schedule mechanics under test read the phase
+        // in effect, which by contract is a logged reality, not a projection.
         entries
             .iter()
             .map(|&(phase, likely_start)| PhaseWindow {
@@ -473,7 +475,7 @@ mod tests {
                 earliest_end: likely_start + 1,
                 likely_end: likely_start + 1,
                 latest_end: likely_start + 1,
-                actual_start: false,
+                actual_start: true,
             })
             .collect()
     }

@@ -352,11 +352,11 @@ fn this_week_collects_the_matching_segment_and_flush_countdown() {
         week.doses.iter().map(|dose| dose.name.as_str()).collect()
     }
 
-    let propagation = this_week(&days, 0).expect("today inside the plan");
+    let propagation = this_week(&days, 0, None).expect("today inside the plan");
     assert_eq!(names(&propagation), ["Root"]);
-    let veg = this_week(&days, 1).expect("today inside the plan");
+    let veg = this_week(&days, 1, None).expect("today inside the plan");
     assert_eq!(names(&veg), ["Grow"]);
-    let flower = this_week(&days, 3).expect("today inside the plan");
+    let flower = this_week(&days, 3, None).expect("today inside the plan");
     assert_eq!(
         names(&flower),
         ["Bloom2"],
@@ -365,10 +365,10 @@ fn this_week_collects_the_matching_segment_and_flush_countdown() {
     assert_eq!(flower.week, Some(2));
     assert_eq!(flower.total_weeks, Some(3));
 
-    let before_flush = this_week(&days, 3).expect("today inside the plan");
+    let before_flush = this_week(&days, 3, None).expect("today inside the plan");
     assert_eq!(before_flush.flush_start_day, Some(10));
     assert_eq!(before_flush.days_until_flush, Some(7));
-    let in_flush = this_week(&days, 10).expect("today inside the plan");
+    let in_flush = this_week(&days, 10, None).expect("today inside the plan");
     assert_eq!(in_flush.phase, FittedPhase::Water);
     assert_eq!(
         in_flush.days_until_flush, None,
@@ -406,7 +406,7 @@ fn this_week_dedupes_doses_by_product_name() {
         day(1, vec![dose("Grow"), dose("Micro")]),
         day(2, vec![dose("Grow")]),
     ];
-    let monday = this_week(&days, 0).expect("today inside the plan");
+    let monday = this_week(&days, 0, None).expect("today inside the plan");
     assert_eq!(
         monday
             .doses
@@ -416,7 +416,7 @@ fn this_week_dedupes_doses_by_product_name() {
         ["Grow", "Bloom", "Micro"],
         "the segment's whole dose set appears once each, in first-seen order"
     );
-    let wednesday = this_week(&days, 2).expect("today inside the plan");
+    let wednesday = this_week(&days, 2, None).expect("today inside the plan");
     assert_eq!(
         wednesday
             .doses

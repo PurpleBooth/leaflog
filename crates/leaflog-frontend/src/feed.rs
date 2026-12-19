@@ -4,6 +4,7 @@
 //! one quiet row — or, when a schedule is assigned but its flowering window is
 //! not forecast yet (a photoperiod grow pre-flip), one pending card.
 
+use leaflog_core::Phase;
 use leaflog_core::feed::{self, Dose, FeedPlan, FeedPlanDay, FeedSchedule, FittedPhase};
 use leaflog_core::format::DecimalStyle;
 use leaflog_core::grows::Grow;
@@ -23,6 +24,20 @@ use crate::ui::Chip;
 struct TodaySlice {
     /// Days since grow start (1 = start day).
     pub today_day: i64,
+    /// The grow's actual phase (pinned windows only — see
+    /// `forecast::phase_at`).
+    pub phase: Phase,
+}
+
+/// The grow's actual phase as a plan phase: germination and seedling
+/// days are the chart's propagation segment, drying and curing keep
+/// reading the re-fitted flower segment.
+const fn actual_plan_phase(phase: Phase) -> FittedPhase {
+    match phase {
+        Phase::Germination | Phase::Seedling => FittedPhase::Propagation,
+        Phase::Vegetative => FittedPhase::Veg,
+        Phase::Flower | Phase::Drying | Phase::Curing => FittedPhase::Flower,
+    }
 }
 
 /// One product row of the fitted chart.
@@ -136,6 +151,7 @@ struct FeedLoad {
     plan: Option<FeedPlan>,
     pending: Option<FeedSchedule>,
     today: u16,
+    actual_phase: Option<FittedPhase>,
 }
 
 /// The feeding section of one grow overview.
@@ -163,15 +179,23 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                     pending = Some(schedule);
                 }
             }
-            let today = get::<TodaySlice>(i18n, &format!("api/grows/{id}/forecast"))
-                .await
-                .map_or(0, |slice| {
-                    u16::try_from(slice.today_day).unwrap_or(u16::MAX)
-                });
+            let slice = get::<TodaySlice>(i18n, &format!("api/grows/{id}/forecast")).await;
+            // A missing forecast keeps the section usable without a
+            // today marker or phase context.
+            let (today, actual_phase) = slice.map_or_else(
+                |_| (0, None),
+                |slice| {
+                    (
+                        u16::try_from(slice.today_day).unwrap_or(u16::MAX),
+                        Some(actual_plan_phase(slice.phase)),
+                    )
+                },
+            );
             Ok(FeedLoad {
                 plan,
                 pending,
                 today,
+                actual_phase,
             })
         }
     });
@@ -179,6 +203,8 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
     let plan = Signal::derive(move || feed_data.get().and_then(|current| current.plan));
     let pending = Signal::derive(move || feed_data.get().and_then(|current| current.pending));
     let today = Signal::derive(move || feed_data.get().map_or(0, |current| current.today));
+    let actual_phase =
+        Signal::derive(move || feed_data.get().and_then(|current| current.actual_phase));
     let error = feed.error();
     Effect::new(move |_| feed.load());
 
@@ -230,7 +256,8 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
                 let locale = i18n.get_locale();
                 let style = crate::decimal_style(locale);
                 let grid = grid_from_plan(&fitted);
-                let this_week = feed::this_week(&fitted.days, today.get());
+                let this_week =
+                    feed::this_week(&fitted.days, today.get(), actual_phase.get());
                 let marked = fitted
                     .days
                     .iter()

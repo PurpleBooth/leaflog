@@ -123,12 +123,20 @@ pub fn phase_day(actuals: &Actuals, phase: Phase, today: Day) -> Day {
 /// The last window starting at or before it wins, Germination as the fallback.
 /// This is the one Phase lookup — every stored phase and every chart boundary
 /// reads it.
+///
+/// Biological phases (germination, seedling, vegetative) follow the
+/// projection: they arrive on their own. Human-gated phases — flowering,
+/// drying, curing — need a logged event (flip, harvest, cure pick); until
+/// that day is pinned they never start by age, no matter how far past the
+/// projected boundary the grow drifts. Autos are the exception by
+/// construction: the engine marks their flowering window as actual
+/// because the flip is a biological fact, not a grower decision.
 #[must_use]
 pub fn phase_at(windows: &[PhaseWindow], day: Day) -> Phase {
     windows
         .iter()
         .rev()
-        .find(|window| window.likely_start <= day)
+        .find(|window| window.likely_start <= day && window.starts_by_age())
         .map_or(Phase::Germination, |window| window.phase)
 }
 
@@ -174,6 +182,22 @@ pub struct PhaseWindow {
     pub latest_end: Day,
     /// True when the start is pinned by a logged event.
     pub actual_start: bool,
+}
+
+impl PhaseWindow {
+    /// True when the window starts on its own: germination, seedling
+    /// and vegetative are biology and arrive without the grower, while
+    /// flowering, drying and curing need a logged event. Autos are
+    /// marked actual at construction — their flip is biology, not a
+    /// decision — so they read as starting by age here.
+    #[must_use]
+    pub const fn starts_by_age(&self) -> bool {
+        self.actual_start
+            || matches!(
+                self.phase,
+                Phase::Germination | Phase::Seedling | Phase::Vegetative
+            )
+    }
 }
 
 /// Computes the phase windows for a grow.
@@ -678,6 +702,74 @@ mod tests {
         );
     }
 
+    // A photoperiod plants to flip, but the plan is not the act: until a
+    // flip (or Flowering pick) is logged, the grow is still vegetative —
+    // the projected flower window only lives on the Gantt.
+    #[test]
+    fn phase_at_stays_vegetative_until_flip_is_pinned() {
+        let input = ForecastInput {
+            planned_veg_weeks: Some(4),
+            ..base_input()
+        };
+        let windows = forecast(&input);
+        let flip = windows[3].likely_start;
+        assert_eq!(phase_at(&windows, flip - 1), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, flip), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, flip + 30), Phase::Vegetative);
+    }
+
+    // Drying is as human-gated as flowering: without a logged harvest the
+    // grow keeps flowering past the projected flower end.
+    #[test]
+    fn phase_at_stays_flower_until_harvest_is_pinned() {
+        let input = ForecastInput {
+            actuals: Actuals {
+                flip_day: Some(45),
+                ..Actuals::default()
+            },
+            ..base_input()
+        };
+        let windows = forecast(&input);
+        assert!(windows[3].actual_start);
+        let dry = windows[4].likely_start;
+        assert_eq!(phase_at(&windows, dry - 1), Phase::Flower);
+        assert_eq!(phase_at(&windows, dry), Phase::Flower);
+    }
+
+    // A logged flip hands the boundary to reality: the day itself and
+    // everything after reads flower.
+    #[test]
+    fn phase_at_follows_a_logged_flip() {
+        let input = ForecastInput {
+            planned_veg_weeks: Some(4),
+            actuals: Actuals {
+                flip_day: Some(60),
+                ..Actuals::default()
+            },
+            ..base_input()
+        };
+        let windows = forecast(&input);
+        assert_eq!(windows[3].likely_start, 60);
+        assert_eq!(phase_at(&windows, 59), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, 60), Phase::Flower);
+    }
+
+    // Autos flower by age: the projected window is the estimate of a
+    // biological event, so the phase follows it without a pin.
+    #[test]
+    fn phase_at_follows_auto_flower_by_age() {
+        let input = ForecastInput {
+            photoperiod: crate::grows::PhotoperiodType::Auto,
+            planned_veg_weeks: None,
+            ..base_input()
+        };
+        let windows = forecast(&input);
+        let flip = windows[3].likely_start;
+        assert!(windows[3].actual_start);
+        assert_eq!(phase_at(&windows, flip - 1), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, flip), Phase::Flower);
+    }
+
     #[test]
     fn planned_veg_projects_the_flip() {
         let input = ForecastInput {
@@ -1100,6 +1192,8 @@ mod tests {
 
     #[test]
     fn phase_at_walks_the_windows() {
+        // Photoperiod projection, nothing pinned: the biological phases
+        // follow the plan, the human-gated ones never start by age.
         let windows = forecast(&ForecastInput {
             planned_veg_weeks: Some(4),
             ..base_input()
@@ -1109,8 +1203,8 @@ mod tests {
         assert_eq!(phase_at(&windows, 6), Phase::Seedling);
         assert_eq!(phase_at(&windows, 22), Phase::Seedling);
         assert_eq!(phase_at(&windows, 23), Phase::Vegetative);
-        assert_eq!(phase_at(&windows, 51), Phase::Flower);
-        assert_eq!(phase_at(&windows, 500), Phase::Curing);
+        assert_eq!(phase_at(&windows, 51), Phase::Vegetative);
+        assert_eq!(phase_at(&windows, 500), Phase::Vegetative);
     }
 
     #[test]
