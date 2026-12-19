@@ -10,7 +10,6 @@ wasm_bindgen_test_configure!(run_in_browser);
 const FORECAST: &str = r#"{
     "today_day": 10,
     "phase": "vegetative",
-    "phase_day": 4,
     "windows": [
         {"phase": "germination", "earliest_start": 0, "likely_start": 0, "latest_start": 0, "earliest_end": 4, "likely_end": 5, "latest_end": 6, "actual_start": true},
         {"phase": "seedling", "earliest_start": 4, "likely_start": 5, "latest_start": 6, "earliest_end": 12, "likely_end": 14, "latest_end": 16, "actual_start": false},
@@ -25,7 +24,6 @@ const FORECAST: &str = r#"{
 const OPEN_ENDED: &str = r#"{
     "today_day": 40,
     "phase": "vegetative",
-    "phase_day": 40,
     "windows": [
         {"phase": "germination", "earliest_start": 0, "likely_start": 0, "latest_start": 0, "earliest_end": 4, "likely_end": 5, "latest_end": 6, "actual_start": true},
         {"phase": "seedling", "earliest_start": 4, "likely_start": 5, "latest_start": 6, "earliest_end": 12, "likely_end": 14, "latest_end": 16, "actual_start": false},
@@ -44,7 +42,7 @@ fn stub(forecast: &'static str) -> FetchStub {
 #[wasm_bindgen_test(async)]
 async fn gantt_shows_loading_without_data() {
     fresh_environment();
-    let _stub = stub(r#"{"today_day":0,"phase":"germination","phase_day":0,"windows":[]}"#);
+    let _stub = stub(r#"{"today_day":0,"phase":"germination","windows":[]}"#);
     let mount = Mounted::new(move || {
         with_i18n(move || view! { <crate::gantt::GanttTimeline grow_id="g1".to_string() /> })
     });

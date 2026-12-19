@@ -321,9 +321,6 @@ pub struct Forecast {
     pub today_day: i64,
     /// The phase whose window holds today.
     pub phase: Phase,
-    /// Days elapsed in the current phase, anchored at its
-    /// transition event (GLOSSARY.md).
-    pub phase_day: i64,
     /// Phase windows in chronological order.
     pub windows: Vec<PhaseWindow>,
 }

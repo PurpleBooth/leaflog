@@ -255,11 +255,11 @@ pub fn timeline_entry(
     timeline_entry_in_zone(locale, entry, on_delete, String::new())
 }
 
-/// One manual diary entry as a card: action label, the day badge the
-/// phase-day split pins (e2e 17), the phase badge, structured facts
-/// when any are set, notes, appearance tags and the local stamp. The
-/// wall clock uses the grow's canonical timezone; `on_delete` is the
-/// shared delete-with-undo callback.
+/// One manual diary entry as a card: action label, the day badge
+/// (the grow's continuous Day count, e2e 17), the phase badge,
+/// structured facts when any are set, notes, appearance tags and the
+/// local stamp. The wall clock uses the grow's canonical timezone;
+/// `on_delete` is the shared delete-with-undo callback.
 #[allow(clippy::needless_pass_by_value)] // the zone is retained by Leptos's view closure
 pub fn timeline_entry_in_zone(
     locale: Locale,
@@ -514,7 +514,7 @@ pub fn GrowDetail(grow_id: Signal<String>) -> impl IntoView {
                                                 <Chip id="phase-day">
                                                     {labels::phase_label(i18n.get_locale(), data.phase)}
                                                     {" · "}
-                                                    {td_string!(i18n.get_locale(), grow.day, day = data.phase_day.to_string())}
+                                                    {td_string!(i18n.get_locale(), grow.day, day = data.today_day.to_string())}
                                                 </Chip>
                                             })
                                         }}

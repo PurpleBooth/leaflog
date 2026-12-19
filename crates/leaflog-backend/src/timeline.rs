@@ -114,8 +114,8 @@ pub fn windows(conn: &Connection, grow: &Grow) -> Result<Vec<PhaseWindow>, Store
 }
 
 /// The grow's phase windows from actuals already read: the forecast engine's
-/// chain re-anchored on them. The forecast endpoint shares its actuals with the
-/// Phase day, so it builds from here too.
+/// chain re-anchored on them. The forecast endpoint shares these actuals
+/// with the diary phases, so it builds from here too.
 #[must_use]
 pub fn windows_from(grow: &Grow, actuals: &Actuals) -> Vec<PhaseWindow> {
     forecast::forecast(&forecast::input_for(
