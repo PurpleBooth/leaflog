@@ -846,7 +846,7 @@ async fn schedules_round_trip_at_the_flower_week_count() {
 }
 
 #[tokio::test]
-async fn forecast_exposes_phase_day_anchored_at_the_transition_event() {
+async fn forecast_phase_tracks_the_flip_while_the_day_count_stays_continuous() {
     let db = Db::open_in_memory().unwrap();
     leaflog_backend::seed::seed_feed_presets(&db).await.unwrap();
     let base = spawn_with(db).await;
@@ -883,7 +883,6 @@ async fn forecast_exposes_phase_day_anchored_at_the_transition_event() {
     let forecast = fetch().await;
     let today_day = forecast["today_day"].as_u64().unwrap();
     assert_eq!(forecast["phase"], "seedling");
-    assert_eq!(forecast["phase_day"].as_u64().unwrap(), today_day);
 
     client
         .post(format!("{base}/api/grows/{grow_id}/actions"))
@@ -900,9 +899,14 @@ async fn forecast_exposes_phase_day_anchored_at_the_transition_event() {
         .unwrap();
 
     let forecast = fetch().await;
-    let today_day = forecast["today_day"].as_u64().unwrap();
+    let today_after = forecast["today_day"].as_u64().unwrap();
     assert_eq!(forecast["phase"], "flower");
-    assert_eq!(forecast["phase_day"].as_u64().unwrap(), today_day - 7);
+    // One continuous Day count per grow: the flip moves the phase, the
+    // count keeps counting (a tz-midnight rollover between the two
+    // fetches may lawfully bump it, never reset it) — and the resetting
+    // per-phase number stays gone from the wire.
+    assert!(today_after >= today_day);
+    assert!(forecast["phase_day"].is_null());
 }
 
 /// Logs one note entry carrying `tags` and returns the lamp advice's

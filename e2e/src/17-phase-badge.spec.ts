@@ -1,6 +1,6 @@
-// (grow page rework): the overview badge shows the current
-// phase with its Phase day, anchored at the transition event. The
-// timeline keeps showing the Day count, so the two stay distinct.
+// (grow page rework): the overview badge shows the current phase
+// beside the Day count — one continuous count per grow, never reset
+// by a phase transition. The timeline reads the same count.
 
 import { test, expect } from '@playwright/test';
 import {
@@ -32,10 +32,7 @@ const DISPLAY: Record<string, string> = {
   curing: 'Curing',
 };
 
-test('phase day badge: equals the day count before any phase event', async ({
-  page,
-  request,
-}) => {
+test('phase badge: shows the Day count', async ({ page, request }) => {
   const name = uniqueName('E2E Phase Day');
   const growId = await createGrow(request, name, {
     started_on: utcDateDaysAgo(5),
@@ -43,9 +40,9 @@ test('phase day badge: equals the day count before any phase event', async ({
 
   await page.goto(url(`/grows/${growId}`));
 
-  // No phase event exists yet, so the badge must show the Day count.
-  // The expected numbers come from the forecast API; the mock HA
-  // timezone is Europe/Berlin, so its today_day is the truth.
+  // The badge must show the Day count. The expected numbers come
+  // from the forecast API; the mock HA timezone is Europe/Berlin, so
+  // its today_day is the truth.
   const forecast = await api<{ today_day: number; phase: string }>(
     request,
     'GET',
@@ -56,7 +53,7 @@ test('phase day badge: equals the day count before any phase event', async ({
   );
 });
 
-test('phase day badge: a backdated pick re-anchors it without a reload', async ({
+test('phase badge: a flip moves the label, the Day count stays', async ({
   page,
   request,
 }) => {
@@ -86,19 +83,19 @@ test('phase day badge: a backdated pick re-anchors it without a reload', async (
   await page.locator('#phase-picker button', { hasText: 'Record phase' }).click();
   await expectNoReload(page);
 
-  // The badge updates in place: Flowering counts from the flip on
-  // grow day 7, which was three days ago.
+  // The badge updates in place: the label flips to Flowering while
+  // the Day count keeps counting from the grow start.
   const forecast = await api<{ today_day: number }>(
     request,
     'GET',
     `api/grows/${growId}/forecast`,
   );
   await expect(page.locator('#phase-day')).toHaveText(
-    `Flowering · day ${forecast.today_day - 7}`,
+    `Flowering · day ${forecast.today_day}`,
   );
 
-  // The timeline entry keeps the Day count: the flip shows grow
-  // day 7, distinct from the badge's phase day.
+  // The timeline entry reads the same Day count: the flip shows
+  // grow day 7, the day it happened.
   await expect(
     page.locator('[data-testid="story-day"] li', { hasText: 'Flip 12/12' }).first(),
   ).toContainText('day 7');

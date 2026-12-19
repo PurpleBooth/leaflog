@@ -160,7 +160,7 @@ async fn grow_detail_renders_its_four_requests_from_one_load() {
         if method == "GET" && url.ends_with("/api/grows/g1/forecast") {
             return (
                 200,
-                r#"{"today_day":10,"phase":"vegetative","phase_day":4,"windows":[
+                r#"{"today_day":10,"phase":"vegetative","windows":[
                     {"phase":"germination","earliest_start":0,"likely_start":0,"latest_start":0,"earliest_end":4,"likely_end":5,"latest_end":6,"actual_start":true},
                     {"phase":"vegetative","earliest_start":12,"likely_start":14,"latest_start":16,"earliest_end":30,"likely_end":40,"latest_end":50,"actual_start":false},
                     {"phase":"flower","earliest_start":30,"likely_start":40,"latest_start":50,"earliest_end":95,"likely_end":105,"latest_end":115,"actual_start":false}
@@ -183,7 +183,9 @@ async fn grow_detail_renders_its_four_requests_from_one_load() {
     for expected in [
         "Balcony run",
         "Started 2026-04-01",
-        "Vegetative · day 4",
+        // The badge reads the Day count (today_day 10): one continuous
+        // count per grow — the phase label never resets it.
+        "Vegetative · day 10",
         "Flowering",
     ] {
         assert!(

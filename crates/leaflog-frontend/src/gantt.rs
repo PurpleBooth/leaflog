@@ -276,7 +276,6 @@ mod open_ended_forecast_tests {
         let forecast = Forecast {
             today_day: 10,
             phase: Phase::Vegetative,
-            phase_day: 10,
             windows: full_windows(),
         };
         assert_eq!(forecast_horizon(&forecast), 142);
@@ -287,14 +286,12 @@ mod open_ended_forecast_tests {
         let late = Forecast {
             today_day: 40,
             phase: Phase::Vegetative,
-            phase_day: 40,
             windows: open_windows(),
         };
         assert_eq!(forecast_horizon(&late), 40);
         let early = Forecast {
             today_day: 5,
             phase: Phase::Germination,
-            phase_day: 5,
             windows: open_windows(),
         };
         assert_eq!(forecast_horizon(&early), 23);

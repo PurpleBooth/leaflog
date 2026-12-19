@@ -86,7 +86,7 @@ test.describe('german-forced browser', () => {
     await page.goto(url(`/grows/${growId}`));
 
     // Heading area (the grow's own h2 stays data) with the keyed
-    // phase-day badge beside it: phase name (catalog phases.*) plus
+    // phase badge beside it: phase name (catalog phases.*) plus
     // the German day count (catalog grow.day, singular "Tag").
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(page.locator('#phase-day')).toHaveText(/· Tag \d+$/);

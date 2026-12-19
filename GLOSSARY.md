@@ -84,10 +84,6 @@ _Avoid_: Day calculator, date math, timestamp
 The grow's phase windows re-anchored by the logged actuals (a Flip or Harvest pins a boundary), together with the one write path that moves them. A logged, edited or deleted entry, or an edited grow, re-dates the dated rows, re-derives their cached phases and re-fits the Fitted schedule, all in one transaction. The forecast, the chart bands, the Light Cycle and every stored phase read these windows.
 _Avoid_: Phase cache (that is the derived column), schedule (that is the Feeding schedule or Light Cycle)
 
-**Phase day**:
-Days elapsed in the current phase, counted from its transition event: day 0 is the transition day. Before any phase event it equals the Day count.
-_Avoid_: Stage day, day in flower, grow day (that is the Day count)
-
 **Today marker**:
 The line on the harvest forecast chart at the grow's current day count. It must sit over the current phase's window and advance daily.
 _Avoid_: Progress line, cursor
