@@ -60,6 +60,7 @@ Automation lives in a `justfile` — no bash-only scripts.
 
 - **Self-explanatory UI and code**: a control teaches its own use through its affordances. Comments go stale; the UI and the code have to stand on their own.
 - **No vendoring**: manage third-party code as real dependencies (crates.io / git)
+- **Review-time standards**: judgement-call rules the reviewer enforces live in `CODING_STANDARDS.md` — read it when reviewing, add a rule there when a review catches what CI cannot.
 
 ## Agent skills
 
