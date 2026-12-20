@@ -108,8 +108,8 @@ async fn with_daisyui(container: dagger_sdk::Container) -> eyre::Result<dagger_s
         "set -euxo pipefail
          mkdir -p {dir}
          base=\"https://github.com/saadeghi/daisyui/releases/download/v{version}\"
-         curl -sfL -o {dir}/.daisyui.mjs.tmp \"$base/daisyui.mjs\"
-         curl -sfL -o {dir}/.daisyui-theme.mjs.tmp \"$base/daisyui-theme.mjs\"
+         curl -sfL --retry 3 --retry-all-errors -o {dir}/.daisyui.mjs.tmp \"$base/daisyui.mjs\"
+         curl -sfL --retry 3 --retry-all-errors -o {dir}/.daisyui-theme.mjs.tmp \"$base/daisyui-theme.mjs\"
          echo \"{sha_plugin}  {dir}/.daisyui.mjs.tmp\" | sha256sum -c - >/dev/null
          echo \"{sha_theme}  {dir}/.daisyui-theme.mjs.tmp\" | sha256sum -c - >/dev/null
          mv {dir}/.daisyui.mjs.tmp {dir}/daisyui.mjs

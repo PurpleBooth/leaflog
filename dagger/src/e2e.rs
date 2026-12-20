@@ -55,7 +55,8 @@ pub(crate) async fn e2e_stack(client: &Query) -> eyre::Result<()> {
     let verify = build
         .with_directory("/srv/dist", dist_dir.clone())
         .with_exec(vec![
-            "bash", "-c",
+            "bash",
+            "-c",
             "E2E_HOLD=0 bash e2e/stack.sh > /e2e-stack.log 2>&1; echo $? > /e2e-exit",
         ]);
     crate::gate::step("e2e-stack boot check", async {
@@ -86,10 +87,7 @@ pub(crate) async fn e2e_stack(client: &Query) -> eyre::Result<()> {
             .host()
             .directory(STACK_EXPORT_DIR)
             .with_file("mock-ha", build.file("/out/mock-ha"))
-            .with_file(
-                "leaflog-backend",
-                build.file("/out/leaflog-backend"),
-            )
+            .with_file("leaflog-backend", build.file("/out/leaflog-backend"))
             .with_directory("dist", dist_dir)
             .export(STACK_EXPORT_DIR)
             .await
