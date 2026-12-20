@@ -69,8 +69,14 @@ async fn logged_script(
     container: &dagger_sdk::Container,
     inner: &str,
 ) -> eyre::Result<dagger_sdk::Container> {
-    let script =
-        format!("{inner} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",);
+    // Disk and memory snapshots bracket the command so a failure
+    // message can distinguish "cargo died" from "the runner ran out
+    // of room to hold the build".
+    let script = format!(
+        "df -h / /src /usr/local/cargo 2>/dev/null; free -m; {inner} > /gate.log 2>&1; \
+         code=$?; printf '%s' \"$code\" > /gate.exit; {df} > /gate.disk 2>/dev/null; exit 0",
+        df = "df -h / /src /usr/local/cargo; free -m",
+    );
     let ran = container
         .with_exec(vec!["bash", "-c", &script])
         .sync()
@@ -78,7 +84,12 @@ async fn logged_script(
     let code = ran.file("/gate.exit").contents().await?.trim().to_string();
     if code != "0" {
         let log = ran.file("/gate.log").contents().await?;
-        eyre::bail!("exit code {code}:\n{}", log.trim_end());
+        let disk = ran.file("/gate.disk").contents().await.unwrap_or_default();
+        eyre::bail!(
+            "exit code {code}:\n[post-run disk/memory]\n{}\n[gate log]\n{}",
+            disk.trim(),
+            log.trim_end(),
+        );
     }
     Ok(ran)
 }
