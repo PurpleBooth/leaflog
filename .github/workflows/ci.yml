@@ -46,22 +46,22 @@ jobs:
       # `just ci` ran them sequentially and was green for years, so
       # CI keeps that discipline and lets the engine own the rest.
       - name: Fast checks
-        run: dagger check --progress plain fmt prose secrets gitleaks deny cog-check
+        run: dagger check -m leaflog-ci --progress plain fmt prose secrets gitleaks deny cog-check
 
       - name: Clippy (native)
-        run: dagger check --progress plain clippy
+        run: dagger check -m leaflog-ci --progress plain clippy
 
       - name: Clippy (wasm)
-        run: dagger check --progress plain clippy-wasm
+        run: dagger check -m leaflog-ci --progress plain clippy-wasm
 
       - name: Tests (native)
-        run: dagger check --progress plain test
+        run: dagger check -m leaflog-ci --progress plain test
 
       - name: Component tests (wasm)
-        run: dagger check --progress plain test-wasm
+        run: dagger check -m leaflog-ci --progress plain test-wasm
 
       - name: Frontend build
-        run: dagger check --progress plain frontend
+        run: dagger check -m leaflog-ci --progress plain frontend
 
   # Frontend E2E: Playwright against the built dist/, the real
   # backend and the mock Supervisor, on localhost inside one
