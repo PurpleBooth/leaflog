@@ -1,5 +1,7 @@
 # Rust build output
 /target
+# The CI pipeline's own workspace (dagger/ is a separate cargo crate)
+/dagger/target
 
 # Trunk build output (embedded into the backend binary for release
 # builds; always rebuilt — the backend test fixtures under

@@ -1,0 +1,34 @@
+# Installs the pinned Dagger CLI, checksum-verified like every other
+# tool this repository downloads (R4 in docs/THREAT-MODEL.md): the
+# release's checksums.txt is the upstream source, the hashes here are
+# recorded from it, and a version bump means new hashes.
+#
+# The CLI auto-starts its matching engine version via the runner's
+# Docker — no other setup needed. The pipeline binary itself
+# (dagger/src) is compiled by each workflow job right after this step,
+# so the pipeline code is always what the checkout carries.
+name: "Install the pinned Dagger CLI"
+description: "Checksum-verified dagger CLI install, version pinned in this action"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        DAGGER_VERSION: "0.21.12"
+        # sha256 from the release's checksums.txt (R4 in
+        # docs/THREAT-MODEL.md).
+        DAGGER_SHA256_AMD64: "1c8a2949b461c488506e5e668d6e3a0ff3b90ad588fb151f9a8fe77845bc9d7f"
+        DAGGER_SHA256_ARM64: "922a6644d91f1e0db6d86bd3ffd6d4ffe9624c1b776d780198dbd5f4fcb2cf9f"
+      run: |
+        case "$(uname -m)" in
+          x86_64) goarch=amd64; sha="${DAGGER_SHA256_AMD64}" ;;
+          aarch64) goarch=arm64; sha="${DAGGER_SHA256_ARM64}" ;;
+          *) echo "::error::unsupported runner architecture: $(uname -m)"; exit 1 ;;
+        esac
+        curl -sfL "https://github.com/dagger/dagger/releases/download/v${DAGGER_VERSION}/dagger_v${DAGGER_VERSION}_linux_${goarch}.tar.gz" -o /tmp/dagger.tar.gz
+        echo "${sha}  /tmp/dagger.tar.gz" | sha256sum -c -
+        mkdir -p /tmp/daggerx
+        tar -xzf /tmp/dagger.tar.gz -C /tmp/daggerx
+        install -m 0755 /tmp/daggerx/dagger /usr/local/bin/dagger
+        rm -rf /tmp/dagger.tar.gz /tmp/daggerx
+        dagger version

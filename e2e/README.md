@@ -8,20 +8,16 @@ frontend `dist/`, under a fixed simulated ingress prefix
 ## Run
 
 ```sh
-just e2e-install   # once per machine: npm deps + Playwright chromium
-just e2e           # builds the frontend, starts the stack, runs the suite
+just e2e           # container gate: builds the frontend, starts the
+                   # stack, runs the suite
 ```
 
-Both need Node (`devbox run -- just …` provides it). Stop `just dev`
-first: both write `crates/leaflog-frontend/dist/`.
-
-Single test or filtered re-run, against a stack already started by
-`just e2e` in another terminal:
-
-```sh
-cd e2e && npx playwright test --grep "seed batch"
-npx playwright show-report
-```
+`just e2e` drives the Dagger pipeline (`leaflog-ci e2e`): the build,
+the mock Supervisor and the backend run as Dagger services, Playwright
+and Chromium run in a pinned container, and failures retry once. On
+failure the report lands in `e2e/playwright-report/` — view it with
+`npx playwright show-report e2e/playwright-report` from `e2e/` (needs
+`just e2e-install` once per machine).
 
 ## Layout and rules
 

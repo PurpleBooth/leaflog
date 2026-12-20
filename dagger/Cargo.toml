@@ -1,0 +1,17 @@
+[package]
+name = "leaflog-ci"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Leaflog CI as a Dagger pipeline (branch-local experiment)"
+
+# Its own workspace: the pipeline must never join the root workspace, or
+# `cargo test --workspace` / `clippy --workspace` / the shipped image
+# would start building the CI tool with the product.
+[workspace]
+
+[dependencies]
+dagger-sdk = "=0.21.12"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+eyre = "0.6"
+clap = { version = "4", features = ["derive"] }
