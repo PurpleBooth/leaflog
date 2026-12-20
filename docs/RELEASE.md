@@ -1,12 +1,15 @@
 # Cutting a release
 
 The pipeline is tag-driven: pushing a `v*` tag runs the Release
-workflow (`.github/workflows/release.yml`), which gates on CI,
-regenerates both changelogs, syncs the version files, creates the
-GitHub Release and publishes the multi-arch image. The authoritative
-statements of that flow are the header comment on `release.yml` and
-the `changelog` recipe in the `justfile`. This page is
-the runbook form of the same facts.
+workflow (`.github/workflows/release.yml`). That workflow first runs
+the CI workflow, then the release step of the Dagger pipeline (the
+`leaflog-ci` binary in `dagger/`). The pipeline gates the tree,
+regenerates both changelogs, syncs the version files, commits, pushes
+`main`, and leaves the release body at the repo root for the workflow
+to publish. The authoritative statements of that flow are the header
+comment on `release.yml`, the `release` step in `dagger/src/release.rs`,
+and the `changelog` recipe in the `justfile`. This page is the runbook
+form of the same facts.
 
 ## Steps
 
@@ -24,15 +27,16 @@ the runbook form of the same facts.
 ## What the pipeline owns
 
 **Both changelogs.** `CHANGELOG.md` and `leaflog/CHANGELOG.md` are
-generated output; never edit them by hand. The workflow regenerates
-them wholesale via `just changelog`, commits them itself as
-`chore(release): bump version to X.Y.Z`, and pushes `main`. Do not run
-`just changelog` and commit the result before pushing the tag: the
-workflow's own commit then fails to fast-forward and the release run
-fails. This exact failure shipped v0.5.1.
+generated output; never edit them by hand. The pipeline regenerates
+them wholesale (the same `just changelog` logic, in-container) and
+commits them itself as `chore(release): bump version to X.Y.Z`,
+pushing `main`. Do not run `just changelog` and commit the result
+before pushing the tag: the pipeline's own commit then fails to
+fast-forward and the release run fails. This exact failure shipped
+v0.5.1.
 
-**The GitHub Release.** Created by the workflow with the cocogitto
-changelog as its body.
+**The GitHub Release.** Created by the workflow from the body the
+pipeline left behind (cocogitto changelog format).
 
 ## Recovery
 
@@ -62,5 +66,6 @@ GitHub Release notes alongside the changelog body.
 
 Home Assistant serves `leaflog/CHANGELOG.md` from the app directory
 and slices it on headings that must be exactly `## <version>`,
-matching `leaflog/config.yaml`. The `changelog` recipe performs that
-rewrite; preserve it when touching either file.
+matching `leaflog/config.yaml`. The pipeline's changelog step
+performs that rewrite (the `changelog` recipe runs the same code
+in-container); preserve it when touching either file.

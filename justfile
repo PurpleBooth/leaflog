@@ -1,21 +1,105 @@
-# Leaflog automation. Everything CI and development runs goes through
-# these recipes (no bash-only scripts).
+# Leaflog task runner.
+#
+# Dev-loop recipes stay here — they need a host session (trunk watch,
+# podman) or a local checkout. Everything CI checks — fmt, clippy
+# (native + wasm), tests, WASM, frontend build, commits, secrets,
+# deps, prose, E2E — runs through the Dagger pipeline in dagger/src:
+# one Rust binary drives a Dagger engine where every tool is pinned
+# and checksum-verified (dagger/src/stack.rs) and every gate is a
+# container. The binary compiles on first use, then runs straight off
+# the cache.
 
 port := "8099"
 mock_port := "8098"
 frontend_dir := "crates/leaflog-frontend"
 static_dir := frontend_dir / "dist"
 
-# E2E stack (justfile `e2e`): own ports so `just dev` can keep running
-# alongside, and a fixed simulated ingress prefix so test URLs stay
-# deterministic. Everything else (fresh DB, photos) is throwaway.
-e2e_port := "8199"
-e2e_mock_port := "8198"
-e2e_prefix := "/api/hassio_ingress/e2e"
-
 # Migration tooling lives in migrate.just: `just migrate new <name>`,
 # `just migrate status`, `just migrate apply`, dev-only `just migrate redo`.
 mod migrate
+
+# The Dagger pipeline binary, built on demand. Everything below the
+# CI banner is a one-line pass-through into it.
+pipeline := "cd dagger && cargo build --release --quiet && ./target/release/leaflog-ci"
+
+# Print the recipes (default target).
+default:
+    @just --list
+
+# --- CI through the Dagger pipeline --------------------------------------
+
+# Everything CI checks: fmt, clippy (native + wasm), tests, WASM
+# build, frontend, commits, secrets, deps, prose, e2e. Each gate is a
+# container; the fast checks run first, like the old `just ci`.
+# Self-serializes on a host lock: two full gates at once OOM-killed
+# the 14 Gi dev host, so a second concurrent gate waits here.
+# Runs every gate as a container.
+ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v flock >/dev/null 2>&1; then
+        mkdir -p /tmp/leaflog-fs
+        exec flock /tmp/leaflog-fs/ci.lock bash -c '{{pipeline}} gate'
+    fi
+    exec bash -c '{{pipeline}} gate'
+
+# Frontend E2E: Playwright in its own container against the built
+# dist/, the real backend and the mock Supervisor as Dagger services.
+# No host ports, no host browser install — several gates can run
+# concurrently (CI agents, parallel agents). The report lands in
+# e2e/playwright-report (and screenshots in e2e/test-results) on
+# failure.
+# The frontend E2E suite, in its own container.
+e2e:
+    {{pipeline}} e2e
+
+# Check conventional commits over the full history (cocogitto, in
+# its own container). Merge commits are skipped: git's default
+# "Merge branch '…'" message is not conventional and carries no
+# changelog content.
+# Conventional-commit check over the full history.
+cog-check:
+    {{pipeline}} cog-check
+
+# Regenerate both changelogs from conventional commits (cocogitto,
+# in its own container) into the worktree — byte-identical to what a
+# release commits. Both files are generated output; never edit them
+# by hand. They range over the released tags only (root..latest tag),
+# so an Unreleased section never lands in a file.
+# Regenerate both changelogs into the worktree.
+changelog:
+    {{pipeline}} changelog
+
+# Scan full git history for committed secrets (gitleaks, in its own
+# container; a secret scan must never silently skip, so a missing
+# image pull fails the gate).
+# Full-history secret scan.
+gitleaks:
+    {{pipeline}} secrets
+
+# Prose gate (vale, in its own container): markdown and Rust
+# comments must not contain LLM-sounding vocabulary or wall-of-text
+# sentences. Changelogs, the licence and the locale catalogs are not
+# prose and are not linted.
+# Prose gate: markdown files and Rust comments.
+lint-prose:
+    {{pipeline}} prose
+
+# The PR guard, locally: changelog-generated check + HA-sliceable
+# changelog headings + conventional commits over BASE..HEAD (compare
+# `cog-check` for the full-history shape). A failure in CI leaves a
+# comment on the PR — the workflow wires that up, this recipe is the
+# local rehearsal.
+# The PR guard, locally.
+pr-check base_sha:
+    {{pipeline}} pr-check {{base_sha}}
+
+# Dependency hygiene: RustSec advisories + licence allowlist
+# (cargo-deny, in its own container). Config lives in deny.toml.
+deny:
+    {{pipeline}} deny
+
+# --- Development ---------------------------------------------------------
 
 # Fetch the daisyUI plugin bundles for the Tailwind standalone CLI
 # (build-time only, never in the image; no Node anywhere). Not
@@ -84,7 +168,9 @@ dev: tailwind-daisyui build-echarts
     cargo run -p leaflog-backend --quiet --no-default-features
 
 # Install the e2e suite's node dependencies and Playwright's chromium
-# (test-time tooling only; Node never enters the shipped image).
+# (test-time tooling only; Node never enters the shipped image). For
+# host-run debugging of the suite — `just e2e` runs it in a container.
+# Install Playwright + deps for host-run E2E debugging.
 e2e-install:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -94,239 +180,10 @@ e2e-install:
     }
     (cd e2e && npm ci && npx playwright install chromium)
 
-# Frontend E2E: built dist/ served by the backend against the mock
-# Supervisor, under a fixed ingress prefix with a throwaway database,
-# then the Playwright suite (e2e/README.md). Skips when node or the
-# deps are absent, like deny — CI runs a dedicated e2e job.
-# The whole stack is throwaway and port-parametric, so several stacks
-# run concurrently (CI agents, parallel agents):
-#
-#   just e2e_port=8301 e2e_mock_port=8300 e2e
-#
-# The frontend bundle builds into the run's own temp dist/, never the
-# shared {{static_dir}} — a concurrent `just dev` or second stack
-# cannot race it.
-e2e: tailwind-daisyui build-echarts
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! command -v npm >/dev/null 2>&1; then
-        echo "npm not found; skipping e2e (devbox run -- just e2e)"
-        exit 0
-    fi
-    if [ ! -d e2e/node_modules ]; then
-        echo "e2e deps missing; run 'just e2e-install' first — skipping e2e"
-        exit 0
-    fi
-    # Pre-flight: both ports must be free before any build time
-    # is spent. A listener here is a stale stack (just dev, an old e2e
-    # run) that the run would only collide with after the builds.
-    for probe_port in {{e2e_port}} {{e2e_mock_port}}; do
-        if (exec 3<>"/dev/tcp/127.0.0.1/$probe_port") 2>/dev/null; then
-            echo "e2e port $probe_port is already in use — stop the stale stack (just dev / an old e2e run) or pick free ports: just e2e_port=<port> e2e_mock_port=<port> e2e" >&2
-            exit 1
-        fi
-    done
-    cargo build -p mock-ha --quiet
-    cargo build -p leaflog-backend --no-default-features --quiet
-    work="$(mktemp -d)"
-    mock_pid=""
-    backend_pid=""
-    cleanup() {
-        kill "$mock_pid" "$backend_pid" 2>/dev/null || true
-        wait "$mock_pid" "$backend_pid" 2>/dev/null || true
-        rm -rf "$work"
-    }
-    trap cleanup EXIT INT TERM
-    echo "── Leaflog e2e ────────────────────────────────────────────"
-    echo "  app: http://127.0.0.1:{{e2e_port}}{{e2e_prefix}}/"
-    echo "  db:  ${work} (throwaway)"
-    echo "────────────────────────────────────────────────────────────"
-    (cd {{frontend_dir}} && trunk build --release --dist "$work/dist")
-    (cd {{frontend_dir}} && node charts/verify.mjs "$work/dist")
-    # The e2e mock reports no language (MOCK_HA_LANGUAGE="" means
-    # "none" in the mock's config response), so the locale chain
-    # falls through to the browser locale — the step the German spec
-    # forces and the default-English spec pins.
-    MOCK_HA_PORT={{e2e_mock_port}} MOCK_HA_LANGUAGE="" ./target/debug/mock-ha &
-    mock_pid=$!
-    # The dev default supervisor URL is just dev's mock port (8098);
-    # the e2e mock listens on its own port, so point the backend at it
-    # explicitly or its WS loop dials a dead socket forever.
-    LEAFLOG_PORT={{e2e_port}} \
-    LEAFLOG_ENV=dev \
-    LEAFLOG_DEV_PREFIX={{e2e_prefix}} \
-    LEAFLOG_STATIC_DIR="$work/dist" \
-    LEAFLOG_DB_PATH="$work/leaflog.db" \
-    LEAFLOG_PHOTOS_DIR="$work/photos" \
-    LEAFLOG_SUPERVISOR_URL="http://127.0.0.1:{{e2e_mock_port}}" \
-    ./target/debug/leaflog-backend &
-    backend_pid=$!
-    # Wait for liveness before the suite: a poll on /api/health, plus
-    # the bind check — the probe can pass against a stale stack
-    # squatting on the port while our own backend died on bind; catch
-    # that here rather than as confusing test failures on someone
-    # else's database.
-    LEAFLOG_E2E_HEALTH_URL="http://127.0.0.1:{{e2e_port}}{{e2e_prefix}}/api/health" \
-    node -e '
-        const url = process.env.LEAFLOG_E2E_HEALTH_URL;
-        const deadline = Date.now() + 60000;
-        (async () => {
-            while (Date.now() < deadline) {
-                try {
-                    if ((await fetch(url)).ok) process.exit(0);
-                } catch {}
-                await new Promise((resolve) => setTimeout(resolve, 500));
-            }
-            process.exit(1);
-        })();
-    ' || { echo "e2e stack did not become healthy" >&2; exit 1; }
-    kill -0 "$backend_pid" 2>/dev/null || {
-        echo "e2e backend died — port {{e2e_port}} already in use (stale stack? stop just dev / old e2e runs)" >&2
-        exit 1
-    }
-    cd e2e && LEAFLOG_E2E_PORT={{e2e_port}} npx playwright test
-
-# Check conventional commits (cocogitto; skip if not installed).
-# Merge commits are skipped: git's default "Merge branch '…'" message
-# is not conventional and carries no changelog content.
-cog-check:
-    #!/usr/bin/env bash
-    if command -v cog &>/dev/null; then
-        cog check --ignore-merge-commits
-    else
-        echo "cocogitto not installed; skipping conventional commit check"
-    fi
-
-# Regenerate both changelogs from conventional commits (cocogitto).
-# Both files are generated output — never edit them by hand. They
-# range over the released tags only (root..latest tag), so an Unreleased
-# section never lands in a file; the release workflow regenerates and
-# commits the same bytes. Uses cocogitto's own header/footer constants.
-#
-#   CHANGELOG.md         — cocogitto output verbatim (GitHub-facing).
-#   leaflog/CHANGELOG.md — the file Home Assistant serves. Supervisor
-#     reads it from the app directory of its default-branch clone, and
-#     HA Core slices release notes on headings that must be exactly
-#     "## <version>" (the version from leaflog/config.yaml), so the
-#     cocogitto "## vX.Y.Z - YYYY-MM-DD" headings become "## X.Y.Z"
-#     plus a "_Released ..._" line.
-changelog:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    command -v cog >/dev/null 2>&1 || {
-        echo "cocogitto not installed; run inside devbox: devbox run -- just changelog" >&2
-        exit 1
-    }
-    latest_tag="$(git describe --tags --abbrev=0)"
-    root_commit="$(git rev-list --max-parents=0 HEAD | tail -1)"
-    body="$(mktemp)"
-    trap 'rm -f "$body"' EXIT
-    cog changelog "${root_commit}..${latest_tag}" > "$body"
-    {
-        printf '# Changelog\nAll notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.\n\n- - -\n'
-        cat "$body"
-        printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
-    } > CHANGELOG.md
-    {
-        printf '# Changelog\nAll notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.\n\n- - -\n'
-        sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+) - ([0-9]{4}-[0-9]{2}-[0-9]{2})$/## \1\n\n_Released \2._\n/' "$body"
-        printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
-    } > leaflog/CHANGELOG.md
-    echo "CHANGELOG.md and leaflog/CHANGELOG.md regenerated for ${latest_tag}"
-
-# Scan full git history for committed secrets (gitleaks; a secret
-# scan must never silently skip, so a missing binary fails the gate).
-gitleaks:
-    #!/usr/bin/env bash
-    if ! command -v gitleaks &>/dev/null; then
-        echo "gitleaks is required but not installed; run inside devbox: devbox run -- just gitleaks" >&2
-        exit 1
-    fi
-    gitleaks git --verbose --redact .
-
-# Dependency hygiene: RustSec advisories + licence allowlist (cargo-deny;
-# skip if not installed). Config lives in deny.toml.
-deny:
-    #!/usr/bin/env bash
-    if command -v cargo-deny &>/dev/null; then
-        cargo deny --workspace check --hide-inclusion-graph
-    else
-        echo "cargo-deny not installed; run inside devbox: devbox run -- just deny"
-    fi
-
-# Prose gate (vale; skip if not installed): markdown and Rust
-# comments must not contain LLM-sounding vocabulary or wall-of-text
-# sentences. Changelogs, the licence and the locale catalogs are not
-# prose and are not linted.
-lint-prose:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! command -v vale &>/dev/null; then
-        echo "vale not installed; run inside devbox: devbox run -- just lint-prose"
-        exit 0
-    fi
-    status=0
-    vale README.md AGENTS.md docs leaflog/README.md leaflog/DOCS.md || status=1
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    # Rust comments: strip //, ///, //! and join consecutive comment
-    # lines into paragraphs so the sentence cap sees sentences wrapped
-    # across lines. Rustdoc headings (# Panics) and list items start
-    # their own paragraph, mirroring how rustdoc renders them; each
-    # paragraph is closed with a period (comment fragments rarely end
-    # with one) and separated by a blank line — vale's text format
-    # runs sentences across paragraphs until it meets real
-    # punctuation. One .txt per source file keeps vale's output
-    # addressing real file names.
-    while IFS= read -r f; do
-        out="$tmp/comments/${f}.txt"
-        mkdir -p "$(dirname "$out")"
-        awk '
-            function flush() {
-                if (buf != "") {
-                    if (buf !~ /[.!?:]$/) buf = buf "."
-                    print buf; print ""; buf = ""
-                }
-            }
-            /^[[:space:]]*\/\/[!\/]?/ {
-                line = $0
-                sub(/^[[:space:]]*\/\/[!\/]?[[:space:]]?/, "", line)
-                if (line ~ /^[[:space:]]*(#|[[:space:]]*-)[[:space:]]/) {
-                    flush()
-                    print line "."; print ""   # heading/bullet: own paragraph
-                    next
-                }
-                buf = buf (buf == "" ? "" : " ") line
-                next
-            }
-            { flush() }
-            END { flush() }
-        ' "$f" > "$out"
-    done < <(find crates -type f -name '*.rs' | sort)
-    vale "$tmp/comments" || status=1
-    exit "$status"
-
-# Everything CI checks: fmt, clippy (native + wasm), tests, WASM
-# build, commits, secrets, deps, prose, e2e. Self-serializes on a host
-# lock: two full gates at once
-# OOM-killed the 14 Gi dev host, so a second concurrent gate waits.
-# CI's separate jobs call `just e2e` / `just lint-prose` directly and
-# are unaffected; a host without flock runs unlocked.
-ci:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v flock >/dev/null 2>&1; then
-        mkdir -p /tmp/leaflog-fs
-        exec flock /tmp/leaflog-fs/ci.lock just _ci-impl
-    fi
-    exec just _ci-impl
-
-# The gate's implementation; run it through `ci` so the lock holds.
-_ci-impl: cog-check fmt clippy clippy-wasm build-frontend test test-wasm gitleaks deny lint-prose e2e
-
-# Inner loop between full gates: the fast half of ci (formatting,
-# native clippy with the same -D warnings gate, native tests). The
-# slow gates (wasm, e2e, prose, secrets, deps, commits) stay in ci.
+# Inner loop between full gates: the fast half of ci (formatting
+# check, native clippy with the same -D warnings gate, native tests).
+# The slow gates (wasm, e2e, prose, secrets, deps, commits) are
+# `just ci` now, one container each.
 quick: fmt clippy test
 
 # Check formatting.
@@ -430,6 +287,7 @@ wasm-tools:
 # wasm-bindgen test runner. Skips with a notice when the pinned
 # tools cannot be fetched; CI runs the recipe unconditionally so
 # the gate is enforced there.
+# Browser-run component tests in headless Chrome.
 test-wasm: wasm-tools
     #!/usr/bin/env bash
     set -euo pipefail
@@ -443,7 +301,8 @@ build-frontend: tailwind-daisyui build-echarts
     cd {{frontend_dir}} && trunk build --release && node charts/verify.mjs dist
 
 # Build the HA app image locally with Podman (native arch by
-# default; the Dockerfile only knows amd64 and aarch64).
+# default; the Dockerfile only knows amd64 and aarch64). The pipeline
+# shape of this — scan, sign, verify, publish — is `just image-ci`.
 host_arch := `uname -m`
 arch := if host_arch == "aarch64" { "aarch64" } else if host_arch == "x86_64" { "amd64" } else { error("unsupported architecture for a local image build: " + host_arch) }
 image arch=arch:
@@ -460,6 +319,34 @@ image arch=arch:
         -t "ghcr.io/purplebooth/leaflog-{{arch}}:dev" \
         .
 
-# Print the recipes (default target).
-default:
-    @just --list
+# Build, scan, sign, verify and push one arch image to GHCR; prints
+# the pushed digest. Needs GITHUB_TOKEN with packages:write (and
+# id-token for the keyless signing). The merge to a multi-arch index
+# is CI's merge job (`merge-index` here).
+# Build, scan, sign and push one arch image through the pipeline.
+image-ci arch tag="dev":
+    {{pipeline}} image {{arch}} {{tag}}
+
+# Create the multi-arch index from two pushed per-arch digests
+# (ARCH=DIGEST, comma-separated), sign and verify it; prints the
+# index digest.
+# Merge per-arch digests into the multi-arch index.
+merge-index digests tag="dev":
+    {{pipeline}} merge-index {{digests}} {{tag}}
+
+# --- Release -------------------------------------------------------------
+
+# Rehearse the release flow locally: full gate, changelog regen over
+# root..v<version>, version sync, commit and push to main. Needs
+# GITHUB_TOKEN in the environment. Releases are normally cut by
+# pushing a v* tag — CI runs this same pipeline and opens the GitHub
+# Release.
+# Rehearse the release flow locally.
+release version:
+    {{pipeline}} release {{version}}
+
+# Regenerate the release body for an existing tag (what the GitHub
+# Release shows), without pushing anything.
+# Print a release body for an existing tag.
+release-notes tag:
+    {{pipeline}} release-notes {{tag}}

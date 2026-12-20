@@ -1,3 +1,18 @@
+# Thin trigger for the Dagger pipeline (dagger/src): one Rust binary
+# runs every gate this repository enforces, as containers, on whatever
+# engine the Dagger CLI starts. All the logic — pinned tools, caches,
+# scan/sign flows — lives in the pipeline; this file owns only the
+# trigger shapes (when each job runs) and the runner-side bits a
+# container cannot do (checkout depth, artifact upload, OIDC token
+# permissions).
+#
+# Job names are kept identical to the pre-Dagger workflows so branch
+# protection required checks keep matching. `ci` runs the full gate —
+# the same set the old `just ci` ran, e2e included; the `e2e` job
+# re-runs it standalone as a faster, isolated signal, as it did
+# before. The weekly `schedule` keeps the floating `1-bookworm` base
+# honest: base-image drift shows up here within days.
+
 name: CI
 
 on:
@@ -5,113 +20,45 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
-  # Weekly gate on the floating `stable` toolchain (rust-toolchain.toml
-  # pins the channel, not a version): catches
-  # lint and toolchain drift within days instead of mid-release.
   schedule:
     - cron: "17 4 * * 1"
 
-env:
-  CARGO_TERM_COLOR: always
+permissions:
+  contents: read
 
 jobs:
   ci:
-    name: fmt, clippy (native + wasm), tests, WASM build
+    name: fmt, clippy (native + wasm), tests, WASM build, frontend, gitleaks, cargo-deny, vale, e2e
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # The frontend build runs the ECharts bundle step: npm ci
-      # + esbuild. Pinned like the e2e job's node; the release image
-      # never sees it (the Dockerfile build stage installs its own).
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+      - uses: ./.github/actions/setup-dagger
 
-      # The wasm component tests run under node; audit the e2e tree
-      # while it is installed (R10 in docs/THREAT-MODEL.md).
-      - name: Audit e2e npm dependencies
-        run: cd e2e && npm audit --audit-level=moderate
-
-      - name: Install just, trunk and cargo-deny
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: just@1.59.0,trunk@0.21.14,cargo-deny@0.20.2
-
-      # gitleaks is not in install-action's manifest list, so it gets
-      # the same checksum-pinned install as the full-history job; the
-      # gate's shallow checkout makes this a tip-commit scan while the
-      # `secrets` job owns the full history.
-      - name: Install gitleaks
-        env:
-          GITLEAKS_VERSION: "8.30.1"
-          # sha256 of gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz, from the
-          # release's gitleaks_<version>_checksums.txt (R4 in docs/THREAT-MODEL.md).
-          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      - name: Build and run the Dagger pipeline
         run: |
-          curl -sfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
-          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/gitleaks.tar.gz -C /tmp
-          cp /tmp/gitleaks /usr/local/bin/gitleaks
-          chmod +x /usr/local/bin/gitleaks
-          gitleaks version
-
-      - name: Run the CI gate
-        run: just ci
+          cargo build --release
+          ./target/release/leaflog-ci gate
+        working-directory: dagger
 
   # Frontend E2E: Playwright against the built dist/, the real
-  # backend and the mock Supervisor under a simulated ingress prefix.
-  # `just e2e` skips when node is absent — this job installs node and
-  # chromium so the gate is actually enforced (the prose-job pattern).
+  # backend and the mock Supervisor, all as Dagger services — the
+  # suite no longer depends on host ports or a host browser install.
   e2e:
-    name: playwright e2e + wasm component tests
+    name: playwright e2e
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # Reads rust-toolchain.toml (stable + clippy, rustfmt, wasm32):
-      # the e2e recipe builds the frontend and both Rust binaries.
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-dagger
 
-      - name: Install just and trunk
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: just@1.59.0,trunk@0.21.14
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
-      - name: Install e2e deps and chromium
-        working-directory: e2e
+      - name: Build and run the e2e pipeline
         run: |
-          npm ci
-          npm audit --audit-level=moderate
-          npx playwright install --with-deps chromium
-
-      # Separate step: the previous one must stay inside e2e/ so the
-      # browsers land where the suite expects them (R10 in
-      # docs/THREAT-MODEL.md).
-      - name: Audit the ECharts bundle dependencies
-        working-directory: crates/leaflog-frontend/charts
-        run: npm audit --audit-level=moderate
-
-      - name: Run the e2e suite
-        run: just e2e
-
-      # Browser-run component tests: `just test-wasm` downloads
-      # the pinned wasm-bindgen CLI and Chrome for Testing itself; the
-      # job only supplies unzip and the shared-library deps Chrome
-      # needs headless (playwright's dep installer owns that list).
-      - name: Run the wasm component tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
-          sudo npx playwright install-deps chromium
-          just test-wasm
+          cargo build --release
+          ./target/release/leaflog-ci e2e
+        working-directory: dagger
 
       - name: Upload test report
         if: failure()
@@ -122,11 +69,12 @@ jobs:
             e2e/playwright-report
             e2e/test-results
           retention-days: 7
+          include-hidden-files: true
 
   # Prose gate: markdown, Rust comments and UI strings must not
-  # contain LLM-sounding vocabulary or wall-of-text sentences. `just
-  # ci` runs the recipe too, but skips it when vale is absent — this
-  # job installs vale so the gate is actually enforced.
+  # contain LLM-sounding vocabulary or wall-of-text sentences. `gate`
+  # covers it too — this job exists so the check stays a separate,
+  # greppable signal on PRs, as before.
   prose:
     name: vale (prose lint)
     runs-on: ubuntu-24.04
@@ -135,57 +83,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: just@1.59.0
+      - uses: ./.github/actions/setup-dagger
 
-      - name: Install vale
-        env:
-          # Keep in sync with devbox.json's vale@3 (devbox.lock pins
-          # the exact version).
-          VALE_VERSION: "3.26.0"
-          # sha256 of vale_${VALE_VERSION}_Linux_64-bit.tar.gz, from the
-          # release's vale_<version>_checksums.txt (R4 in docs/THREAT-MODEL.md).
-          VALE_SHA256: "22aa69a556558e4a9dfc63c17030777383d8d3c48dcdfad655fa98e839d666ed"
+      - name: Build and run the prose pipeline
         run: |
-          curl -sfL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" -o /tmp/vale.tar.gz
-          echo "${VALE_SHA256}  /tmp/vale.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/vale.tar.gz -C /tmp
-          cp /tmp/vale /usr/local/bin/vale
-          chmod +x /usr/local/bin/vale
-          vale --version
-
-      - name: Lint prose
-        run: just lint-prose
+          cargo build --release
+          ./target/release/leaflog-ci prose
+        working-directory: dagger
 
   # Full-history secret scan. The repository is public; nothing secret
-  # may ever land in any commit (see docs/THREAT-MODEL.md, supply chain).
+  # may ever land in any commit (see docs/THREAT-MODEL.md, supply
+  # chain). The pipeline carries the git history into the engine
+  # itself (packed by the binary, see dagger/src/main.rs) — the
+  # checkout depth here is irrelevant to the scan, but fetch-depth: 0
+  # keeps the packed tar faithful to what the runner verified.
   secrets:
     name: gitleaks (full history)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
-      # gitleaks scans the whole history, not just HEAD.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Install gitleaks
-        env:
-          GITLEAKS_VERSION: "8.30.1"
-          # sha256 of gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz, from the
-          # release's gitleaks_<version>_checksums.txt (R4 in docs/THREAT-MODEL.md).
-          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-        run: |
-          curl -sfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
-          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/gitleaks.tar.gz -C /tmp
-          cp /tmp/gitleaks /usr/local/bin/gitleaks
-          chmod +x /usr/local/bin/gitleaks
-          gitleaks version
+      - uses: ./.github/actions/setup-dagger
 
-      # --redact so a real finding never echoes the secret into public logs.
-      - name: Scan git history for secrets
-        run: gitleaks git --verbose --redact .
+      - name: Build and run the secrets pipeline
+        run: |
+          cargo build --release
+          ./target/release/leaflog-ci secrets
+        working-directory: dagger

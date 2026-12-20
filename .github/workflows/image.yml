@@ -1,15 +1,19 @@
-# Builds, scans, signs and publishes the multi-arch Leaflog app image.
+# Builds, scans, signs and publishes the multi-arch Leaflog app image
+# through the Dagger pipeline (dagger/src/image.rs).
 #
 # Per-arch native runners build each architecture (no cross/emulation),
 # pushing ghcr.io/purplebooth/leaflog-<arch>:<tag>; a merge job then
 # creates the multi-arch manifest ghcr.io/purplebooth/leaflog:<tag>.
-# Each pushed digest is scanned with Trivy and signed with cosign
-# (keyless, Sigstore) before the merge; the merge job signs the final
-# index too. Verification is pinned to this workflow's identity, so a
-# verifier only needs the repository and the issuer.
-# Authentication uses only the built-in
-# GITHUB_TOKEN — no custom secrets (the repository is public; nothing
-# secret may appear here).
+# Each pushed digest is scanned with Trivy, attested with an SBOM and
+# signed with cosign (keyless, Sigstore) inside the pipeline before the
+# merge; the merge job signs the final index too. Verification is
+# pinned to this workflow's identity, so a verifier only needs the
+# repository and the issuer.
+#
+# Authentication uses only the built-in GITHUB_TOKEN — no custom
+# secrets (the repository is public; nothing secret may appear here).
+# The OIDC token for keyless cosign flows in through the automatic
+# ACTIONS_ID_TOKEN_REQUEST_* environment, which the pipeline reads.
 
 name: Image
 
@@ -20,15 +24,12 @@ on:
   workflow_dispatch:
   workflow_call:
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE: ghcr.io/purplebooth/leaflog
-  # The identity cosign signs as and verifies against: the GitHub OIDC
-  # issuer, and this workflow file at the ref it ran from. The merge
-  # job runs in this same file whether it was pushed directly or
-  # called from release.yml, so one value covers both.
-  COSIGN_IDENTITY: https://github.com/PurpleBooth/leaflog/.github/workflows/image.yml
-  COSIGN_ISSUER: https://token.actions.githubusercontent.com
+permissions:
+  contents: read
+  packages: write
+  # Keyless cosign: the OIDC token becomes the signing certificate. A
+  # called workflow can only narrow this, never elevate it.
+  id-token: write
 
 jobs:
   build:
@@ -37,22 +38,22 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # Keyless cosign: the OIDC token becomes the signing certificate.
       id-token: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: amd64
-            platform: linux/amd64
             runner: ubuntu-24.04
           # `arch` is Docker's TARGETARCH and the image-tag suffix; the
-          # index records the OCI name, where aarch64 is arm64.
+          # OCI index records the platform as arm64 (handled inside the
+          # pipeline).
           - arch: aarch64
-            platform: linux/arm64
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-dagger
 
       - name: Determine image tag
         id: tag
@@ -63,87 +64,24 @@ jobs:
             echo "tag=main" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push arch image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: leaflog/Dockerfile
-          platforms: linux/${{ matrix.arch }}
-          build-args: |
-            TARGETARCH=${{ matrix.arch }}
-            BUILD_VERSION=${{ steps.tag.outputs.tag }}
-          push: true
-          tags: ${{ env.IMAGE }}-${{ matrix.arch }}:${{ steps.tag.outputs.tag }}
-          # Provenance is attached by default; the SBOM is attached the
-          # same way (an attestation manifest beside the image), so
-          # `cosign download attestation` and Trivy can read it.
-          sbom: true
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
-
-      # Scan the pushed digest, not the tag: that is what gets signed
-      # and merged. HIGH/CRITICAL only, fixed-only, so the gate stays
-      # at zero noise; `.trivyignore` lists the deliberate exceptions
-      # with their reasons. The platform is set explicitly with the
-      # OCI name: trivy-action has no platform input, only the TRIVY_*
-      # env passthrough, and trivy matches the platform against the
-      # index strictly ("no child with platform linux/aarch64" —
-      # Docker's aarch64 is arm64 there).
-      - name: Scan the image with Trivy
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      # Builds, scans, attests, signs, verifies and pushes the arch
+      # image; prints the pushed digest.
+      - name: Run the image pipeline
+        id: image
         env:
-          TRIVY_PLATFORM: ${{ matrix.platform }}
-        with:
-          version: v0.76.2
-          image-ref: ${{ env.IMAGE }}-${{ matrix.arch }}@${{ steps.build.outputs.digest }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: 1
-          trivyignores: .trivyignore
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
-
-      - name: Sign the arch image
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST_FILE: /tmp/digests/${{ matrix.arch }}
         run: |
-          cosign sign --yes "${IMAGE}-${{ matrix.arch }}@${DIGEST}"
-
-      # Same pinned identity as the merge job's verify step: the
-      # signature must come from this workflow at this ref.
-      - name: Verify the signature
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          cosign verify \
-            --certificate-identity="${COSIGN_IDENTITY}@${GITHUB_REF}" \
-            --certificate-oidc-issuer="${COSIGN_ISSUER}" \
-            "${IMAGE}-${{ matrix.arch }}@${DIGEST}"
-
-      - name: Export digest
-        run: |
-          mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
+          cargo build --release
+          digest="$(./target/release/leaflog-ci image "${{ matrix.arch }}" "${{ steps.tag.outputs.tag }}")"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          mkdir -p "$(dirname "$DIGEST_FILE")"
+          echo "${digest}" > "$DIGEST_FILE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digests-${{ matrix.arch }}
-          path: /tmp/digests/*
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
           if-no-files-found: error
           retention-days: 1
 
@@ -156,6 +94,10 @@ jobs:
       packages: write
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-dagger
+
       - name: Determine image tag
         id: tag
         run: |
@@ -169,66 +111,34 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
-          pattern: digests-*
+          pattern: digest-*
 
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Each build job pushes ghcr.io/purplebooth/leaflog-<arch>:<tag>
-      # and exports its digest; reference those arch images here.
-      - name: Create manifest
-        id: manifest
+      # Creates the multi-arch index from the pushed per-arch images
+      # and signs it recursively (per-arch manifests included), then
+      # verifies against this workflow's pinned identity, and prints
+      # the index digest. (SBOM attestations are attached per arch by
+      # the build job.)
+      - name: Run the merge pipeline
+        id: merge
         run: |
-          sources=""
-          for dir in /tmp/digests/digests-*; do
-            arch="${dir##*/digests-}"
-            for digest in "$dir"/*; do
-              sources="$sources ${IMAGE}-${arch}@sha256:$(basename "$digest")"
-            done
+          args=()
+          for arch_dir in /tmp/digests/digest-*; do
+            arch="${arch_dir##*/digest-}"
+            while read -r digest; do
+              args+=(--digest "${arch}=${digest}")
+            done < "$arch_dir"
           done
-          echo "merging:$sources"
-          docker buildx imagetools create \
-            -t "${IMAGE}:${{ steps.tag.outputs.tag }}" \
-            $sources
-          # The index digest of what we just pushed, for signing.
-          digest="$(docker buildx imagetools inspect "${IMAGE}:${{ steps.tag.outputs.tag }}" \
-            --format '{{ json .Manifest }}' | jq -r '.digest')"
+          cargo build --release
+          digest="$(./target/release/leaflog-ci merge-index "${args[@]}" "${{ steps.tag.outputs.tag }}")"
           test -n "$digest"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
-
-      # --recursive also signs the per-arch manifests inside the index.
-      - name: Sign the multi-arch index
-        env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
-        run: |
-          cosign sign --yes --recursive \
-            "${IMAGE}@${DIGEST}"
-
-      # Prove the signature verifies against the pinned identity, so a
-      # broken signing setup fails here instead of at the user's end.
-      - name: Verify the signature
-        env:
-          DIGEST: ${{ steps.manifest.outputs.digest }}
-        run: |
-          cosign verify \
-            --certificate-identity="${COSIGN_IDENTITY}@${GITHUB_REF}" \
-            --certificate-oidc-issuer="${COSIGN_ISSUER}" \
-            "${IMAGE}@${DIGEST}"
+        working-directory: dagger
 
       - name: Show how to verify
         run: |
-          echo "Signed ${IMAGE}:${{ steps.tag.outputs.tag }} (${GITHUB_REF})."
+          echo "Signed ${IMAGE:-ghcr.io/purplebooth/leaflog}:${{ steps.tag.outputs.tag }} (${GITHUB_REF}) at ${{ steps.merge.outputs.digest }}."
           echo "Verify with:"
           echo "  cosign verify \\"
-          echo "    --certificate-identity '${COSIGN_IDENTITY}@${GITHUB_REF}' \\"
-          echo "    --certificate-oidc-issuer '${COSIGN_ISSUER}' \\"
-          echo "    '${IMAGE}@${{ steps.manifest.outputs.digest }}'"
+          echo "    --certificate-identity 'https://github.com/PurpleBooth/leaflog/.github/workflows/image.yml@${GITHUB_REF}' \\"
+          echo "    --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\"
+          echo "    'ghcr.io/purplebooth/leaflog@${{ steps.merge.outputs.digest }}'"

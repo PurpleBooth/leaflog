@@ -51,6 +51,26 @@ threat model is [`THREAT-MODEL.md`](THREAT-MODEL.md).
 - **`mock-ha`**: an Axum app that fakes the Supervisor API surface
   (`/core/api/...`) with canned sensor data, so `just dev` needs no
   real HA.
+- **`leaflog-ci`** (`dagger/`): CI as a Dagger pipeline — a Rust CLI
+  that drives a Dagger engine where every gate runs as a container.
+  Its own Cargo workspace on purpose: the CI tool must never join the
+  root workspace, or `cargo test --workspace` / clippy / the shipped
+  image would start building the CI tool with the product.
+  `src/stack.rs` pins and checksum-verifies every tool it fetches
+  (cocogitto, gitleaks, cargo-deny, vale, crane, cosign, Trivy, the
+  Dagger CLI itself, Playwright + Chromium). The other modules map to
+  the pipeline's stages: `src/gate.rs` the fmt → clippy → tests →
+  wasm → frontend sequence; `src/e2e.rs` the Playwright suite against
+  backend + mock Supervisor as Dagger services; `src/audit.rs` the
+  commit/secret/dependency/prose gates; `src/image.rs` the
+  build-scan-sign-publish image flow (keyless cosign, identity pinned
+  to the workflow); `src/release.rs` the tag-driven release (changelog
+  regen, version sync, push).
+
+  The GitHub Actions workflows under `.github/workflows/` are thin
+  triggers that build this binary and call it. Branch protection
+  rules reference the workflow/job names, so the names are kept
+  stable across pipeline rewrites.
 
 ## Module map
 
