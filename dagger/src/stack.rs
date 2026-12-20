@@ -122,6 +122,10 @@ pub(crate) fn rust(client: &dagger_sdk::Query) -> dagger_sdk::Container {
             "apt-get update && apt-get install -y --no-install-recommends git curl unzip \
              && rm -rf /var/lib/apt/lists/*",
         ])
+        // rust-toolchain.toml lists wasm32 as a required target; without
+        // this layer every concurrent compile check downloads the target
+        // itself, which is slower and flakes under CDN pressure.
+        .with_exec(vec!["rustup", "target", "add", "wasm32-unknown-unknown"])
         .with_env_variable("CARGO_TERM_COLOR", "always")
         .with_env_variable("CARGO_NET_RETRY", "5")
 }
