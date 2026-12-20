@@ -49,11 +49,41 @@ pub(crate) async fn fmt(client: &Query) -> eyre::Result<()> {
     Ok(())
 }
 
+/// Runs `argv` in the container and surfaces its output on failure. A
+/// failed `with_exec` poisons the container and drops its stdout from
+/// the check tree — which once left CI clippy failures with nothing but
+/// "exit code: 1" to diagnose from. So the exec always exits 0, writing
+/// its real exit code to a file; this function reads both files back
+/// and turns a non-zero code into an eyre error carrying the log.
+async fn logged_exec(container: dagger_sdk::Container, argv: &[&str]) -> eyre::Result<()> {
+    let script = format!(
+        "{} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",
+        shell_join(argv),
+    );
+    let ran = container
+        .with_exec(vec!["bash", "-c", &script])
+        .sync()
+        .await?;
+    let code = ran.file("/gate.exit").contents().await?.trim().to_string();
+    if code != "0" {
+        let log = ran.file("/gate.log").contents().await?;
+        eyre::bail!("exit code {code}:\n{}", log.trim_end());
+    }
+    Ok(())
+}
+
+/// shell-joins argv the way bash expects (no quoting is attempted:
+/// every gate argv is a fixed word list).
+fn shell_join(argv: &[&str]) -> String {
+    argv.join(" ")
+}
+
 /// Native clippy with the repo's strict lint policy.
 pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
-    rust_src(client)
-        .await?
-        .with_exec(vec![
+    let base = rust_src(client).await?;
+    logged_exec(
+        base,
+        &[
             "cargo",
             "clippy",
             "--workspace",
@@ -61,18 +91,19 @@ pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
             "--",
             "-D",
             "warnings",
-        ])
-        .sync()
-        .await?;
-    Ok(())
+        ],
+    )
+    .await
 }
 
 /// Clippy for the frontend crate on wasm32.
 pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
-    rust_src(client)
+    let base = rust_src(client)
         .await?
-        .with_exec(vec!["rustup", "target", "add", "wasm32-unknown-unknown"])
-        .with_exec(vec![
+        .with_exec(vec!["rustup", "target", "add", "wasm32-unknown-unknown"]);
+    logged_exec(
+        base,
+        &[
             "cargo",
             "clippy",
             "-p",
@@ -83,10 +114,9 @@ pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
             "--",
             "-D",
             "warnings",
-        ])
-        .sync()
-        .await?;
-    Ok(())
+        ],
+    )
+    .await
 }
 
 /// Native test suite.
