@@ -182,4 +182,31 @@ type LeaflogCi {
       .withFile("/stack/leaflog-backend", out.file("leaflog-backend"))
       .withDirectory("/srv/dist", out.directory("dist"))
   }
+
+  """
+  The app, running: mock Supervisor + real backend + built frontend,
+  one container — the same stack the e2e suite tests. `dagger start`
+  boots it and forwards http://localhost:8199 to the host browser;
+  Ctrl-C tears it down. The database and photos live in a scratch
+  directory that dies with the run.
+  """
+  start: Service! {
+    let out = ci
+      .withExec([
+        "bash", "-c",
+        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
+      ])
+      .directory("/stackout")
+    container
+      .from("debian:trixie-slim")
+      .withFile("/stack/mock-ha", out.file("mock-ha"))
+      .withFile("/stack/leaflog-backend", out.file("leaflog-backend"))
+      .withDirectory("/srv/dist", out.directory("dist"))
+      .withFile("/app/e2e/stack.sh", source.file("e2e/stack.sh"))
+      .withExec(["chmod", "+x", "/app/e2e/stack.sh"])
+      .withEnvVariable("E2E_HOLD", "1")
+      .withDefaultArgs(["bash", "-c", "/app/e2e/stack.sh"])
+      .withExposedPort(8199)
+      .asService()
+  }
 }
