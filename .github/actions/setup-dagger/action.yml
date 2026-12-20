@@ -1,12 +1,15 @@
 # Installs the pinned Dagger CLI, checksum-verified like every other
 # tool this repository downloads (R4 in docs/THREAT-MODEL.md): the
-# release's checksums.txt is the upstream source, the hashes here are
-# recorded from it, and a version bump means new hashes.
+# release's checksums.txt on dl.dagger.io is the upstream source, the
+# hashes here are recorded from it, and a version bump means new
+# hashes.
 #
-# The CLI auto-starts its matching engine version via the runner's
-# Docker — no other setup needed. The pipeline binary itself
-# (dagger/src) is compiled by each workflow job right after this step,
-# so the pipeline code is always what the checkout carries.
+# v1 releases are only distributed on dl.dagger.io (GitHub releases
+# carry no beta assets), so both the tarball and its checksums come
+# from there. The CLI auto-starts its matching engine — no other
+# setup needed. The CI jobs drive the checks directly (`dagger
+# check`); pr-check.yml and release.yml still build the pipeline
+# binary (dagger/src) on the runner after this step.
 name: "Install the pinned Dagger CLI"
 description: "Checksum-verified dagger CLI install, version pinned in this action"
 runs:
@@ -14,18 +17,18 @@ runs:
   steps:
     - shell: bash
       env:
-        DAGGER_VERSION: "0.21.12"
-        # sha256 from the release's checksums.txt (R4 in
-        # docs/THREAT-MODEL.md).
-        DAGGER_SHA256_AMD64: "1c8a2949b461c488506e5e668d6e3a0ff3b90ad588fb151f9a8fe77845bc9d7f"
-        DAGGER_SHA256_ARM64: "922a6644d91f1e0db6d86bd3ffd6d4ffe9624c1b776d780198dbd5f4fcb2cf9f"
+        DAGGER_VERSION: "1.0.0-beta.33"
+        # sha256 from the release's checksums.txt on dl.dagger.io (R4
+        # in docs/THREAT-MODEL.md).
+        DAGGER_SHA256_AMD64: "cfc054d6c52844f5a7baff000f931d6c36be396299fda5fac6046d13f12a0b58"
+        DAGGER_SHA256_ARM64: "a5349963c24cb7ffba50b24b265cd4d0276e118eec887b5f02807792175bbdea"
       run: |
         case "$(uname -m)" in
           x86_64) goarch=amd64; sha="${DAGGER_SHA256_AMD64}" ;;
           aarch64) goarch=arm64; sha="${DAGGER_SHA256_ARM64}" ;;
           *) echo "::error::unsupported runner architecture: $(uname -m)"; exit 1 ;;
         esac
-        curl -sfL "https://github.com/dagger/dagger/releases/download/v${DAGGER_VERSION}/dagger_v${DAGGER_VERSION}_linux_${goarch}.tar.gz" -o /tmp/dagger.tar.gz
+        curl -sfL "https://dl.dagger.io/dagger/releases/${DAGGER_VERSION}/dagger_v${DAGGER_VERSION}_linux_${goarch}.tar.gz" -o /tmp/dagger.tar.gz
         echo "${sha}  /tmp/dagger.tar.gz" | sha256sum -c -
         mkdir -p /tmp/daggerx
         tar -xzf /tmp/dagger.tar.gz -C /tmp/daggerx

@@ -1,17 +1,17 @@
-# Thin trigger for the Dagger pipeline (dagger/src): one Rust binary
-# runs every gate this repository enforces, as containers, on whatever
-# engine the Dagger CLI starts. All the logic — pinned tools, caches,
-# scan/sign flows — lives in the pipeline; this file owns only the
-# trigger shapes (when each job runs) and the runner-side bits a
-# container cannot do (checkout depth, artifact upload, OIDC token
-# permissions).
+# Thin trigger for the Dagger checks (.dagger/modules/leaflog-ci):
+# one Rust binary runs every gate this repository enforces, as
+# containers, on whatever engine the Dagger CLI starts. All the logic
+# — pinned tools, caches, scan/sign flows — lives in the pipeline; the
+# workflows own only the trigger shapes (when each job runs) and the
+# runner-side bits a container cannot do (checkout depth, artifact
+# upload, OIDC token permissions).
 #
 # Job names are kept identical to the pre-Dagger workflows so branch
-# protection required checks keep matching. `ci` runs the full gate —
+# protection required checks keep matching. `ci` runs every check —
 # the same set the old `just ci` ran, e2e included; the `e2e` job
-# re-runs it standalone as a faster, isolated signal, as it did
-# before. The weekly `schedule` keeps the floating `1-bookworm` base
-# honest: base-image drift shows up here within days.
+# re-runs that one check standalone as a faster, isolated signal, as
+# it did before. The weekly `schedule` keeps the floating base images
+# honest: drift shows up here within days.
 
 name: CI
 
@@ -35,15 +35,14 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Build and run the Dagger pipeline
-        run: |
-          cargo build --release
-          ./target/release/leaflog-ci gate
-        working-directory: dagger
+      - name: Run every Dagger check
+        run: dagger check --progress plain
 
   # Frontend E2E: Playwright against the built dist/, the real
-  # backend and the mock Supervisor, all as Dagger services — the
-  # suite no longer depends on host ports or a host browser install.
+  # backend and the mock Supervisor, on localhost inside one
+  # Dagger engine — the suite runs in the official dagger/playwright
+  # module's own browser containers, against the stack service built
+  # by the leaflog-ci module; no host ports, no host browser install.
   e2e:
     name: playwright e2e
     runs-on: ubuntu-24.04
@@ -54,22 +53,8 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Build and run the e2e pipeline
-        run: |
-          cargo build --release
-          ./target/release/leaflog-ci e2e
-        working-directory: dagger
-
-      - name: Upload test report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report
-          path: |
-            e2e/playwright-report
-            e2e/test-results
-          retention-days: 7
-          include-hidden-files: true
+      - name: Run the playwright module checks
+        run: dagger check --playwright --progress plain
 
   # Prose gate: markdown, Rust comments and UI strings must not
   # contain LLM-sounding vocabulary or wall-of-text sentences. `gate`
@@ -85,11 +70,8 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Build and run the prose pipeline
-        run: |
-          cargo build --release
-          ./target/release/leaflog-ci prose
-        working-directory: dagger
+      - name: Run the prose check
+        run: dagger check --check prose --progress plain
 
   # Full-history secret scan. The repository is public; nothing secret
   # may ever land in any commit (see docs/THREAT-MODEL.md, supply
@@ -109,8 +91,5 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Build and run the secrets pipeline
-        run: |
-          cargo build --release
-          ./target/release/leaflog-ci secrets
-        working-directory: dagger
+      - name: Run the secrets check
+        run: dagger check --check secrets --progress plain

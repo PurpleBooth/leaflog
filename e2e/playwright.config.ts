@@ -1,14 +1,22 @@
 // Playwright config for the Leaflog frontend e2e suite.
 //
-// The stack under test is started by the justfile `e2e` recipe (fresh
-// SQLite DB, mock Supervisor, frontend dist under a fixed simulated
-// ingress prefix on a private port) — this config only points the
-// browser at it. Tests must address everything through the helpers'
-// `url()` so no request ever bypasses the ingress prefix.
+// The stack under test (mock Supervisor + backend + frontend dist
+// under a fixed simulated ingress prefix) is started here by the
+// webServer config: e2e/stack.sh picks the right binaries for a plain
+// checkout or the dagger/playwright module image, health-waits, and
+// holds until Playwright tears it down. Local runs reuse an already
+// running stack instead (start it with `just e2e-stack`). Tests must
+// address everything through the helpers' `url()` so no request ever
+// bypasses the ingress prefix.
+
+import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
 
 const port = process.env.LEAFLOG_E2E_PORT ?? '8199';
+const baseURL =
+  process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
+const configDir = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   testDir: './src',
@@ -21,10 +29,19 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     actionTimeout: 10_000,
+  },
+  webServer: {
+    command: 'E2E_HOLD=1 bash stack.sh',
+    cwd: configDir,
+    url: `${baseURL}/api/health`,
+    reuseExistingServer: !process.env.CI,
+    stdout: 'ignore',
+    stderr: 'pipe',
+    timeout: 90_000,
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   outputDir: 'test-results',
