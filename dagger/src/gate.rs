@@ -55,19 +55,22 @@ pub(crate) async fn fmt(client: &Query) -> eyre::Result<()> {
 /// "exit code: 1" to diagnose from. So the exec always exits 0, writing
 /// its real exit code to a file; this function reads both files back
 /// and turns a non-zero code into an eyre error carrying the log.
-async fn logged_exec(container: dagger_sdk::Container, argv: &[&str]) -> eyre::Result<()> {
+async fn logged_exec(
+    container: &dagger_sdk::Container,
+    argv: &[&str],
+) -> eyre::Result<dagger_sdk::Container> {
     logged_script(container, &shell_join(argv)).await
 }
 
 /// Same as `logged_exec` for full bash scripts, which need their
-/// quoting preserved.
+/// quoting preserved. Returns the container with the exec applied so
+/// callers can keep building on it.
 async fn logged_script(
-    container: dagger_sdk::Container,
+    container: &dagger_sdk::Container,
     inner: &str,
-) -> eyre::Result<()> {
-    let script = format!(
-        "{inner} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",
-    );
+) -> eyre::Result<dagger_sdk::Container> {
+    let script =
+        format!("{inner} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",);
     let ran = container
         .with_exec(vec!["bash", "-c", &script])
         .sync()
@@ -77,7 +80,7 @@ async fn logged_script(
         let log = ran.file("/gate.log").contents().await?;
         eyre::bail!("exit code {code}:\n{}", log.trim_end());
     }
-    Ok(())
+    Ok(ran)
 }
 
 /// shell-joins argv the way bash expects (no quoting is attempted:
@@ -90,7 +93,7 @@ fn shell_join(argv: &[&str]) -> String {
 pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
     let base = rust_src(client).await?;
     logged_exec(
-        base,
+        &base,
         &[
             "cargo",
             "clippy",
@@ -101,19 +104,20 @@ pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
             "warnings",
         ],
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Clippy for the frontend crate on wasm32.
 pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
     let base = rust_src(client).await?;
-    logged_exec(
-        base,
+    let base = logged_exec(
+        &base,
         &["rustup", "target", "add", "wasm32-unknown-unknown"],
     )
     .await?;
     logged_exec(
-        base,
+        &base,
         &[
             "cargo",
             "clippy",
@@ -127,13 +131,15 @@ pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
             "warnings",
         ],
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Native test suite.
 pub(crate) async fn test(client: &Query) -> eyre::Result<()> {
     let base = rust_src(client).await?;
-    logged_exec(base, &["cargo", "test", "--workspace"]).await
+    logged_exec(&base, &["cargo", "test", "--workspace"]).await?;
+    Ok(())
 }
 
 /// Downloads the pinned daisyUI bundles into the frontend tree, the
@@ -227,7 +233,7 @@ pub(crate) async fn test_wasm(client: &Query) -> eyre::Result<()> {
     let dir = source(client);
     let base = rust_src_net(client).await?.with_directory("/src", dir);
     let base = logged_script(
-        base,
+        &base,
         // Headless Chrome's shared-library deps on bookworm (the
         // runner image used to bring these via playwright
         // install-deps; the container must carry its own).
@@ -239,8 +245,11 @@ pub(crate) async fn test_wasm(client: &Query) -> eyre::Result<()> {
          && rm -rf /var/lib/apt/lists/*",
     )
     .await?;
-    let base = base.sync().await?;
-    logged_exec(base, &["rustup", "target", "add", "wasm32-unknown-unknown"]).await?;
+    logged_exec(
+        &base,
+        &["rustup", "target", "add", "wasm32-unknown-unknown"],
+    )
+    .await?;
 
     let tools = r#"
 set -euxo pipefail
@@ -313,7 +322,7 @@ ln -sfn "../../bin/chrome" "$tools/dl/chromedriver-$cft_arch/chrome"
 
     let with_tools = base.with_exec(vec!["bash", "-c", tools]).sync().await?;
     logged_script(
-        with_tools,
+        &with_tools,
         "runner=$(find wasm-test-tools -name wasm-bindgen-test-runner -type f | head -1) \
          && driver_dir=$(dirname \"$(find \"$PWD/wasm-test-tools\" -name chromedriver -type f | head -1)\") \
          && export CHROMEDRIVER=\"$driver_dir/chromedriver\" \
@@ -321,7 +330,8 @@ ln -sfn "../../bin/chrome" "$tools/dl/chromedriver-$cft_arch/chrome"
          && export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$PWD/$runner\" \
          && cargo test -p leaflog-frontend --target wasm32-unknown-unknown",
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// The full gate, in the old `_ci-impl` order (fast checks first,
