@@ -39,8 +39,29 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Run every Dagger check
-        run: dagger check --progress plain
+      # Fast gates share one engine round; the cargo-based gates run
+      # one at a time. Two native cargo runs against the shared target
+      # cache died together around the two-minute mark on every
+      # parallel attempt, while the same checks passed solo — the old
+      # `just ci` ran them sequentially and was green for years, so
+      # CI keeps that discipline and lets the engine own the rest.
+      - name: Fast checks
+        run: dagger check --progress plain fmt prose secrets gitleaks deny cog-check
+
+      - name: Clippy (native)
+        run: dagger check --progress plain clippy
+
+      - name: Clippy (wasm)
+        run: dagger check --progress plain clippy-wasm
+
+      - name: Tests (native)
+        run: dagger check --progress plain test
+
+      - name: Component tests (wasm)
+        run: dagger check --progress plain test-wasm
+
+      - name: Frontend build
+        run: dagger check --progress plain frontend
 
   # Frontend E2E: Playwright against the built dist/, the real
   # backend and the mock Supervisor, on localhost inside one
