@@ -1,6 +1,6 @@
 # Coding standards
 
-Read during review, not implementation. Two rules so far — both are
+Read during review, not implementation. Three rules so far — all
 judgement calls no lint can decide; each earned its place by a bug the
 reviewer caught that CI could not.
 
@@ -25,3 +25,13 @@ under test: a copy verifies the implementation against itself, so a
 gating change passes both while the contract and the check drift
 together. If the property needs a concept, name it beside the
 implementation and call it from both sites.
+
+## No equality on derived dates across fetches
+
+A value the server derives from the wall clock (`today_day`, any grow-day
+or phase day) must not be equality-compared against the same field read
+from an earlier response: the two fetches can straddle the grow's
+timezone midnight, and the test then flakes once a day, milliseconds
+wide, uninvestigable. Assert the semantic relationship instead — a flip
+may lawfully bump the count, never reset it, so `>=` pins the contract —
+or read both sides from a single response.
