@@ -1,0 +1,24 @@
+[modules.dang-sdk]
+source = "dagger.io/sdk/dang"
+
+[sdks.dang]
+module = "dang-sdk"
+
+[modules.leaflog-ci]
+source = ".dagger/modules/leaflog-ci"
+
+[sdks.dang.scopes.".dagger/modules/leaflog-ci"]
+is-module = true
+name = "leaflog-ci"
+
+[modules.playwright]
+source = "github.com/dagger/playwright"
+
+[modules.playwright.settings]
+# The stack runs inside the test container: the suite's webServer
+# config starts e2e/stack.sh from the base image below (e2e-base
+# builds the stack binaries + dist into the module's browser image).
+# `setup` keeps the npm-audit gate the hand-rolled runner used to run
+# between install and tests.
+base-ctr = "dag://leaflog-ci/e2e-base"
+setup = ["npm audit --audit-level=moderate"]

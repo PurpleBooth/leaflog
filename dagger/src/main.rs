@@ -33,12 +33,26 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// The main gate: fmt, clippy (native + wasm), tests, wasm component
-    /// tests, frontend build, tip-commit gitleaks, cargo-deny.
-    Gate,
-    /// Playwright e2e against a real backend + mock Supervisor, as
-    /// Dagger services.
-    E2e,
+    /// cargo fmt --check over the workspace.
+    Fmt,
+    /// Native clippy with `-D warnings`.
+    Clippy,
+    /// Wasm-target clippy with `-D warnings`.
+    ClippyWasm,
+    /// Native test suite.
+    Test,
+    /// Wasm component test suite (headless browser).
+    TestWasm,
+    /// Trunk frontend build + dist verification.
+    Frontend,
+    /// Gitleaks over the tip commit (the CI gate's per-commit slice;
+    /// full history runs via Secrets).
+    Gitleaks,
+    /// Build the e2e stack (frontend + backend + mock Supervisor in
+    /// one container) and export it as an OCI tar for main.dang to
+    /// import — the official dagger/playwright module runs the suite
+    /// against it.
+    E2eStack,
     /// Vale prose lint over markdown and Rust comments.
     Prose,
     /// Conventional-commit check over the full history (the local
@@ -126,13 +140,28 @@ async fn main() -> eyre::Result<()> {
         Ok(())
     })
     .await
-    .map_err(|e| eyre::eyre!("dagger engine: {e}"))
+    .map_err(|e| {
+        use std::error::Error;
+        let mut msgs = vec![e.to_string()];
+        let mut src: Option<&(dyn std::error::Error + 'static)> = e.source();
+        while let Some(s) = src {
+            msgs.push(s.to_string());
+            src = s.source();
+        }
+        eyre::eyre!("dagger engine: {}", msgs.join(" → "))
+    })
 }
 
 async fn run(client: &Query, command: Command) -> eyre::Result<()> {
     match command {
-        Command::Gate => gate::gate(client).await?,
-        Command::E2e => e2e::e2e(client).await?,
+        Command::Fmt => gate::fmt(client).await?,
+        Command::Clippy => gate::clippy(client).await?,
+        Command::ClippyWasm => gate::clippy_wasm(client).await?,
+        Command::Test => gate::test(client).await?,
+        Command::TestWasm => gate::test_wasm(client).await?,
+        Command::Frontend => gate::build_frontend(client).await?,
+        Command::Gitleaks => audit::gitleaks(client, audit::History::Tip).await?,
+        Command::E2eStack => e2e::e2e_stack(client).await?,
         Command::Prose => audit::lint_prose(client).await?,
         Command::CogCheck => audit::cog_check_cmd(client).await?,
         Command::Changelog => audit::regen_changelogs(client).await?,
@@ -164,8 +193,16 @@ async fn run(client: &Query, command: Command) -> eyre::Result<()> {
 /// inputs to any gate). Every compile/test/prose gate reads this one
 /// directory.
 pub(crate) fn source(client: &Query) -> dagger_sdk::Directory {
+    // Module-driven runs (a Dang check exec) mount the repo at /src and
+    // the session cwd is wherever the exec started — resolve the root
+    // explicitly there; host runs keep the cwd-relative behaviour.
+    let root = if std::path::Path::new("/src/.git-cache.tar").exists() {
+        "/src"
+    } else {
+        "."
+    };
     client.host().directory_opts(
-        ".",
+        root,
         HostDirectoryOptsBuilder::default()
             .gitignore(true)
             .build()

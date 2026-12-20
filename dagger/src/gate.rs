@@ -291,19 +291,44 @@ ln -sfn "../../bin/chrome" "$tools/dl/chromedriver-$cft_arch/chrome"
 }
 
 /// The full gate, in the old `_ci-impl` order (fast checks first,
-/// slow builds last). In-container e2e included: no more silent skips
-/// — the containers always have every tool the steps need.
+/// slow builds last) — the release flow's internal pre-publish check
+/// (see `release.rs`). CI itself no longer calls this: every step is
+/// its own `dagger check` (see .dagger/modules/leaflog-ci), so the
+/// engine reports each one's status and timing separately. The e2e
+/// check is not part of this aggregate either: it runs through the
+/// official playwright module (`dagger check --playwright`), which
+/// owns the stack service binding, and CI's release job only starts
+/// after that workflow is green.
+/// Runs one gate step with a start/ok/fail banner so long runs show
+/// life in `dagger check` and workflow logs.
+pub(crate) async fn step<T, E: Into<eyre::Report>>(
+    name: &str,
+    fut: impl std::future::Future<Output = Result<T, E>>,
+) -> eyre::Result<T> {
+    let started = std::time::Instant::now();
+    println!("[gate] {name}: start");
+    let result = fut.await;
+    match &result {
+        Ok(_) => println!("[gate] {name}: ok ({:?})", started.elapsed()),
+        Err(_) => println!("[gate] {name}: FAILED ({:?})", started.elapsed()),
+    }
+    result.map_err(Into::into)
+}
+
 pub(crate) async fn gate(client: &Query) -> eyre::Result<()> {
-    crate::audit::cog_check(client).await?;
-    fmt(client).await?;
-    clippy(client).await?;
-    clippy_wasm(client).await?;
-    test(client).await?;
-    test_wasm(client).await?;
-    build_frontend(client).await?;
-    crate::audit::gitleaks(client, crate::audit::History::Tip).await?;
-    crate::audit::cargo_deny(client).await?;
-    crate::audit::lint_prose(client).await?;
-    crate::e2e::e2e(client).await?;
+    step("cog-check", crate::audit::cog_check(client)).await?;
+    step("fmt", fmt(client)).await?;
+    step("clippy", clippy(client)).await?;
+    step("clippy-wasm", clippy_wasm(client)).await?;
+    step("test", test(client)).await?;
+    step("test-wasm", test_wasm(client)).await?;
+    step("frontend", build_frontend(client)).await?;
+    step(
+        "gitleaks",
+        crate::audit::gitleaks(client, crate::audit::History::Tip),
+    )
+    .await?;
+    step("cargo-deny", crate::audit::cargo_deny(client)).await?;
+    step("prose", crate::audit::lint_prose(client)).await?;
     Ok(())
 }
