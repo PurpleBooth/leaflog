@@ -56,9 +56,17 @@ pub(crate) async fn fmt(client: &Query) -> eyre::Result<()> {
 /// its real exit code to a file; this function reads both files back
 /// and turns a non-zero code into an eyre error carrying the log.
 async fn logged_exec(container: dagger_sdk::Container, argv: &[&str]) -> eyre::Result<()> {
+    logged_script(container, &shell_join(argv)).await
+}
+
+/// Same as `logged_exec` for full bash scripts, which need their
+/// quoting preserved.
+async fn logged_script(
+    container: dagger_sdk::Container,
+    inner: &str,
+) -> eyre::Result<()> {
     let script = format!(
-        "{} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",
-        shell_join(argv),
+        "{inner} > /gate.log 2>&1; code=$?; printf '%s' \"$code\" > /gate.exit; exit 0",
     );
     let ran = container
         .with_exec(vec!["bash", "-c", &script])
@@ -98,9 +106,12 @@ pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
 
 /// Clippy for the frontend crate on wasm32.
 pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
-    let base = rust_src(client)
-        .await?
-        .with_exec(vec!["rustup", "target", "add", "wasm32-unknown-unknown"]);
+    let base = rust_src(client).await?;
+    logged_exec(
+        base,
+        &["rustup", "target", "add", "wasm32-unknown-unknown"],
+    )
+    .await?;
     logged_exec(
         base,
         &[
@@ -121,12 +132,8 @@ pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
 
 /// Native test suite.
 pub(crate) async fn test(client: &Query) -> eyre::Result<()> {
-    rust_src(client)
-        .await?
-        .with_exec(vec!["cargo", "test", "--workspace"])
-        .sync()
-        .await?;
-    Ok(())
+    let base = rust_src(client).await?;
+    logged_exec(base, &["cargo", "test", "--workspace"]).await
 }
 
 /// Downloads the pinned daisyUI bundles into the frontend tree, the
@@ -219,9 +226,8 @@ pub(crate) async fn build_frontend(client: &Query) -> eyre::Result<()> {
 pub(crate) async fn test_wasm(client: &Query) -> eyre::Result<()> {
     let dir = source(client);
     let base = rust_src_net(client).await?.with_directory("/src", dir);
-    let base = base.with_exec(vec![
-        "bash",
-        "-c",
+    let base = logged_script(
+        base,
         // Headless Chrome's shared-library deps on bookworm (the
         // runner image used to bring these via playwright
         // install-deps; the container must carry its own).
@@ -231,8 +237,10 @@ pub(crate) async fn test_wasm(client: &Query) -> eyre::Result<()> {
          libgbm1 libasound2 libpango-1.0-0 libcairo2 libx11-6 libxcb1 \
          libxext6 libxi6 libxtst6 libglib2.0-0 fonts-liberation \
          && rm -rf /var/lib/apt/lists/*",
-    ]);
-    let base = base.with_exec(vec!["rustup", "target", "add", "wasm32-unknown-unknown"]);
+    )
+    .await?;
+    let base = base.sync().await?;
+    logged_exec(base, &["rustup", "target", "add", "wasm32-unknown-unknown"]).await?;
 
     let tools = r#"
 set -euxo pipefail
@@ -304,20 +312,16 @@ ln -sfn "../../bin/chrome" "$tools/dl/chromedriver-$cft_arch/chrome"
 "#;
 
     let with_tools = base.with_exec(vec!["bash", "-c", tools]).sync().await?;
-    with_tools
-        .with_exec(vec![
-            "bash",
-            "-c",
-            "runner=$(find wasm-test-tools -name wasm-bindgen-test-runner -type f | head -1) \
-             && driver_dir=$(dirname \"$(find \"$PWD/wasm-test-tools\" -name chromedriver -type f | head -1)\") \
-             && export CHROMEDRIVER=\"$driver_dir/chromedriver\" \
-             && export PATH=\"$PWD/wasm-test-tools/bin:$driver_dir:$PATH\" \
-             && export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$PWD/$runner\" \
-             && cargo test -p leaflog-frontend --target wasm32-unknown-unknown",
-        ])
-        .sync()
-        .await?;
-    Ok(())
+    logged_script(
+        with_tools,
+        "runner=$(find wasm-test-tools -name wasm-bindgen-test-runner -type f | head -1) \
+         && driver_dir=$(dirname \"$(find \"$PWD/wasm-test-tools\" -name chromedriver -type f | head -1)\") \
+         && export CHROMEDRIVER=\"$driver_dir/chromedriver\" \
+         && export PATH=\"$PWD/wasm-test-tools/bin:$driver_dir:$PATH\" \
+         && export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$PWD/$runner\" \
+         && cargo test -p leaflog-frontend --target wasm32-unknown-unknown",
+    )
+    .await
 }
 
 /// The full gate, in the old `_ci-impl` order (fast checks first,
