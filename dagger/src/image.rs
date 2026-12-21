@@ -107,9 +107,13 @@ async fn container_from_build(
     tag: &str,
 ) -> eyre::Result<dagger_sdk::Container> {
     // The Dockerfile pins its own Rust, so the release image never
-    // floats with the pipeline's toolchain.
+    // floats with the pipeline's toolchain. It lives in the leaflog
+    // packaging directory, not the repository root, but the build
+    // context stays the whole checkout — the same shape the
+    // build-push-action step had.
     let built = context.docker_build_opts(
         DirectoryDockerBuildOptsBuilder::default()
+            .dockerfile("leaflog/Dockerfile")
             .build_args(vec![
                 BuildArg {
                     name: "TARGETARCH".into(),
