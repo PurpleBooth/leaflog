@@ -180,7 +180,7 @@ async fn scan(client: &Query, image_ref: &str, arch: &str) -> eyre::Result<()> {
 /// signs the per-arch manifests inside an index too.
 async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> eyre::Result<()> {
     let refname = gh_ref()?;
-    let mut args: Vec<String> = vec!["sign".into(), "--yes".into()];
+    let mut args: Vec<String> = vec!["cosign".into(), "sign".into(), "--yes".into()];
     if recursive {
         args.push("--recursive".into());
     }
