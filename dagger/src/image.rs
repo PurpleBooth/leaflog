@@ -219,19 +219,38 @@ async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> ey
 /// deliberately: an SBOM generator that misses new format output is
 /// worse than one that drifts, and the SBOM is advisory data, not a
 /// gate.
+///
+/// The pull goes through the engine's registry mirror, which answers
+/// 429 under load; a scan is retried because a rate limit clears on
+/// its own, while a signature failure does not.
+async fn syft_scan(client: &Query, image_ref: &str) -> eyre::Result<dagger_sdk::File> {
+    const ATTEMPTS: u32 = 3;
+    for attempt in 1..=ATTEMPTS {
+        match client
+            .container()
+            .from("anchore/syft:v1")
+            .with_exec(vec![
+                "syft",
+                image_ref,
+                "-o",
+                "spdx-json=/tmp/sbom.spdx.json",
+            ])
+            .sync()
+            .await
+        {
+            Ok(syft) => return Ok(syft.file("/tmp/sbom.spdx.json")),
+            Err(e) if attempt < ATTEMPTS => {
+                eprintln!("syft attempt {attempt} failed, retrying: {e}");
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    unreachable!("the loop returns or bails on its last attempt")
+}
+
 async fn attach_sbom(client: &Query, image_ref: &str) -> eyre::Result<()> {
-    let syft = client
-        .container()
-        .from("anchore/syft:v1")
-        .with_exec(vec![
-            "syft",
-            image_ref,
-            "-o",
-            "spdx-json=/tmp/sbom.spdx.json",
-        ])
-        .sync()
-        .await?;
-    let sbom = syft.file("/tmp/sbom.spdx.json");
+    let sbom = syft_scan(client, image_ref).await?;
     let signer = cosign_container(client).await?;
     signer
         .with_file("/tmp/sbom.spdx.json", sbom)
