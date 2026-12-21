@@ -66,6 +66,16 @@ async fn cosign_container(client: &Query) -> eyre::Result<dagger_sdk::Container>
         )
         .with_env_variable("ACTIONS_ID_TOKEN_REQUEST_URL", oidc_url)
         .with_secret_variable("GITHUB_TOKEN", gh_secret(client, "GITHUB_TOKEN")?)
+        // cosign talks to GHCR with its own OCI client, which reads
+        // the docker config — on the runner the docker/login-action
+        // step used to provide it. Bake it here from the secret that
+        // is already wired into this container; the token never
+        // reaches the buildkit trace.
+        .with_exec(vec![
+            "bash",
+            "-c",
+            "mkdir -p /root/.docker && printf '{\"auths\":{\"ghcr.io\":{\"auth\":\"%s\"}}}' \"$(printf 'purplebooth:%s' \"$GITHUB_TOKEN\" | base64 -w0)\" > /root/.docker/config.json",
+        ])
         .with_env_variable("COSIGN_IDENTITY", COSIGN_IDENTITY)
         .with_env_variable("COSIGN_ISSUER", COSIGN_ISSUER))
 }
