@@ -187,21 +187,29 @@ async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> ey
     args.push(image_ref.into());
     let signer = cosign_container(client).await?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    signer.with_exec(args).sync().await?;
+    let sign = signer.with_exec(args.clone());
+    if let Err(e) = sign.sync().await {
+        // The dagger trace swallows a failed exec's output; surface it.
+        let stdout = sign.stdout().await.unwrap_or_default();
+        let stderr = sign.stderr().await.unwrap_or_default();
+        eyre::bail!("cosign sign failed: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
+    }
 
     let identity = format!("{COSIGN_IDENTITY}@{refname}");
-    signer
-        .with_exec(vec![
-            "cosign",
-            "verify",
-            "--certificate-identity",
-            &identity,
-            "--certificate-oidc-issuer",
-            COSIGN_ISSUER,
-            image_ref,
-        ])
-        .sync()
-        .await?;
+    let verify = signer.with_exec(vec![
+        "cosign",
+        "verify",
+        "--certificate-identity",
+        &identity,
+        "--certificate-oidc-issuer",
+        COSIGN_ISSUER,
+        image_ref,
+    ]);
+    if let Err(e) = verify.sync().await {
+        let stdout = verify.stdout().await.unwrap_or_default();
+        let stderr = verify.stderr().await.unwrap_or_default();
+        eyre::bail!("cosign verify failed: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
+    }
     Ok(())
 }
 
