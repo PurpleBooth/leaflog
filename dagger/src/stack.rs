@@ -417,7 +417,12 @@ pub(crate) fn cosign() -> Tool {
         repo: "sigstore/cosign",
         version: COSIGN_VERSION,
         tag: TagStyle::VPrefixed,
-        asset: |arch| format!("cosign-linux-{arch}"),
+        // cosign names its binaries with Go arch words, not the
+        // host arch: cosign-linux-amd64 / cosign-linux-arm64.
+        asset: |arch| {
+            let garch = if arch == "aarch64" { "arm64" } else { "amd64" };
+            format!("cosign-linux-{garch}")
+        },
         sha: |arch| sha_of(arch, COSIGN_SHA_AMD64, COSIGN_SHA_ARM64),
         archive_binary: |_, _| String::new(), // raw binary, unused
         dest: "/usr/local/bin/cosign",
