@@ -70,6 +70,8 @@ jobs:
         id: image
         env:
           DIGEST_FILE: /tmp/digests/${{ matrix.arch }}
+          # GHCR login + cosign OIDC exchanges inside the pipeline.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cargo build --release
           digest="$(./target/release/leaflog-ci image "${{ matrix.arch }}" "${{ steps.tag.outputs.tag }}")"
@@ -121,6 +123,9 @@ jobs:
       # the build job.)
       - name: Run the merge pipeline
         id: merge
+        env:
+          # The recursive signing session pushes to GHCR.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           args=()
           for arch_dir in /tmp/digests/digest-*; do

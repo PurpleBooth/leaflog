@@ -65,6 +65,9 @@ jobs:
       # changed, pushes to main, and leaves cocogitto's verbatim output
       # in release-body.md.
       - name: Run the release pipeline
+        env:
+          # The pipeline commits the changelog sync and pushes to main.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cargo build --release
           ./target/release/leaflog-ci release "${{ steps.version.outputs.version }}"
