@@ -2,9 +2,13 @@
 # Any Dagger command may update this file; always commit it with your changes.
 # Run `dagger lock update` to refresh the pinned versions.
 [["version","2"]]
+["","git-latest",["github.com/PurpleBooth/dagger",["tagPrefix","modules/leaflog-ci"],["version","v0.1.0"]],"refs/tags/v0.1.0"]
+["","git-latest",["github.com/PurpleBooth/leaflog-ci",["version","v0.1.0"]],"refs/tags/v0.1.0"]
 ["","git-latest",["github.com/dagger/dang-sdk"],"refs/tags/v1.1.1"]
 ["","git-latest",["github.com/dagger/playwright"],"refs/tags/v0.3.0"]
 ["","git-latest",["github.com/dagger/sdk-helpers",["version","v1.0.15"]],"refs/tags/v1.0.15"]
+["","git-sha",["github.com/PurpleBooth/dagger","refs/tags/v0.1.0"],"264e7ecdc033a515fb5c6f1ac5efc7ebfd78b5bd"]
+["","git-sha",["github.com/PurpleBooth/leaflog-ci","refs/tags/v0.1.0"],"8ac93eda29fda9148c1b82c6547ee6f50ac787ed"]
 ["","git-sha",["github.com/dagger/dang-sdk","refs/tags/v1.1.1"],"d3e0f8263f6fd3aa444c6c1c57053a5e710492ff"]
 ["","git-sha",["github.com/dagger/playwright","refs/tags/v0.3.0"],"3887f0297d4215f42aac0efd85cbf36875b3c83a"]
 ["","git-sha",["github.com/dagger/sdk-helpers","refs/tags/v1.0.15"],"d5be4cc16c8d73c8771d76800430314593b6cd39"]
