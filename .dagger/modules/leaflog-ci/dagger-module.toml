@@ -1,0 +1,13 @@
+name = "leaflog-ci"
+engineVersion = "v1.0.0-beta.34"
+
+[runtime]
+source = "dang"
+
+[[dependencies]]
+name = "playwright"
+source = "github.com/dagger/playwright@v0.3.0"
+
+[[dependencies]]
+name = "rust"
+source = "github.com/dagger/rust@4c98a88de6b39502a524d5f1effc4501d69ff799"

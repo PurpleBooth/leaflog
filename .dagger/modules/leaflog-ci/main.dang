@@ -1,0 +1,211 @@
+"""
+Leaflog CI glue — consumer-shaped checks, as `dagger check` entries.
+
+The plain rust passes are split: native clippy and the test suites run
+through the upstream github.com/dagger/rust module — per-crate caching,
+content-addressed artifacts, no mutable target/ to drag — invoked by the
+check engine itself (`dagger check -m rust clippy`); a client call to
+another module's check from dang glue resolves lazily and never runs.
+The wasm clippy still goes through the pipeline binary (one module
+cannot hold two target settings). Toolchain, components and the wasm
+target come from rust-toolchain.toml at the workspace root.
+
+Everything consumer-shaped still runs through the repo's pipeline
+binary — built once (cached), each check runs one of its subcommands;
+the binary talks back to this engine session through the
+DAGGER_SESSION_* vars Dagger injects into exec containers.
+"""
+type LeaflogCi {
+  """
+  The whole repository, with build output and browser artifacts stripped.
+  """
+  source: Directory!
+
+  """
+  The workspace, kept for the delegated rust checks (they take a
+  Workspace argument; @check members get it only through new).
+  """
+  let ws: Workspace!
+
+  new(ws: Workspace!) {
+    self.ws = ws
+    self.source = ws.directory("/", exclude: [
+      "dagger/target",
+      "target",
+      "e2e/node_modules",
+      "e2e/playwright-report",
+      "e2e/test-results",
+      "node_modules",
+    ])
+    self
+  }
+
+  """
+  Rust toolchain with the pipeline binary built. Shared (cached) by
+  every binary check.
+  """
+  let ci: Container! {
+    container
+      .from("rust:1-trixie")
+      .withExec(["apt-get", "update"])
+      .withExec([
+        "apt-get", "install", "-y", "--no-install-recommends",
+        "git", "curl", "unzip", "ca-certificates",
+      ])
+      .withMountedCache("/usr/local/cargo/registry", cacheVolume("cargo-registry"))
+      .withMountedCache("/usr/local/cargo/git", cacheVolume("cargo-git"))
+      .withMountedCache("/src/dagger/target", cacheVolume("cargo-target"))
+      .withDirectory("/src", source)
+      .withWorkdir("/src/dagger")
+      .withExec(["cargo", "build", "--release"])
+  }
+
+  """
+  cargo fmt --check over the workspace.
+  """
+  fmt: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci fmt 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Wasm-target clippy with -D warnings, via the pipeline binary (the
+  upstream module takes its target from workspace settings, so only
+  one triple per module entry — the wasm pass stays here).
+  """
+  clippyWasm: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci clippy-wasm 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Trunk frontend build + dist verification.
+  """
+  frontend: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci frontend 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Gitleaks over the tip commit (full history runs via the secrets
+  check).
+  """
+  gitleaks: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci gitleaks 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Vale prose lint over markdown and Rust comments.
+  """
+  prose: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci prose 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Conventional-commit check over the full history.
+  """
+  cogCheck: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci cog-check 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Gitleaks over the full git history.
+  """
+  secrets: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci secrets 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  RustSec advisories + licence allowlist (cargo-deny).
+  """
+  deny: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci deny 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Playwright base image: the module's browser image plus the built
+  stack binaries and frontend dist, so the suite's webServer config
+  (e2e/stack.sh) can boot the stack in-process — no engine-run
+  service, Playwright owns start, health wait and teardown.
+  """
+  e2eBase: Container! {
+    let out = ci
+      .withExec([
+        "bash", "-c",
+        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
+      ])
+      .directory("/stackout")
+    container
+      .from("mcr.microsoft.com/playwright:v1.66.0-noble")
+      .withFile("/stack/mock-ha", out.file("mock-ha"))
+      .withFile("/stack/leaflog-backend", out.file("leaflog-backend"))
+      .withDirectory("/srv/dist", out.directory("dist"))
+  }
+
+  """
+  All browser E2E specs in one shared playwright run, inside e2eBase.
+
+  The base cannot come from the upstream module's settings: the
+  settings wiring silently resolves to the default image (verified:
+  `dagger call -m playwright base-ctr` is null even with the table
+  present), so the per-file PlaywrightTestFile.test instances boot a
+  browser image without the stack and die in their webServer. The suite
+  therefore runs here, where e2eBase is passed explicitly.
+  """
+  e2e: Void @check {
+    let src = self.ws.withoutDirectory("target")
+    playwright(baseCtr: self.e2eBase)
+      .project(path: "e2e", ws: src)
+      .tests(ws: src)
+      .test(ws: src)
+    null
+  }
+
+  """
+  The app, running: mock Supervisor + real backend + built frontend,
+  one container — the same stack the e2e suite tests. `dagger start`
+  boots it and forwards http://localhost:8199 to the host browser;
+  Ctrl-C tears it down. The database and photos live in a scratch
+  directory that dies with the run.
+  """
+  start: Service! {
+    let out = ci
+      .withExec([
+        "bash", "-c",
+        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
+      ])
+      .directory("/stackout")
+    container
+      .from("debian:trixie-slim")
+      .withFile("/stack/mock-ha", out.file("mock-ha"))
+      .withFile("/stack/leaflog-backend", out.file("leaflog-backend"))
+      .withDirectory("/srv/dist", out.directory("dist"))
+      .withFile("/app/e2e/stack.sh", source.file("e2e/stack.sh"))
+      .withExec(["chmod", "+x", "/app/e2e/stack.sh"])
+      .withEnvVariable("E2E_HOLD", "1")
+      .withDefaultArgs(["bash", "-c", "/app/e2e/stack.sh"])
+      .withExposedPort(8199)
+      .asService()
+  }
+}

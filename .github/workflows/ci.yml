@@ -49,13 +49,19 @@ jobs:
         run: dagger check -m leaflog-ci --progress plain fmt prose secrets gitleaks deny cog-check
 
       - name: Clippy (native)
-        run: dagger check -m leaflog-ci --progress plain clippy
+        # Runs the upstream github.com/dagger/rust module directly —
+        # dang glue cannot invoke another module's checks (they resolve
+        # lazily and never execute), so the check engine is the caller.
+        run: dagger check -m rust --progress plain clippy
 
       - name: Clippy (wasm)
         run: dagger check -m leaflog-ci --progress plain clippy-wasm
 
       - name: Tests (native)
-        run: dagger check -m leaflog-ci --progress plain test
+        # --check=test restricts the rust module to its per-crate test
+        # instances (all four crates); without it the module's clippy,
+        # fmt and lockfile staleness gates would run again here.
+        run: dagger check --rust --check=test --progress plain
 
       - name: Component tests (wasm)
         run: dagger check -m leaflog-ci --progress plain test-wasm
@@ -78,8 +84,8 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      - name: Run the playwright module checks
-        run: dagger check --playwright --progress plain
+      - name: Run the e2e suite
+        run: dagger check -m leaflog-ci --progress plain e2e
 
   # Prose gate: markdown, Rust comments and UI strings must not
   # contain LLM-sounding vocabulary or wall-of-text sentences. `gate`

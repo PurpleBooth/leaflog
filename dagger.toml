@@ -5,24 +5,19 @@ source = "dagger.io/sdk/dang"
 module = "dang-sdk"
 
 [modules.leaflog-ci]
-# The module lives in the dagger modules mono-repo (home:
-# commit.billie.codes did:plc:budm5i65xzjhahlb57v6t5yd, installed via its
-# GitHub mirror) and is pinned by tag; Leaflog's CI proves every push
-# still loads and runs it.
-source = "github.com/PurpleBooth/dagger/modules/leaflog-ci@v0.1.0"
+# The consumer glue lives in this repo (the modules mono-repo is
+# tools-first — its ADR 0001 keeps consumer modules with the project
+# that uses them). The plain rust passes delegate to the upstream
+# github.com/dagger/rust module, pinned below.
+source = ".dagger/modules/leaflog-ci"
 
 [sdks.dang.scopes.".dagger/modules/leaflog-ci"]
 is-module = true
 name = "leaflog-ci"
+clients = [
+  "github.com/dagger/rust@4c98a88de6b39502a524d5f1effc4501d69ff799",
+  "github.com/dagger/playwright@v0.3.0",
+]
 
-[modules.playwright]
-source = "github.com/dagger/playwright"
-
-[modules.playwright.settings]
-# The stack runs inside the test container: the suite's webServer
-# config starts e2e/stack.sh from the base image below (e2e-base
-# builds the stack binaries + dist into the module's browser image).
-# `setup` keeps the npm-audit gate the hand-rolled runner used to run
-# between install and tests.
-base-ctr = "dag://leaflog-ci/e2e-base"
-setup = ["npm audit --audit-level=moderate"]
+[modules.rust]
+source = "github.com/dagger/rust@4c98a88de6b39502a524d5f1effc4501d69ff799"
