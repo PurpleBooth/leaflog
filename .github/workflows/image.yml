@@ -84,7 +84,7 @@ jobs:
           # retried, a signature failure is not.
           for attempt in 1 2 3; do
             if dagger call -m leaflog-ci --progress plain syft-scan \
-                 image-ref:"$ref" export --path /tmp/sbom.spdx.json; then
+                 --image-ref "$ref" export --path /tmp/sbom.spdx.json; then
               ./target/release/leaflog-ci attest-arch "$ref" /tmp/sbom.spdx.json
               break
             fi
