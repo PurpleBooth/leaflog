@@ -268,7 +268,8 @@ pub(crate) async fn with_crane(
            -o /tmp/crane.tar.gz
          echo \"{sha256}  /tmp/crane.tar.gz\" | sha256sum -c -
          mkdir -p /tmp/cranex
-         tar -xzf /tmp/crane.tar.gz -C /tmp/cranex
+         tar -xzf /tmp/crane.tar.gz -C /tmp/cranex 2>/tmp/tar.err \\
+           || {{ echo \"tar rc=$?\"; cat /tmp/tar.err; ls -la /tmp; exit 1; }}
          install -m 0755 /tmp/cranex/crane /usr/local/bin/crane
          rm -rf /tmp/crane.tar.gz /tmp/cranex
          crane version",

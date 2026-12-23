@@ -16,6 +16,8 @@
 //! (`syftScan`, via github.com/dagger/alpine) — image.yml exports it
 //! and calls `attest-arch` below to attach it.
 
+use eyre::WrapErr;
+
 use crate::stack::GHCR_IMAGE;
 use crate::{source, stack};
 use dagger_sdk::{BuildArg, DirectoryDockerBuildOptsBuilder, Query};
@@ -209,7 +211,9 @@ async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> ey
     if let Err(e) = verify.sync().await {
         let stdout = verify.stdout().await.unwrap_or_default();
         let stderr = verify.stderr().await.unwrap_or_default();
-        eyre::bail!("cosign verify failed: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
+        eyre::bail!(
+            "cosign verify failed: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+        );
     }
     Ok(())
 }
@@ -291,7 +295,8 @@ pub(crate) async fn merge_index(
             "echo \"$GHCR_TOKEN\" | crane auth login ghcr.io -u \"$GHCR_USER\" --password-stdin",
         ])
         .sync()
-        .await?;
+        .await
+        .wrap_err("crane auth login ghcr.io")?;
     // One OCI index from the per-arch manifests — the crane
     // equivalent of `docker buildx imagetools create`.
     let mut args: Vec<String> = vec![
@@ -302,11 +307,16 @@ pub(crate) async fn merge_index(
     ];
     args.extend(refs.iter().cloned());
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    crane_auth.with_exec(args).sync().await?;
+    crane_auth
+        .with_exec(args)
+        .sync()
+        .await
+        .wrap_err("crane index append")?;
     let index_digest = crane_auth
         .with_exec(vec!["crane", "digest", &image_tag])
         .stdout()
-        .await?
+        .await
+        .wrap_err("crane digest")?
         .trim()
         .to_string();
     eyre::ensure!(

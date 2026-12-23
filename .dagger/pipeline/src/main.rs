@@ -175,7 +175,10 @@ async fn run(client: &Query, command: Command) -> eyre::Result<()> {
             let digest = image::build_arch(client, &arch, &tag).await?;
             println!("{digest}");
         }
-        Command::AttestArch { image_ref, sbom_path } => {
+        Command::AttestArch {
+            image_ref,
+            sbom_path,
+        } => {
             image::attest_arch(client, &image_ref, &sbom_path).await?;
         }
         Command::MergeIndex { digests, tag } => {
