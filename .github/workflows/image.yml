@@ -64,8 +64,10 @@ jobs:
             echo "tag=main" >> "$GITHUB_OUTPUT"
           fi
 
-      # Builds, scans, attests, signs, verifies and pushes the arch
-      # image; prints the pushed digest.
+      # Builds, scans, signs and verifies the arch image; prints the
+      # pushed digest. The SBOM comes from the leaflog-ci dang module
+      # (github.com/dagger/alpine, packages: [syft]) and is attached
+      # here as a cosign spdxjson attestation.
       - name: Run the image pipeline
         id: image
         env:
@@ -76,6 +78,19 @@ jobs:
           cargo build --release
           digest="$(./target/release/leaflog-ci image "${{ matrix.arch }}" "${{ steps.tag.outputs.tag }}")"
           test -n "$digest"
+          ref="ghcr.io/purplebooth/leaflog-${{ matrix.arch }}@${digest}"
+          # syft pulls the target image from GHCR anonymously; the
+          # registry's 429 rate limit clears on its own — a scan is
+          # retried, a signature failure is not.
+          for attempt in 1 2 3; do
+            if dagger call -m leaflog-ci --progress plain syft-scan \
+                 image-ref:"$ref" export --path /tmp/sbom.spdx.json; then
+              ./target/release/leaflog-ci attest-arch "$ref" /tmp/sbom.spdx.json
+              break
+            fi
+            [[ "$attempt" == 3 ]] && exit 1
+            sleep 30
+          done
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           mkdir -p "$(dirname "$DIGEST_FILE")"
           echo "${digest}" > "$DIGEST_FILE"

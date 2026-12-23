@@ -12,7 +12,9 @@
 //! One capability from the old buildx action is NOT reproduced: the
 //! automatic SBOM/provenance attestation manifests. Dagger's build
 //! produces plain images; `cosign attest` of an SBOM is the honest
-//! replacement and is done here (see `attach_sbom`).
+//! replacement. The scan itself lives in the leaflog-ci dang module
+//! (`syftScan`, via github.com/dagger/alpine) — image.yml exports it
+//! and calls `attest-arch` below to attach it.
 
 use crate::stack::GHCR_IMAGE;
 use crate::{source, stack};
@@ -105,7 +107,6 @@ pub(crate) async fn build_arch(client: &Query, arch: &str, tag: &str) -> eyre::R
 
     scan(client, &arch_image, arch).await?;
     sign_and_verify(client, &arch_image, false).await?;
-    attach_sbom(client, &arch_image).await?;
     Ok(digest)
 }
 
@@ -213,46 +214,22 @@ async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> ey
     Ok(())
 }
 
-/// An SPDX SBOM attached as a cosign attestation — the replacement for
-/// buildx's sbom:true (Dagger's build emits plain images, no
-/// attestation manifests). Anchore's syft image is pinned to an exact
-/// version: the floating v1 tag dropped its arm64 platform, which
-/// failed the aarch64 build outright, and a missing SBOM on one arch
-/// is worse than a stale generator — the SBOM is advisory data, not a
-/// gate. Dependabot does not scan image refs in Rust source, so bumps
-/// are manual.
+/// Attaches a runner-produced SPDX SBOM file as a cosign attestation
+/// on a pushed arch image — the attest half of the pipeline's SBOM
+/// flow (the scan half is the dang module's `syftScan`). Kept in the
+/// binary because the keyless OIDC exchange runs next to the sign/verify
+/// session, sharing its authenticated cosign container.
 ///
-/// The pull goes through the engine's registry mirror, which answers
-/// 429 under load; a scan is retried because a rate limit clears on
-/// its own, while a signature failure does not.
-async fn syft_scan(client: &Query, image_ref: &str) -> eyre::Result<dagger_sdk::File> {
-    const ATTEMPTS: u32 = 3;
-    for attempt in 1..=ATTEMPTS {
-        match client
-            .container()
-            .from("anchore/syft:v1.58.0")
-            .with_exec(vec![
-                "syft",
-                image_ref,
-                "-o",
-                "spdx-json=/tmp/sbom.spdx.json",
-            ])
-            .sync()
-            .await
-        {
-            Ok(syft) => return Ok(syft.file("/tmp/sbom.spdx.json")),
-            Err(e) if attempt < ATTEMPTS => {
-                eprintln!("syft attempt {attempt} failed, retrying: {e}");
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-    unreachable!("the loop returns or bails on its last attempt")
-}
-
-async fn attach_sbom(client: &Query, image_ref: &str) -> eyre::Result<()> {
-    let sbom = syft_scan(client, image_ref).await?;
+/// GHCR's anonymous pulls answer 429 under load; image.yml retries the
+/// scan step (a rate limit clears on its own, a signature failure does
+/// not).
+pub(crate) async fn attest_arch(
+    client: &Query,
+    image_ref: &str,
+    sbom_path: &std::path::Path,
+) -> eyre::Result<()> {
+    let contents = tokio::fs::read_to_string(sbom_path).await?;
+    let sbom = client.directory().with_new_file("/tmp/sbom.spdx.json", contents);
     let signer = cosign_container(client).await?;
     signer
         .with_file("/tmp/sbom.spdx.json", sbom)

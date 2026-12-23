@@ -12,3 +12,6 @@ source = "github.com/dagger/rust@4c98a88de6b39502a524d5f1effc4501d69ff799"
 
 [imports.Dagger.modules.playwright]
 source = "github.com/dagger/playwright@v0.3.0"
+
+[imports.Dagger.modules.alpine]
+source = "github.com/dagger/alpine@0932cba24652ac50472be094f36680f5a3ced8fa"

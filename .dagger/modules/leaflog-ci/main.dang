@@ -173,6 +173,21 @@ type LeaflogCi {
   }
 
   """
+  SPDX SBOM for a pushed image reference — the scan half of the image
+  pipeline's SBOM attestation, run through github.com/dagger/alpine
+  (community-repo syft, resolved per branch; no third-party image tag
+  to rot). image.yml exports the result and hands it to the binary's
+  attest-arch subcommand, which attaches it as a cosign spdxjson
+  attestation.
+  """
+  syftScan(imageRef: String!): File! {
+    alpine(packages: ["syft"])
+      .container
+      .withExec(["syft", imageRef, "-o", "spdx-json=/sbom.spdx.json"])
+      .file("/sbom.spdx.json")
+  }
+
+  """
   Stack artifacts (binaries + frontend dist) built by the pipeline
   binary's e2e-stack subcommand. Shared by e2eBase and start.
   """

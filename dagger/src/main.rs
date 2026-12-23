@@ -77,6 +77,15 @@ enum Command {
         #[arg(default_value = "main")]
         tag: String,
     },
+    /// Attach an SBOM (SPDX JSON) produced by the leaflog-ci dang
+    /// module (`dagger call syft-scan`) to a pushed arch image as a
+    /// cosign spdxjson attestation.
+    AttestArch {
+        /// Pushed arch-image reference (name@digest).
+        image_ref: String,
+        /// Path to the SPDX JSON file on the runner.
+        sbom_path: std::path::PathBuf,
+    },
     /// Merge per-arch digests into the multi-arch index, sign and
     /// verify it. Prints the index digest.
     MergeIndex {
@@ -165,6 +174,9 @@ async fn run(client: &Query, command: Command) -> eyre::Result<()> {
         Command::Image { arch, tag } => {
             let digest = image::build_arch(client, &arch, &tag).await?;
             println!("{digest}");
+        }
+        Command::AttestArch { image_ref, sbom_path } => {
+            image::attest_arch(client, &image_ref, &sbom_path).await?;
         }
         Command::MergeIndex { digests, tag } => {
             let digest = image::merge_index(client, &digests, &tag).await?;
