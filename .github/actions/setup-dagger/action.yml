@@ -9,7 +9,7 @@
 # from there. The CLI auto-starts its matching engine — no other
 # setup needed. The CI jobs drive the checks directly (`dagger
 # check`); pr-check.yml and release.yml still build the pipeline
-# binary (dagger/src) on the runner after this step.
+# binary (.dagger/pipeline/src) on the runner after this step.
 name: "Install the pinned Dagger CLI"
 description: "Checksum-verified dagger CLI install, version pinned in this action"
 runs:

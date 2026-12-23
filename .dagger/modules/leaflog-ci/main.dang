@@ -31,7 +31,7 @@ type LeaflogCi {
   new(ws: Workspace!) {
     self.ws = ws
     self.source = ws.directory("/", exclude: [
-      "dagger/target",
+      ".dagger/pipeline/target",
       "target",
       "e2e/node_modules",
       "e2e/playwright-report",
@@ -55,9 +55,9 @@ type LeaflogCi {
       ])
       .withMountedCache("/usr/local/cargo/registry", cacheVolume("cargo-registry"))
       .withMountedCache("/usr/local/cargo/git", cacheVolume("cargo-git"))
-      .withMountedCache("/src/dagger/target", cacheVolume("cargo-target"))
+      .withMountedCache("/src/.dagger/pipeline/target", cacheVolume("cargo-target"))
       .withDirectory("/src", source)
-      .withWorkdir("/src/dagger")
+      .withWorkdir("/src/.dagger/pipeline")
       .withExec(["cargo", "build", "--release"])
   }
 
@@ -228,7 +228,7 @@ type LeaflogCi {
   e2e: Void @check {
     let src = self.ws
       .withoutDirectory("target")
-      .withoutDirectory("dagger/target")
+      .withoutDirectory(".dagger/pipeline/target")
       .withoutDirectory("node_modules")
       .withoutDirectory("e2e/node_modules")
       .withoutDirectory("e2e/playwright-report")

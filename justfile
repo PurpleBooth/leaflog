@@ -3,9 +3,9 @@
 # Dev-loop recipes stay here — they need a host session (trunk watch,
 # podman) or a local checkout. Everything CI checks — fmt, clippy
 # (native + wasm), tests, WASM, frontend build, commits, secrets,
-# deps, prose, E2E — runs through the Dagger pipeline in dagger/src:
+# deps, prose, E2E — runs through the Dagger pipeline in .dagger/pipeline/src:
 # one Rust binary drives a Dagger engine where every tool is pinned
-# and checksum-verified (dagger/src/stack.rs) and every gate is a
+# and checksum-verified (.dagger/pipeline/src/stack.rs) and every gate is a
 # container. The binary compiles on first use, then runs straight off
 # the cache.
 
@@ -20,7 +20,7 @@ mod migrate
 
 # The Dagger pipeline binary, built on demand. Everything below the
 # CI banner is a one-line pass-through into it.
-pipeline := "cd dagger && cargo build --release --quiet && ./target/release/leaflog-ci"
+pipeline := "cd .dagger/pipeline && cargo build --release --quiet && ./target/release/leaflog-ci"
 
 # Print the recipes (default target).
 default:

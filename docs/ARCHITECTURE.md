@@ -51,7 +51,7 @@ threat model is [`THREAT-MODEL.md`](THREAT-MODEL.md).
 - **`mock-ha`**: an Axum app that fakes the Supervisor API surface
   (`/core/api/...`) with canned sensor data, so `just dev` needs no
   real HA.
-- **`leaflog-ci`** (`dagger/`): CI as a Dagger pipeline — a Rust CLI
+- **`leaflog-ci`** (`.dagger/pipeline/`): CI as a Dagger pipeline — a Rust CLI
   that drives a Dagger engine where every gate runs as a container.
   Its own Cargo workspace on purpose: the CI tool must never join the
   root workspace, or `cargo test --workspace` / clippy / the shipped

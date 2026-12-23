@@ -48,7 +48,7 @@ Every crate root (`lib.rs`/`main.rs`) starts with its `//!` crate doc, then this
 
 Automation lives in a `justfile` — no bash-only scripts.
 - `devbox run just dev` — Start a dev server
-- `devbox run just ci` - Tests, lints, etc (runs the Dagger pipeline in `dagger/`; `.github/workflows/` are thin triggers that build `leaflog-ci` and call it)
+- `devbox run just ci` - Tests, lints, etc (runs the Dagger pipeline in `.dagger/pipeline/`; `.github/workflows/` are thin triggers that build `leaflog-ci` and call it)
 - Cutting a release — `docs/RELEASE.md`.
 
 ## Dev environment

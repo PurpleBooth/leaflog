@@ -107,7 +107,7 @@ jobs:
   # Full-history secret scan. The repository is public; nothing secret
   # may ever land in any commit (see docs/THREAT-MODEL.md, supply
   # chain). The pipeline carries the git history into the engine
-  # itself (packed by the binary, see dagger/src/main.rs) — the
+  # itself (packed by the binary, see .dagger/pipeline/src/main.rs) — the
   # checkout depth here is irrelevant to the scan, but fetch-depth: 0
   # keeps the packed tar faithful to what the runner verified.
   secrets:

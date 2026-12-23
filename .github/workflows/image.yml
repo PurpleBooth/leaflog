@@ -1,5 +1,5 @@
 # Builds, scans, signs and publishes the multi-arch Leaflog app image
-# through the Dagger pipeline (dagger/src/image.rs).
+# through the Dagger pipeline (.dagger/pipeline/src/image.rs).
 #
 # Per-arch native runners build each architecture (no cross/emulation),
 # pushing ghcr.io/purplebooth/leaflog-<arch>:<tag>; a merge job then
@@ -94,7 +94,7 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           mkdir -p "$(dirname "$DIGEST_FILE")"
           echo "${digest}" > "$DIGEST_FILE"
-        working-directory: dagger
+        working-directory: .dagger/pipeline
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -153,7 +153,7 @@ jobs:
           digest="$(./target/release/leaflog-ci merge-index "${args[@]}" "${{ steps.tag.outputs.tag }}")"
           test -n "$digest"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-        working-directory: dagger
+        working-directory: .dagger/pipeline
 
       - name: Show how to verify
         run: |

@@ -3,11 +3,11 @@
 The pipeline is tag-driven: pushing a `v*` tag runs the Release
 workflow (`.github/workflows/release.yml`). That workflow first runs
 the CI workflow, then the release step of the Dagger pipeline (the
-`leaflog-ci` binary in `dagger/`). The pipeline gates the tree,
+`leaflog-ci` binary in `.dagger/pipeline/`). The pipeline gates the tree,
 regenerates both changelogs, syncs the version files, commits, pushes
 `main`, and leaves the release body at the repo root for the workflow
 to publish. The authoritative statements of that flow are the header
-comment on `release.yml`, the `release` step in `dagger/src/release.rs`,
+comment on `release.yml`, the `release` step in `.dagger/pipeline/src/release.rs`,
 and the `changelog` recipe in the `justfile`. This page is the runbook
 form of the same facts.
 

@@ -2,7 +2,7 @@
 # changelog with cocogitto, create a GitHub Release, and publish the
 # multi-arch image. Releases are cut by pushing a v* tag.
 #
-# Thin trigger for the Dagger pipeline (dagger/src/release.rs): the
+# Thin trigger for the Dagger pipeline (.dagger/pipeline/src/release.rs): the
 # gate, the changelog regen, the version sync across all four
 # manifests, the release commit and the push to main all run inside
 # the pipeline (idempotent up to the commit — a re-run with nothing to
@@ -71,7 +71,7 @@ jobs:
         run: |
           cargo build --release
           ./target/release/leaflog-ci release "${{ steps.version.outputs.version }}"
-        working-directory: dagger
+        working-directory: .dagger/pipeline
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
