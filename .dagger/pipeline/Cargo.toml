@@ -15,7 +15,7 @@ description = "Leaflog CI as a Dagger pipeline (branch-local experiment)"
 # action pins (v1.0.0-beta.33) and moves the SDK off reqwest 0.11 /
 # rustls 0.21 — both EOL and flagged by RustSec — onto reqwest 0.12
 # / rustls 0.23.
-dagger-sdk = "=1.0.0-beta.33"
+dagger-sdk = "=1.0.0-beta.34"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 eyre = "0.6"
 clap = { version = "4", features = ["derive"] }
