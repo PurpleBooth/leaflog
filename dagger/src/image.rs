@@ -215,10 +215,12 @@ async fn sign_and_verify(client: &Query, image_ref: &str, recursive: bool) -> ey
 
 /// An SPDX SBOM attached as a cosign attestation — the replacement for
 /// buildx's sbom:true (Dagger's build emits plain images, no
-/// attestation manifests). Anchore's syft image is a floating major
-/// deliberately: an SBOM generator that misses new format output is
-/// worse than one that drifts, and the SBOM is advisory data, not a
-/// gate.
+/// attestation manifests). Anchore's syft image is pinned to an exact
+/// version: the floating v1 tag dropped its arm64 platform, which
+/// failed the aarch64 build outright, and a missing SBOM on one arch
+/// is worse than a stale generator — the SBOM is advisory data, not a
+/// gate. Dependabot does not scan image refs in Rust source, so bumps
+/// are manual.
 ///
 /// The pull goes through the engine's registry mirror, which answers
 /// 429 under load; a scan is retried because a rate limit clears on
@@ -228,7 +230,7 @@ async fn syft_scan(client: &Query, image_ref: &str) -> eyre::Result<dagger_sdk::
     for attempt in 1..=ATTEMPTS {
         match client
             .container()
-            .from("anchore/syft:v1")
+            .from("anchore/syft:v1.58.0")
             .with_exec(vec![
                 "syft",
                 image_ref,
