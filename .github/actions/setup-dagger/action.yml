@@ -17,11 +17,11 @@ runs:
   steps:
     - shell: bash
       env:
-        DAGGER_VERSION: "1.0.0-beta.33"
+        DAGGER_VERSION: "1.0.0-beta.34"
         # sha256 from the release's checksums.txt on dl.dagger.io (R4
         # in docs/THREAT-MODEL.md).
-        DAGGER_SHA256_AMD64: "cfc054d6c52844f5a7baff000f931d6c36be396299fda5fac6046d13f12a0b58"
-        DAGGER_SHA256_ARM64: "a5349963c24cb7ffba50b24b265cd4d0276e118eec887b5f02807792175bbdea"
+        DAGGER_SHA256_AMD64: "2b0e9a029367da72d8aab15de32121bc1c0f944f5d554e554a4b033f8a29803e"
+        DAGGER_SHA256_ARM64: "a837c76e931095f234c8dc283a7b25eed2562e5b77e433c1fd110cd1018f67b8"
       run: |
         case "$(uname -m)" in
           x86_64) goarch=amd64; sha="${DAGGER_SHA256_AMD64}" ;;
