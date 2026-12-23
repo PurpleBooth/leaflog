@@ -143,11 +143,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           args=()
+          # download-artifact v8 nests each artifact in its own
+          # directory: /tmp/digests/digest-<arch>/<arch>.
           for arch_dir in /tmp/digests/digest-*; do
             arch="${arch_dir##*/digest-}"
+            test -f "$arch_dir/$arch"
             while read -r digest; do
               args+=(--digest "${arch}=${digest}")
-            done < "$arch_dir"
+            done < "$arch_dir/$arch"
           done
           cargo build --release
           digest="$(./target/release/leaflog-ci merge-index "${args[@]}" "${{ steps.tag.outputs.tag }}")"
