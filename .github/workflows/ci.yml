@@ -7,11 +7,11 @@
 # upload, OIDC token permissions).
 #
 # Job names are kept identical to the pre-Dagger workflows so branch
-# protection required checks keep matching. `ci` runs every check —
-# the same set the old `just ci` ran, e2e included; the `e2e` job
-# re-runs that one check standalone as a faster, isolated signal, as
-# it did before. The weekly `schedule` keeps the floating base images
-# honest: drift shows up here within days.
+# protection required checks keep matching. `ci` runs the default
+# check set (fmt, wasm gates, frontend, secrets, deny, prose, cog,
+# e2e-tree npm audit); the `e2e` job runs the browser suite standalone
+# as a faster, isolated signal. The weekly `schedule` keeps the
+# floating base images honest: drift shows up here within days.
 
 name: CI
 
@@ -46,7 +46,7 @@ jobs:
       # `just ci` ran them sequentially and was green for years, so
       # CI keeps that discipline and lets the engine own the rest.
       - name: Fast checks
-        run: dagger check -m leaflog-ci --progress plain fmt prose secrets gitleaks deny cog-check
+        run: dagger check -m leaflog-ci --progress plain fmt prose secrets gitleaks deny cog-check deps-audit
 
       - name: Clippy (native)
         # Runs the upstream github.com/dagger/rust module directly —

@@ -100,25 +100,6 @@ fn shell_join(argv: &[&str]) -> String {
     argv.join(" ")
 }
 
-/// Native clippy with the repo's strict lint policy.
-pub(crate) async fn clippy(client: &Query) -> eyre::Result<()> {
-    let base = rust_src(client).await?;
-    logged_exec(
-        &base,
-        &[
-            "cargo",
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )
-    .await?;
-    Ok(())
-}
-
 /// Clippy for the frontend crate on wasm32.
 pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
     let base = rust_src(client).await?;
@@ -143,13 +124,6 @@ pub(crate) async fn clippy_wasm(client: &Query) -> eyre::Result<()> {
         ],
     )
     .await?;
-    Ok(())
-}
-
-/// Native test suite.
-pub(crate) async fn test(client: &Query) -> eyre::Result<()> {
-    let base = rust_src(client).await?;
-    logged_exec(&base, &["cargo", "test", "--workspace"]).await?;
     Ok(())
 }
 
@@ -373,9 +347,7 @@ pub(crate) async fn step<T, E: Into<eyre::Report>>(
 pub(crate) async fn gate(client: &Query) -> eyre::Result<()> {
     step("cog-check", crate::audit::cog_check(client)).await?;
     step("fmt", fmt(client)).await?;
-    step("clippy", clippy(client)).await?;
     step("clippy-wasm", clippy_wasm(client)).await?;
-    step("test", test(client)).await?;
     step("test-wasm", test_wasm(client)).await?;
     step("frontend", build_frontend(client)).await?;
     step(

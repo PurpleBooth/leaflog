@@ -6,9 +6,10 @@ through the upstream github.com/dagger/rust module — per-crate caching,
 content-addressed artifacts, no mutable target/ to drag — invoked by the
 check engine itself (`dagger check -m rust clippy`); a client call to
 another module's check from dang glue resolves lazily and never runs.
-The wasm clippy still goes through the pipeline binary (one module
-cannot hold two target settings). Toolchain, components and the wasm
-target come from rust-toolchain.toml at the workspace root.
+The wasm clippy and the wasm test suite still go through the
+pipeline binary (one module cannot hold two target settings).
+Toolchain, components and the wasm target come from
+rust-toolchain.toml at the workspace root.
 
 Everything consumer-shaped still runs through the repo's pipeline
 binary — built once (cached), each check runs one of its subcommands;
@@ -83,6 +84,34 @@ type LeaflogCi {
   }
 
   """
+  Wasm-component test suite, via the pipeline binary (same reason as
+  clippyWasm: one target setting per module entry).
+  """
+  testWasm: Void @check {
+    ci
+      .withExec(["bash", "-c", "./target/release/leaflog-ci test-wasm 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  npm audit (moderate and above) over the e2e suite's lockfile — the
+  supply-chain gate docs/THREAT-MODEL.md records for the e2e tree.
+  """
+  depsAudit: Void @check {
+    container
+      .from("node:24-alpine")
+      .withDirectory("/e2e", source.directory("e2e"))
+      .withWorkdir("/e2e")
+      .withExec([
+        "sh", "-c",
+        "npm audit --audit-level=moderate --package-lock-only 2>&1",
+      ])
+      .sync
+    null
+  }
+
+  """
   Trunk frontend build + dist verification.
   """
   frontend: Void @check {
@@ -144,18 +173,26 @@ type LeaflogCi {
   }
 
   """
+  Stack artifacts (binaries + frontend dist) built by the pipeline
+  binary's e2e-stack subcommand. Shared by e2eBase and start.
+  """
+  stackOut: Directory! {
+    ci
+      .withExec([
+        "bash", "-c",
+        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
+      ])
+      .directory("/stackout")
+  }
+
+  """
   Playwright base image: the module's browser image plus the built
   stack binaries and frontend dist, so the suite's webServer config
   (e2e/stack.sh) can boot the stack in-process — no engine-run
   service, Playwright owns start, health wait and teardown.
   """
   e2eBase: Container! {
-    let out = ci
-      .withExec([
-        "bash", "-c",
-        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
-      ])
-      .directory("/stackout")
+    let out = self.stackOut
     container
       .from("mcr.microsoft.com/playwright:v1.66.0-noble")
       .withFile("/stack/mock-ha", out.file("mock-ha"))
@@ -174,7 +211,13 @@ type LeaflogCi {
   therefore runs here, where e2eBase is passed explicitly.
   """
   e2e: Void @check {
-    let src = self.ws.withoutDirectory("target")
+    let src = self.ws
+      .withoutDirectory("target")
+      .withoutDirectory("dagger/target")
+      .withoutDirectory("node_modules")
+      .withoutDirectory("e2e/node_modules")
+      .withoutDirectory("e2e/playwright-report")
+      .withoutDirectory("e2e/test-results")
     playwright(baseCtr: self.e2eBase)
       .project(path: "e2e", ws: src)
       .tests(ws: src)
@@ -190,12 +233,7 @@ type LeaflogCi {
   directory that dies with the run.
   """
   start: Service! {
-    let out = ci
-      .withExec([
-        "bash", "-c",
-        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
-      ])
-      .directory("/stackout")
+    let out = self.stackOut
     container
       .from("debian:trixie-slim")
       .withFile("/stack/mock-ha", out.file("mock-ha"))

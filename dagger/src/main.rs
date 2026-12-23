@@ -35,12 +35,8 @@ struct Args {
 enum Command {
     /// cargo fmt --check over the workspace.
     Fmt,
-    /// Native clippy with `-D warnings`.
-    Clippy,
     /// Wasm-target clippy with `-D warnings`.
     ClippyWasm,
-    /// Native test suite.
-    Test,
     /// Wasm component test suite (headless browser).
     TestWasm,
     /// Trunk frontend build + dist verification.
@@ -155,9 +151,7 @@ async fn main() -> eyre::Result<()> {
 async fn run(client: &Query, command: Command) -> eyre::Result<()> {
     match command {
         Command::Fmt => gate::fmt(client).await?,
-        Command::Clippy => gate::clippy(client).await?,
         Command::ClippyWasm => gate::clippy_wasm(client).await?,
-        Command::Test => gate::test(client).await?,
         Command::TestWasm => gate::test_wasm(client).await?,
         Command::Frontend => gate::build_frontend(client).await?,
         Command::Gitleaks => audit::gitleaks(client, audit::History::Tip).await?,
