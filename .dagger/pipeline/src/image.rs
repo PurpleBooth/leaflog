@@ -229,7 +229,10 @@ pub(crate) async fn attest_arch(
     sbom_path: &std::path::Path,
 ) -> eyre::Result<()> {
     let contents = tokio::fs::read_to_string(sbom_path).await?;
-    let sbom = client.directory().with_new_file("/tmp/sbom.spdx.json", contents);
+    let sbom = client
+        .directory()
+        .with_new_file("/tmp/sbom.spdx.json", contents)
+        .file("/tmp/sbom.spdx.json");
     let signer = cosign_container(client).await?;
     signer
         .with_file("/tmp/sbom.spdx.json", sbom)
