@@ -254,29 +254,25 @@ pub(crate) async fn with_crane(
 ) -> eyre::Result<dagger_sdk::Container> {
     let base = tool_base(client);
     let arch = asset_arch();
-    let garch = if arch == "aarch64" { "arm64" } else { "amd64" };
+    // The release names assets with Go's GOARCH-unaware form: x86_64,
+    // not amd64 (renamed around v0.20.1), and ships a flat tarball.
+    let asset_arch = if arch == "aarch64" { "arm64" } else { "x86_64" };
     let script = format!(
         "set -euxo pipefail
-         # GitHub's release CDN answers 429 in bursts on shared runner
-         # IPs; curl's own --retry covers seconds, a rate-limit window
-         # runs to a minute - retry the whole download on 30s sleeps.
-         for attempt in 1 2 3; do
-           if curl -sfL \\
-                \"https://github.com/google/go-containerregistry/releases/download/v{version}/go-containerregistry_Linux_{garch}.tar.gz\" \\
-                -o /tmp/crane.tar.gz; then
-             break
-           fi
-           [[ \"$attempt\" == 3 ]] && exit 1
-           sleep 30
-         done
+         # curl's --retry covers transient failures (429 counts),
+         # doubling its backoff each attempt; --retry-max-time caps the
+         # whole thing at five minutes.
+         curl -fL --no-progress-meter --retry 5 --retry-max-time 300 \\
+           --retry-all-errors \\
+           \"https://github.com/google/go-containerregistry/releases/download/v{version}/go-containerregistry_Linux_{asset_arch}.tar.gz\" \\
+           -o /tmp/crane.tar.gz
          echo \"{sha256}  /tmp/crane.tar.gz\" | sha256sum -c -
          mkdir -p /tmp/cranex
          tar -xzf /tmp/crane.tar.gz -C /tmp/cranex
-         install -m 0755 \"/tmp/cranex/crane/linux_{garch}/crane\" /usr/local/bin/crane
+         install -m 0755 /tmp/cranex/crane /usr/local/bin/crane
          rm -rf /tmp/crane.tar.gz /tmp/cranex
          crane version",
         version = CRANE_VERSION,
-        garch = garch,
         sha256 = sha_of(arch, CRANE_SHA_AMD64, CRANE_SHA_ARM64),
     );
     let installed = base
