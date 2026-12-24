@@ -102,16 +102,14 @@ pub(crate) fn tool_base(client: &dagger_sdk::Query) -> dagger_sdk::Container {
         ])
 }
 
-/// The Rust toolchain the gate runs on. `1-trixie` floats within the
-/// major release on purpose: the old weekly cron gate existed to catch
-/// `stable` drift, and a floating base image catches it in every run
-/// instead of once a week. Trixie (not bookworm) because the pinned
-/// wasm-bindgen prebuilt binaries link a newer glibc than bookworm
-/// ships.
+/// The Rust toolchain the gate runs on, digest-pinned to the
+/// multi-arch manifest like every other base image. Trixie (not
+/// bookworm) because the pinned wasm-bindgen prebuilt binaries link a
+/// newer glibc than bookworm ships.
 pub(crate) fn rust(client: &dagger_sdk::Query) -> dagger_sdk::Container {
     client
         .container()
-        .from("rust:1-trixie")
+        .from("rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f")
         .with_exec(vec![
             "bash",
             "-c",

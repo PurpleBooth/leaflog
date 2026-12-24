@@ -18,11 +18,6 @@ DAGGER_SESSION_* vars Dagger injects into exec containers.
 """
 type LeaflogCi {
   """
-  The whole repository, with build output and browser artifacts stripped.
-  """
-  source: Directory!
-
-  """
   The workspace, kept for the delegated rust checks (they take a
   Workspace argument; @check members get it only through new).
   """
@@ -30,15 +25,29 @@ type LeaflogCi {
 
   new(ws: Workspace!) {
     self.ws = ws
-    self.source = ws.directory("/", exclude: [
-      ".dagger/pipeline/target",
-      "target",
-      "e2e/node_modules",
-      "e2e/playwright-report",
-      "e2e/test-results",
-      "node_modules",
-    ])
     self
+  }
+
+  """
+  The whole workspace, with build output and browser artifacts
+  stripped: the one tree every check consumes — as this Workspace for
+  the upstream playwright module, or through source as a Directory.
+  """
+  let src: Workspace! {
+    self.ws
+      .withoutDirectory(".dagger/pipeline/target")
+      .withoutDirectory("target")
+      .withoutDirectory("e2e/node_modules")
+      .withoutDirectory("e2e/playwright-report")
+      .withoutDirectory("e2e/test-results")
+      .withoutDirectory("node_modules")
+  }
+
+  """
+  The whole repository, with build output and browser artifacts stripped.
+  """
+  let source: Directory! {
+    self.src.directory("/")
   }
 
   """
@@ -47,7 +56,7 @@ type LeaflogCi {
   """
   let ci: Container! {
     container
-      .from("rust:1-trixie")
+      .from("rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f")
       .withExec(["apt-get", "update"])
       .withExec([
         "apt-get", "install", "-y", "--no-install-recommends",
@@ -226,17 +235,10 @@ type LeaflogCi {
   therefore runs here, where e2eBase is passed explicitly.
   """
   e2e: Void @check {
-    let src = self.ws
-      .withoutDirectory("target")
-      .withoutDirectory(".dagger/pipeline/target")
-      .withoutDirectory("node_modules")
-      .withoutDirectory("e2e/node_modules")
-      .withoutDirectory("e2e/playwright-report")
-      .withoutDirectory("e2e/test-results")
     playwright(baseCtr: self.e2eBase)
-      .project(path: "e2e", ws: src)
-      .tests(ws: src)
-      .test(ws: src)
+      .project(path: "e2e", ws: self.src)
+      .tests(ws: self.src)
+      .test(ws: self.src)
     null
   }
 
