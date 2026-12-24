@@ -335,6 +335,7 @@ pub(crate) async fn merge_index(
     // has no --retry, so ride out a burst here: re-appending is
     // idempotent (the index is content-addressed).
     let mut args: Vec<String> = vec![
+        "crane".into(),
         "index".into(),
         "append".into(),
         "--tag".into(),
