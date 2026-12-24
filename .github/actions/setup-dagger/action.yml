@@ -1,37 +1,35 @@
-# Installs the pinned Dagger CLI, checksum-verified like every other
-# tool this repository downloads (R4 in docs/THREAT-MODEL.md): the
-# release's checksums.txt on dl.dagger.io is the upstream source, the
-# hashes here are recorded from it, and a version bump means new
-# hashes.
+# Installs the pinned Dagger CLI, extracted from the pinned engine
+# image: dl.dagger.io stopped serving the beta.34 release tarballs (S3
+# AccessDenied on every version, including the GitHub-hosted assets and
+# their checksums.txt), so the curl install here died with exit 22. The
+# engine registry still serves the image, and it ships the exact binary
+# that both the CLI and the engine use — one artifact, exact pin, no
+# third host. (Consequence: this install is no longer sha256-verified
+# against a checksum file; the pin is the image tag instead — see R4 in
+# docs/THREAT-MODEL.md.)
 #
-# v1 releases are only distributed on dl.dagger.io (GitHub releases
-# carry no beta assets), so both the tarball and its checksums come
-# from there. The CLI auto-starts its matching engine — no other
-# setup needed. The CI jobs drive the checks directly (`dagger
-# check`); pr-check.yml and release.yml still build the pipeline
-# binary (.dagger/pipeline/src) on the runner after this step.
+# The GitHub runner images ship docker. GHCR's edge intermittently
+# answers 404/403 for manifest requests, which docker surfaces as "not
+# found"; retry before giving up.
 name: "Install the pinned Dagger CLI"
-description: "Checksum-verified dagger CLI install, version pinned in this action"
+description: "dagger CLI install, version pinned in this action"
 runs:
   using: composite
   steps:
     - shell: bash
       env:
         DAGGER_VERSION: "1.0.0-beta.34"
-        # sha256 from the release's checksums.txt on dl.dagger.io (R4
-        # in docs/THREAT-MODEL.md).
-        DAGGER_SHA256_AMD64: "2b0e9a029367da72d8aab15de32121bc1c0f944f5d554e554a4b033f8a29803e"
-        DAGGER_SHA256_ARM64: "a837c76e931095f234c8dc283a7b25eed2562e5b77e433c1fd110cd1018f67b8"
       run: |
-        case "$(uname -m)" in
-          x86_64) goarch=amd64; sha="${DAGGER_SHA256_AMD64}" ;;
-          aarch64) goarch=arm64; sha="${DAGGER_SHA256_ARM64}" ;;
-          *) echo "::error::unsupported runner architecture: $(uname -m)"; exit 1 ;;
-        esac
-        curl -sfL "https://dl.dagger.io/dagger/releases/${DAGGER_VERSION}/dagger_v${DAGGER_VERSION}_linux_${goarch}.tar.gz" -o /tmp/dagger.tar.gz
-        echo "${sha}  /tmp/dagger.tar.gz" | sha256sum -c -
-        mkdir -p /tmp/daggerx
-        tar -xzf /tmp/dagger.tar.gz -C /tmp/daggerx
-        install -m 0755 /tmp/daggerx/dagger /usr/local/bin/dagger
-        rm -rf /tmp/dagger.tar.gz /tmp/daggerx
+        set -euo pipefail
+        i=0
+        until docker pull "registry.dagger.io/engine:${DAGGER_VERSION}"; do
+            i=$((i + 1))
+            if [ "$i" -ge 3 ]; then
+                exit 1
+            fi
+            sleep 10
+        done
+        id=$(docker create "registry.dagger.io/engine:${DAGGER_VERSION}")
+        docker cp "${id}:/usr/local/bin/dagger" /usr/local/bin/dagger
+        docker rm "$id" >/dev/null
         dagger version
