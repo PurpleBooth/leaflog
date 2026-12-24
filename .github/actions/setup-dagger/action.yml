@@ -32,4 +32,13 @@ runs:
         id=$(docker create "registry.dagger.io/engine:${DAGGER_VERSION}")
         docker cp "${id}:/usr/local/bin/dagger" /usr/local/bin/dagger
         docker rm "$id" >/dev/null
+        # The CLI records its engine session under ~/.cache/dagger; a
+        # docker prune or daemon restart between jobs leaves that record
+        # pointing at a container that no longer exists, and the next
+        # run dies with "No such container: dagger-engine-…" trying to
+        # start it (observed on run 51538053050). Clear the record and
+        # any dead engine container so a fresh engine starts from the
+        # binary we just extracted.
+        rm -rf "${HOME}/.cache/dagger"
+        docker ps -aq --filter name=dagger-engine- | xargs -r docker rm -f
         dagger version
