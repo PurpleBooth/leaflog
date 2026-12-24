@@ -30,21 +30,6 @@ fn asset_arch() -> &'static str {
 
 // --- Pinned releases ------------------------------------------------------
 
-const GITLEAKS_VERSION: &str = "8.30.1";
-const GITLEAKS_SHA_AMD64: &str = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb";
-const GITLEAKS_SHA_ARM64: &str = "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080";
-
-const VALE_VERSION: &str = "3.26.0";
-const VALE_SHA_AMD64: &str = "22aa69a556558e4a9dfc63c17030777383d8d3c48dcdfad655fa98e839d666ed";
-const VALE_SHA_ARM64: &str = "3154179f4611140c9af54a8b3bc6a90bc02b73fe6c1f635369604dde0490406d";
-
-const CARGO_DENY_VERSION: &str = "0.20.2";
-// TOFU: Embark ships per-asset checksums only in their release notes API.
-const CARGO_DENY_SHA_AMD64: &str =
-    "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f";
-const CARGO_DENY_SHA_ARM64: &str =
-    "995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d";
-
 const COG_VERSION: &str = "7.0.0";
 // TOFU hash of cocogitto-7.0.0-x86_64-unknown-linux-musl.tar.gz, as the
 // pr-check workflow recorded it; the aarch64-gnu hash was TOFU'd for
@@ -242,50 +227,6 @@ pub(crate) async fn with_raw_tool(
 
 // --- The tool set ---------------------------------------------------------
 
-pub(crate) fn gitleaks() -> Tool {
-    Tool {
-        name: "gitleaks",
-        repo: "gitleaks/gitleaks",
-        version: GITLEAKS_VERSION,
-        tag: TagStyle::VPrefixed,
-        asset: |arch| {
-            let a = if arch == "aarch64" { "arm64" } else { "x64" };
-            format!("gitleaks_{GITLEAKS_VERSION}_linux_{a}.tar.gz")
-        },
-        sha: |arch| sha_of(arch, GITLEAKS_SHA_AMD64, GITLEAKS_SHA_ARM64),
-        archive_binary: |_, _| "gitleaks".into(),
-        dest: "/usr/local/bin/gitleaks",
-    }
-}
-
-pub(crate) fn cargo_deny() -> Tool {
-    Tool {
-        name: "cargo-deny",
-        repo: "EmbarkStudios/cargo-deny",
-        version: CARGO_DENY_VERSION,
-        tag: TagStyle::Plain,
-        asset: |arch| {
-            let triple = if arch == "aarch64" {
-                "aarch64-unknown-linux-musl"
-            } else {
-                "x86_64-unknown-linux-musl"
-            };
-            format!("cargo-deny-{CARGO_DENY_VERSION}-{triple}.tar.gz")
-        },
-        sha: |arch| sha_of(arch, CARGO_DENY_SHA_AMD64, CARGO_DENY_SHA_ARM64),
-        // The archive unpacks to cargo-deny-<version>-<triple>/cargo-deny.
-        archive_binary: |arch, version| {
-            let triple = if arch == "aarch64" {
-                "aarch64-unknown-linux-musl"
-            } else {
-                "x86_64-unknown-linux-musl"
-            };
-            format!("cargo-deny-{version}-{triple}/cargo-deny")
-        },
-        dest: "/usr/local/bin/cargo-deny",
-    }
-}
-
 pub(crate) fn cog() -> Tool {
     Tool {
         name: "cog",
@@ -350,25 +291,6 @@ pub(crate) fn trunk() -> Tool {
         sha: |arch| sha_of(arch, TRUNK_SHA_AMD64, TRUNK_SHA_ARM64),
         archive_binary: |_, _| "trunk".into(),
         dest: "/usr/local/bin/trunk",
-    }
-}
-
-pub(crate) fn vale() -> Tool {
-    Tool {
-        name: "vale",
-        repo: "errata-ai/vale",
-        version: VALE_VERSION,
-        tag: TagStyle::VPrefixed,
-        asset: |arch| {
-            if arch == "aarch64" {
-                format!("vale_{VALE_VERSION}_Linux_arm64.tar.gz")
-            } else {
-                format!("vale_{VALE_VERSION}_Linux_64-bit.tar.gz")
-            }
-        },
-        sha: |arch| sha_of(arch, VALE_SHA_AMD64, VALE_SHA_ARM64),
-        archive_binary: |_, _| "vale".into(),
-        dest: "/usr/local/bin/vale",
     }
 }
 

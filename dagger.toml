@@ -7,9 +7,23 @@ module = "dang-sdk"
 [modules.leaflog-ci]
 # The consumer glue lives in this repo (the modules mono-repo is
 # tools-first — its ADR 0001 keeps consumer modules with the project
-# that uses them). The plain rust passes delegate to the upstream
-# github.com/dagger/rust module, pinned below.
+# that uses them). The plain rust passes delegate to the fleet's
+# github.com/PurpleBooth/dagger/modules/rust module, pinned below;
+# the commit, secret and prose gates delegate to the shared fleet
+# modules pinned beneath it.
 source = ".dagger/modules/leaflog-ci"
+
+[modules.rust]
+source = "github.com/PurpleBooth/dagger/modules/rust@v0.8.0"
+
+[modules.cog]
+source = "github.com/PurpleBooth/dagger/modules/cog@v0.7.0"
+
+[modules.gitleaks]
+source = "github.com/PurpleBooth/dagger/modules/gitleaks@v0.7.0"
+
+[modules.vale]
+source = "github.com/PurpleBooth/dagger/modules/vale@v0.7.0"
 
 [sdks.dang.scopes.".dagger/modules/leaflog-ci"]
 is-module = true
@@ -18,6 +32,3 @@ clients = [
   "github.com/dagger/playwright@v0.3.0",
   "github.com/dagger/alpine@0932cba24652ac50472be094f36680f5a3ced8fa",
 ]
-
-[modules.rust]
-source = "github.com/dagger/rust@4c98a88de6b39502a524d5f1effc4501d69ff799"

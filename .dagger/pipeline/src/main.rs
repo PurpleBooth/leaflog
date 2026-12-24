@@ -1,10 +1,14 @@
 //! Leaflog CI as a Dagger pipeline.
 //!
-//! One Rust binary that connects to a Dagger engine and runs every gate
-//! this repository enforces — the same checks the old justfile recipes
-//! and GitHub Actions jobs ran, expressed as containers instead of
-//! runner scripts. The GitHub workflows are thin triggers that invoke
-//! this binary; the logic lives here.
+//! One Rust binary that connects to a Dagger engine and runs the
+//! gates that need this repository's own machinery — the wasm
+//! toolchain, the trunk frontend build, the e2e stack, the image
+//! build/sign/merge flow and the release pipeline — as containers
+//! instead of runner scripts. The generic tool gates (fmt, clippy,
+//! tests, cargo-deny, cog, gitleaks, vale) live in the shared fleet
+//! modules and are driven by the GitHub workflows; this binary owns
+//! only what is Leaflog-specific. The workflows are thin triggers
+//! that invoke this binary; the logic lives here.
 //!
 //! Toolchain policy: base images pin the toolchain (`rust:1-bookworm`
 //! floats within the major release, which is what made the weekly
@@ -33,35 +37,20 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// cargo fmt --check over the workspace.
-    Fmt,
     /// Wasm-target clippy with `-D warnings`.
     ClippyWasm,
     /// Wasm component test suite (headless browser).
     TestWasm,
     /// Trunk frontend build + dist verification.
     Frontend,
-    /// Gitleaks over the tip commit (the CI gate's per-commit slice;
-    /// full history runs via Secrets).
-    Gitleaks,
     /// Build the e2e stack (frontend + backend + mock Supervisor in
     /// one container) and export it as an OCI tar for main.dang to
     /// import — the official dagger/playwright module runs the suite
     /// against it.
     E2eStack,
-    /// Vale prose lint over markdown and Rust comments.
-    Prose,
-    /// Conventional-commit check over the full history (the local
-    /// `just cog-check` shape of the PR guard's range check).
-    CogCheck,
     /// Regenerate both changelog files into the worktree (cocogitto,
     /// in its own container) — byte-identical to what a release commits.
     Changelog,
-    /// RustSec advisories + licence allowlist (cargo-deny, in its own
-    /// container). Config lives in deny.toml at the repo root.
-    Deny,
-    /// Gitleaks over the full git history (needs a full checkout).
-    Secrets,
     /// Conventional-commit range check + changelog guard (pr-check.yml).
     PrCheck {
         /// The PR's base SHA (github.event.pull_request.base.sha).
@@ -159,17 +148,11 @@ async fn main() -> eyre::Result<()> {
 
 async fn run(client: &Query, command: Command) -> eyre::Result<()> {
     match command {
-        Command::Fmt => gate::fmt(client).await?,
         Command::ClippyWasm => gate::clippy_wasm(client).await?,
         Command::TestWasm => gate::test_wasm(client).await?,
         Command::Frontend => gate::build_frontend(client).await?,
-        Command::Gitleaks => audit::gitleaks(client, audit::History::Tip).await?,
         Command::E2eStack => e2e::e2e_stack(client).await?,
-        Command::Prose => audit::lint_prose(client).await?,
-        Command::CogCheck => audit::cog_check_cmd(client).await?,
         Command::Changelog => audit::regen_changelogs(client).await?,
-        Command::Deny => audit::cargo_deny(client).await?,
-        Command::Secrets => audit::gitleaks(client, audit::History::Full).await?,
         Command::PrCheck { base_sha } => audit::pr_check(client, &base_sha).await?,
         Command::Image { arch, tag } => {
             let digest = image::build_arch(client, &arch, &tag).await?;
@@ -226,7 +209,7 @@ pub(crate) fn source(client: &Query) -> dagger_sdk::Directory {
 /// The Dagger 0.21 engine strips `.git` from host directories and has
 /// no API to include it (host git capture only landed in the 1.0
 /// betas, which ship no checksummed release this repo could pin — R4
-/// in docs/THREAT-MODEL.md). So the binary packs `.git` to a tar on
+/// in docs/THREAT-MODEL.md). The binary therefore packs `.git` to a tar on
 /// the host first (see [`pack_git_history`]), the tar rides along as
 /// a regular file, and each history container unpacks it as its first
 /// layer.

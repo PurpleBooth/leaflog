@@ -39,20 +39,10 @@ async fn rust_src_net(client: &Query) -> eyre::Result<dagger_sdk::Container> {
 
 // --- Gate steps -----------------------------------------------------------
 
-/// `cargo fmt --all --check`.
-pub(crate) async fn fmt(client: &Query) -> eyre::Result<()> {
-    rust_src(client)
-        .await?
-        .with_exec(vec!["cargo", "fmt", "--all", "--check"])
-        .sync()
-        .await?;
-    Ok(())
-}
-
 /// Runs `argv` in the container and surfaces its output on failure. A
 /// failed `with_exec` poisons the container and drops its stdout from
 /// the check tree — which once left CI clippy failures with nothing but
-/// "exit code: 1" to diagnose from. So the exec always exits 0, writing
+/// "exit code: 1" to diagnose from. The exec therefore always exits 0, writing
 /// its real exit code to a file; this function reads both files back
 /// and turns a non-zero code into an eyre error carrying the log.
 async fn logged_exec(
@@ -319,15 +309,15 @@ ln -sfn "../../bin/chrome" "$tools/dl/chromedriver-$cft_arch/chrome"
     Ok(())
 }
 
-/// The full gate, in the old `_ci-impl` order (fast checks first,
-/// slow builds last) — the release flow's internal pre-publish check
-/// (see `release.rs`). CI itself no longer calls this: every step is
-/// its own `dagger check` (see .dagger/modules/leaflog-ci), so the
-/// engine reports each one's status and timing separately. The e2e
-/// check is not part of this aggregate either: it runs through the
-/// official playwright module (`dagger check --playwright`), which
-/// owns the stack service binding, and CI's release job only starts
-/// after that workflow is green.
+/// The release flow's internal pre-publish re-verification (see
+/// `release.rs`), reduced to the gates that still live in this
+/// binary — the wasm toolchain and the frontend build. The generic
+/// tool gates (conventional commits, fmt, secret scan, cargo-deny,
+/// prose) moved to the shared fleet modules and are driven by the
+/// GitHub workflows; the release workflow gates on them through
+/// `needs: ci` before this binary ever runs. The e2e suite is not
+/// part of this aggregate: it runs through the official playwright
+/// module, which owns the stack service binding.
 /// Runs one gate step with a start/ok/fail banner so long runs show
 /// life in `dagger check` and workflow logs.
 pub(crate) async fn step<T, E: Into<eyre::Report>>(
@@ -345,17 +335,8 @@ pub(crate) async fn step<T, E: Into<eyre::Report>>(
 }
 
 pub(crate) async fn gate(client: &Query) -> eyre::Result<()> {
-    step("cog-check", crate::audit::cog_check(client)).await?;
-    step("fmt", fmt(client)).await?;
     step("clippy-wasm", clippy_wasm(client)).await?;
     step("test-wasm", test_wasm(client)).await?;
     step("frontend", build_frontend(client)).await?;
-    step(
-        "gitleaks",
-        crate::audit::gitleaks(client, crate::audit::History::Tip),
-    )
-    .await?;
-    step("cargo-deny", crate::audit::cargo_deny(client)).await?;
-    step("prose", crate::audit::lint_prose(client)).await?;
     Ok(())
 }

@@ -1,21 +1,11 @@
-//! Audit gates: prose lint, secret scan, dependency hygiene,
-//! conventional commits and the PR changelog guard — the old
-//! `lint-prose`, `gitleaks`, `deny`, `cog-check` recipes and the
-//! pr-check.yml workflow, as containers.
+//! Release and PR changelog machinery — the changelog regeneration
+//! the release flow and the pr-check.yml workflow share, as
+//! containers. The generic audit gates (prose lint, secret scan,
+//! dependency hygiene, conventional commits) moved to the shared
+//! fleet modules.
 
-use crate::{source, stack};
+use crate::stack;
 use dagger_sdk::Query;
-
-/// How deep the git history behind a secret scan is. The scan command
-/// is identical either way — the depth is owned by whoever checked out
-/// the source (the thin workflow's `fetch-depth`); this documents
-/// intent: the gate scans the tip commit, the `secrets` command owns
-/// the full history.
-#[derive(Clone, Copy)]
-pub(crate) enum History {
-    Tip,
-    Full,
-}
 
 /// The repository with git plus a pinned binary, for the history-aware
 /// checks.
@@ -33,53 +23,8 @@ async fn repo_tool(
         .sync()
         .await?;
     let installed = stack::with_tool(base, client, tool).await?;
-    // History-aware by definition: cog, gitleaks and the PR guard all
-    // read commits.
+    // History-aware by definition: cog and the PR guard read commits.
     Ok(crate::source_with_git(client, installed))
-}
-
-/// `cog check --ignore-merge-commits` over the full history: merge
-/// commits are skipped because git's default "Merge branch '…'"
-/// message is not conventional and carries no changelog content.
-pub(crate) async fn cog_check(client: &Query) -> eyre::Result<String> {
-    let out = repo_tool(client, stack::cog(), "")
-        .await?
-        .with_exec(vec!["cog", "check", "--ignore-merge-commits"])
-        .stdout()
-        .await?;
-    Ok(out)
-}
-
-/// Gitleaks over the git history (`--redact` so a real finding never
-/// echoes the secret into public logs). A missing binary cannot happen
-/// here — the pinned install either worked or the pipeline never
-/// started — so unlike the old recipe there is no skip path.
-pub(crate) async fn gitleaks(client: &Query, _history: History) -> eyre::Result<()> {
-    repo_tool(client, stack::gitleaks(), "")
-        .await?
-        .with_exec(vec!["gitleaks", "git", "--verbose", "--redact", "."])
-        .sync()
-        .await?;
-    Ok(())
-}
-
-/// RustSec advisories + licence allowlist (config in deny.toml).
-pub(crate) async fn cargo_deny(client: &Query) -> eyre::Result<()> {
-    let caches = crate::cargo_caches(client);
-    let base = crate::gate::rust_src(client).await?;
-    let installed = stack::with_tool(base, client, stack::cargo_deny()).await?;
-    installed
-        .with_mounted_cache("/usr/local/cargo/registry", caches[0].clone())
-        .with_exec(vec![
-            "cargo",
-            "deny",
-            "--workspace",
-            "check",
-            "--hide-inclusion-graph",
-        ])
-        .sync()
-        .await?;
-    Ok(())
 }
 
 /// Regenerates both changelogs from conventional commits — the old
@@ -140,11 +85,6 @@ echo "CHANGELOG.md and leaflog/CHANGELOG.md regenerated for $range"
 /// Standalone conventional-commit check over the full history — the
 /// local `just cog-check` shape of the same gate the PR guard runs.
 /// Prints cocogitto's summary ("No errored commits" on success).
-pub(crate) async fn cog_check_cmd(client: &Query) -> eyre::Result<()> {
-    println!("{}", cog_check(client).await?);
-    Ok(())
-}
-
 /// Regenerates both changelog files into the worktree — the local
 /// `just changelog` shape. Same engine code as the release flow, so
 /// what lands locally is byte-identical to what a release commits.
@@ -165,62 +105,6 @@ pub(crate) async fn regen_changelogs(client: &Query) -> eyre::Result<()> {
     ran.file("/src/leaflog/CHANGELOG.md")
         .export("leaflog/CHANGELOG.md")
         .await?;
-    Ok(())
-}
-
-/// Prose gate: markdown and Rust comments must not contain
-/// LLM-sounding vocabulary or wall-of-text sentences. Changelogs, the
-/// licence and the locale catalogs are not prose and are not linted.
-/// Port of the old `lint-prose` recipe, awk paragraph-joining and all.
-pub(crate) async fn lint_prose(client: &Query) -> eyre::Result<()> {
-    let base = stack::tool_base(client)
-        .with_directory("/src", source(client))
-        .with_workdir("/src");
-    let vale = stack::with_tool(base, client, stack::vale()).await?;
-    // Rust comments: strip //, ///, //! and join consecutive comment
-    // lines into paragraphs so the sentence cap sees sentences wrapped
-    // across lines. Rustdoc headings (# Panics) and list items start
-    // their own paragraph, mirroring how rustdoc renders them; each
-    // paragraph is closed with a period (comment fragments rarely end
-    // with one) and separated by a blank line — vale's text format
-    // runs sentences across paragraphs until it meets real
-    // punctuation. One .txt per source file keeps vale's output
-    // addressing real file names.
-    let script = r#"
-set -euo pipefail
-status=0
-vale README.md AGENTS.md docs leaflog/README.md leaflog/DOCS.md || status=1
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-while IFS= read -r f; do
-    out="$tmp/comments/${f}.txt"
-    mkdir -p "$(dirname "$out")"
-    awk '
-        function flush() {
-            if (buf != "") {
-                if (buf !~ /[.!?:]$/) buf = buf "."
-                print buf; print ""; buf = ""
-            }
-        }
-        /^[[:space:]]*\/\/[!\/]?/ {
-            line = $0
-            sub(/^[[:space:]]*\/\/[!\/]?[[:space:]]?/, "", line)
-            if (line ~ /^[[:space:]]*(#|[[:space:]]*-)[[:space:]]/) {
-                flush()
-                print line "."; print ""   # heading/bullet: own paragraph
-                next
-            }
-            buf = buf (buf == "" ? "" : " ") line
-            next
-        }
-        { flush() }
-        END { flush() }
-    ' "$f" > "$out"
-done < <(find crates -type f -name '*.rs' | sort)
-vale "$tmp/comments" || status=1
-exit "$status"
-"#;
-    vale.with_exec(vec!["bash", "-c", script]).sync().await?;
     Ok(())
 }
 

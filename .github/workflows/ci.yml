@@ -1,17 +1,19 @@
-# Thin trigger for the Dagger checks (.dagger/modules/leaflog-ci):
-# one Rust binary runs every gate this repository enforces, as
-# containers, on whatever engine the Dagger CLI starts. All the logic
-# — pinned tools, caches, scan/sign flows — lives in the pipeline; the
-# workflows own only the trigger shapes (when each job runs) and the
-# runner-side bits a container cannot do (checkout depth, artifact
-# upload, OIDC token permissions).
+# Thin trigger for the Dagger checks: the generic tool gates run in
+# the shared fleet modules (github.com/dagger/rust for fmt/clippy/
+# tests/cargo-deny, the cog module for conventional commits, the
+# gitleaks module for secret scans, the vale module for prose), and
+# the Leaflog-specific gates (wasm toolchain, trunk frontend, e2e
+# npm audit, browser suite) run in this repo's leaflog-ci module
+# (.dagger/modules/leaflog-ci) and pipeline binary
+# (.dagger/pipeline). The workflows own only the trigger shapes (when
+# each job runs) and the runner-side bits a container cannot do
+# (checkout depth, artifact upload, OIDC token permissions).
 #
 # Job names are kept identical to the pre-Dagger workflows so branch
 # protection required checks keep matching. `ci` runs the default
-# check set (fmt, wasm gates, frontend, secrets, deny, prose, cog,
-# e2e-tree npm audit); the `e2e` job runs the browser suite standalone
-# as a faster, isolated signal. The weekly `schedule` keeps the
-# floating base images honest: drift shows up here within days.
+# check set; the `e2e` job runs the browser suite standalone as a
+# faster, isolated signal. The weekly `schedule` keeps the floating
+# base images honest: drift shows up here within days.
 
 name: CI
 
@@ -39,35 +41,45 @@ jobs:
 
       - uses: ./.github/actions/setup-dagger
 
-      # Fast gates share one engine round; the cargo-based gates run
-      # one at a time. Two native cargo runs against the shared target
-      # cache died together around the two-minute mark on every
-      # parallel attempt, while the same checks passed solo — the old
-      # `just ci` ran them sequentially and was green for years, so
-      # CI keeps that discipline and lets the engine own the rest.
+      # Fast, non-cargo gates share one engine round; the cargo-based
+      # gates run one at a time. Two native cargo runs against the
+      # shared target cache died together around the two-minute mark
+      # on every parallel attempt, while the same checks passed solo —
+      # the old `just ci` ran them sequentially and was green for
+      # years, so CI keeps that discipline and lets the engine own
+      # the rest. Gitleaks.scan is the full-history scan: the scan
+      # depth is owned by the checkout (fetch-depth: 0 above), which
+      # is why the old tip-only/full-history pair collapses into one
+      # gate here.
       - name: Fast checks
-        run: dagger check -m leaflog-ci --progress plain fmt prose secrets gitleaks deny cog-check deps-audit
+        run: dagger check LeaflogCi.depsAudit Cog.check Gitleaks.scan --progress plain
+
+      - name: Rust fmt
+        run: dagger check Rust.fmt --progress plain
 
       - name: Clippy (native)
         # Runs the upstream github.com/dagger/rust module directly —
         # dang glue cannot invoke another module's checks (they resolve
         # lazily and never execute), so the check engine is the caller.
-        run: dagger check -m rust --progress plain clippy
+        run: dagger check Rust.clippy --progress plain
 
       - name: Clippy (wasm)
-        run: dagger check -m leaflog-ci --progress plain clippy-wasm
+        run: dagger check LeaflogCi.clippyWasm --progress plain
+
+      - name: cargo-deny
+        run: dagger check Rust.deny --progress plain
 
       - name: Tests (native)
-        # --check=test restricts the rust module to its per-crate test
-        # instances (all four crates); without it the module's clippy,
-        # fmt and lockfile staleness gates would run again here.
-        run: dagger check --rust --check=test --progress plain
+        # The bare name restricts the rust module to its test checks
+        # (the workspace run plus the per-crate instances); without it
+        # the module's fmt, clippy and deny gates would run again here.
+        run: dagger check Rust.test --progress plain
 
       - name: Component tests (wasm)
-        run: dagger check -m leaflog-ci --progress plain test-wasm
+        run: dagger check LeaflogCi.testWasm --progress plain
 
       - name: Frontend build
-        run: dagger check -m leaflog-ci --progress plain frontend
+        run: dagger check LeaflogCi.frontend --progress plain
 
   # Frontend E2E: Playwright against the built dist/, the real
   # backend and the mock Supervisor, on localhost inside one
@@ -85,7 +97,7 @@ jobs:
       - uses: ./.github/actions/setup-dagger
 
       - name: Run the e2e suite
-        run: dagger check -m leaflog-ci --progress plain e2e
+        run: dagger check LeaflogCi.e2e --progress plain
 
   # Prose gate: markdown, Rust comments and UI strings must not
   # contain LLM-sounding vocabulary or wall-of-text sentences. `gate`
@@ -102,25 +114,4 @@ jobs:
       - uses: ./.github/actions/setup-dagger
 
       - name: Run the prose check
-        run: dagger check --check prose --progress plain
-
-  # Full-history secret scan. The repository is public; nothing secret
-  # may ever land in any commit (see docs/THREAT-MODEL.md, supply
-  # chain). The pipeline carries the git history into the engine
-  # itself (packed by the binary, see .dagger/pipeline/src/main.rs) — the
-  # checkout depth here is irrelevant to the scan, but fetch-depth: 0
-  # keeps the packed tar faithful to what the runner verified.
-  secrets:
-    name: gitleaks (full history)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: ./.github/actions/setup-dagger
-
-      - name: Run the secrets check
-        run: dagger check --check secrets --progress plain
+        run: dagger check Vale.md Vale.rustComments --progress plain

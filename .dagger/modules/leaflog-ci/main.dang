@@ -11,7 +11,15 @@ pipeline binary (one module cannot hold two target settings).
 Toolchain, components and the wasm target come from
 rust-toolchain.toml at the workspace root.
 
-Everything consumer-shaped still runs through the repo's pipeline
+The generic tool gates live in the shared fleet modules, driven by the
+workflows: fmt and cargo-deny via github.com/dagger/rust, conventional
+commits via the cog module, secret scans via the gitleaks module (its
+scan depth is owned by the checkout), prose via the vale module. This
+glue keeps only what is genuinely Leaflog-specific: the wasm gates,
+the trunk frontend build, the e2e npm audit, the browser suite and
+the local `dagger start` stack.
+
+The remaining binary-shaped checks run through the repo's pipeline
 binary — built once (cached), each check runs one of its subcommands;
 the binary talks back to this engine session through the
 DAGGER_SESSION_* vars Dagger injects into exec containers.
@@ -71,16 +79,6 @@ type LeaflogCi {
   }
 
   """
-  cargo fmt --check over the workspace.
-  """
-  fmt: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci fmt 2>&1"])
-      .sync
-    null
-  }
-
-  """
   Wasm-target clippy with -D warnings, via the pipeline binary (the
   upstream module takes its target from workspace settings, so only
   one triple per module entry — the wasm pass stays here).
@@ -126,57 +124,6 @@ type LeaflogCi {
   frontend: Void @check {
     ci
       .withExec(["bash", "-c", "./target/release/leaflog-ci frontend 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  Gitleaks over the tip commit (full history runs via the secrets
-  check).
-  """
-  gitleaks: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci gitleaks 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  Vale prose lint over markdown and Rust comments.
-  """
-  prose: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci prose 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  Conventional-commit check over the full history.
-  """
-  cogCheck: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci cog-check 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  Gitleaks over the full git history.
-  """
-  secrets: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci secrets 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  RustSec advisories + licence allowlist (cargo-deny).
-  """
-  deny: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci deny 2>&1"])
       .sync
     null
   }
