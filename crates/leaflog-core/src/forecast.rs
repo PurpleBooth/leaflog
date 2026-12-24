@@ -420,7 +420,7 @@ fn add_vegetative(
     let start = input
         .actuals
         .vegetative_start
-        .map_or_else(|| seedling_end, |pin| pin_start(windows, pin));
+        .map_or(seedling_end, |pin| pin_start(windows, pin));
     match input.photoperiod {
         PhotoperiodType::Photoperiod => {
             let flower = input

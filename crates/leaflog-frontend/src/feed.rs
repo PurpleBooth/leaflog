@@ -182,15 +182,12 @@ pub fn FeedSection(grow_id: String, on_log_feed: Callback<String>) -> impl IntoV
             let slice = get::<TodaySlice>(i18n, &format!("api/grows/{id}/forecast")).await;
             // A missing forecast keeps the section usable without a
             // today marker or phase context.
-            let (today, actual_phase) = slice.map_or_else(
-                |_| (0, None),
-                |slice| {
-                    (
-                        u16::try_from(slice.today_day).unwrap_or(u16::MAX),
-                        Some(actual_plan_phase(slice.phase)),
-                    )
-                },
-            );
+            let (today, actual_phase) = slice.map_or((0, None), |slice| {
+                (
+                    u16::try_from(slice.today_day).unwrap_or(u16::MAX),
+                    Some(actual_plan_phase(slice.phase)),
+                )
+            });
             Ok(FeedLoad {
                 plan,
                 pending,
