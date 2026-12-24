@@ -14,15 +14,17 @@ module = "dang-sdk"
 source = ".dagger/modules/leaflog-ci"
 
 [modules.rust]
-source = "github.com/PurpleBooth/dagger/modules/rust@v0.8.0"
+source = "github.com/PurpleBooth/dagger/modules/rust@v0.8.1"
 
 [modules.rust.settings]
 # The wasm-target clippy pass the pipeline binary used to own
 # (clippy -p leaflog-frontend --target wasm32-unknown-unknown
 # --all-targets -D warnings): one fleet module entry now covers both
-# the native and the cross-target pass.
+# the native and the cross-target pass. The package scope matters:
+# without it the pass compiles the whole workspace on wasm32 and the
+# backend's tokio/mio stack (wasm-unsupported) fails it.
 clippyTargets = ["wasm32-unknown-unknown"]
-clippyTargetPackages = "leaflog-frontend"
+clippyTargetPackages = ["leaflog-frontend"]
 clippyTargetAllTargets = true
 
 [modules.cog]
