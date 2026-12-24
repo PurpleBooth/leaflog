@@ -18,7 +18,7 @@ runs:
   steps:
     - shell: bash
       env:
-        DAGGER_VERSION: "1.0.0-beta.34"
+        DAGGER_VERSION: "v1.0.0-beta.34"
       run: |
         set -euo pipefail
         i=0
