@@ -2,13 +2,14 @@
 # changelog with cocogitto, create a GitHub Release, and publish the
 # multi-arch image. Releases are cut by pushing a v* tag.
 #
-# Thin trigger for the Dagger pipeline (.dagger/pipeline/src/release.rs): the
-# gate, the changelog regen, the version sync across all four
-# manifests, the release commit and the push to main all run inside
-# the pipeline (idempotent up to the commit — a re-run with nothing to
-# bump skips the push cleanly). This file keeps the runner-side pieces
-# a container cannot own: version extraction from the trigger, the
-# GitHub Release object itself, and the reusable workflow calls.
+# Thin trigger for the leaflog-ci Dagger module
+# (.dagger/modules/leaflog-ci release-bump): the changelog regen, the
+# version sync across all four manifests, the release commit and the
+# push to main all run inside the module (idempotent up to the commit —
+# a re-run with nothing to bump skips the push cleanly). This file keeps
+# the runner-side pieces a container cannot own: version extraction from
+# the trigger, the GitHub Release object itself, and the reusable
+# workflow calls.
 #
 # A dispatch re-runs the release for whatever version
 # leaflog/config.yaml declares — a recovery hatch for a broken
@@ -60,18 +61,20 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
-      # The pipeline gates itself, regenerates both changelogs over
-      # root..v<version>, syncs the version files, commits if anything
-      # changed, pushes to main, and leaves cocogitto's verbatim output
-      # in release-body.md.
+      # The module regenerates both changelogs over root..v<version>,
+      # syncs the version files, commits if anything changed, pushes
+      # to main, and prints cocogitto's verbatim output — captured
+      # here as release-body.md.
       - name: Run the release pipeline
         env:
-          # The pipeline commits the changelog sync and pushes to main.
+          # The module commits the changelog sync and pushes to main.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cargo build --release
-          ./target/release/leaflog-ci release "${{ steps.version.outputs.version }}"
-        working-directory: .dagger/pipeline
+          dagger call -m leaflog-ci release-bump \
+            --version "${{ steps.version.outputs.version }}" \
+            --branch main \
+            --gh-token env:GITHUB_TOKEN \
+            --progress plain > release-body.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6

@@ -46,15 +46,17 @@ Every crate root (`lib.rs`/`main.rs`) starts with its `//!` crate doc, then this
 
 ## Commands
 
-Automation lives in a `justfile` — no bash-only scripts.
+Automation lives in Dagger — `dagger.toml` wires the shared fleet
+modules (rust, cog, gitleaks, vale) plus `.dagger/modules/leaflog-ci`
+for the Leaflog-specific gates; no bash-only scripts.
 - `devbox run just dev` — Start a dev server
-- `devbox run just ci` - Tests, lints, etc (runs the Dagger pipeline in `.dagger/pipeline/`; `.github/workflows/` are thin triggers that build `leaflog-ci` and call it)
+- `dagger check` - Tests, lints, etc (the same gates CI runs; `.github/workflows/` are thin triggers that call the Dagger modules)
 - Cutting a release — `docs/RELEASE.md`.
 
 ## Dev environment
 
 - **Devbox** (Nix-based): commit `devbox.json`, `devbox.lock`, `rust-toolchain.toml` (stable ≥ 1.88). `rustup` as a Devbox package; wasm32 target + clippy/rustfmt via init_hook.
-- **GitHub Actions** builds and publishes the multi-arch image, plus a local-build path via Podman. CI (`devbox run just ci` gate: fmt, clippy native + wasm, tests, WASM build) also runs on GitHub Actions.
+- **GitHub Actions** builds and publishes the multi-arch image, plus a local-build path via Podman. CI (the `dagger check` gates: fmt, clippy native + wasm, tests, WASM build) also runs on GitHub Actions.
 
 ## Working agreements
 

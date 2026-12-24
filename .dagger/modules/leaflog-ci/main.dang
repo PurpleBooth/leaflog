@@ -1,33 +1,23 @@
 """
-Leaflog CI glue — consumer-shaped checks, as `dagger check` entries.
-
-The plain rust passes are split: native clippy and the test suites run
-through the upstream github.com/dagger/rust module — per-crate caching,
-content-addressed artifacts, no mutable target/ to drag — invoked by the
-check engine itself (`dagger check -m rust clippy`); a client call to
-another module's check from dang glue resolves lazily and never runs.
-The wasm clippy and the wasm test suite still go through the
-pipeline binary (one module cannot hold two target settings).
-Toolchain, components and the wasm target come from
-rust-toolchain.toml at the workspace root.
+Leaflog CI glue — consumer-shaped checks and release flow, as dang.
 
 The generic tool gates live in the shared fleet modules, driven by the
-workflows: fmt and cargo-deny via github.com/dagger/rust, conventional
-commits via the cog module, secret scans via the gitleaks module (its
-scan depth is owned by the checkout), prose via the vale module. This
-glue keeps only what is genuinely Leaflog-specific: the wasm gates,
-the trunk frontend build, the e2e npm audit, the browser suite and
-the local `dagger start` stack.
+workflows: fmt, native clippy, the wasm-target clippy (via the rust
+module's clippyTargets collection) and cargo-deny through
+github.com/PurpleBooth/dagger/modules/rust, conventional commits through
+the cog module, secret scans through gitleaks, prose through vale.
 
-The remaining binary-shaped checks run through the repo's pipeline
-binary — built once (cached), each check runs one of its subcommands;
-the binary talks back to this engine session through the
-DAGGER_SESSION_* vars Dagger injects into exec containers.
+This glue keeps only what is genuinely Leaflog-specific: the wasm
+browser-test harness, the trunk frontend asset pipeline, the e2e stack,
+the browser suite, the local `dagger start` stack, and the release flow
+(version sync, changelogs, image publish). The old Rust pipeline binary
+(.dagger/pipeline) is gone: everything it owned either moved to a fleet
+module or lives here, so the repo needs no compiled tooling of its own.
 """
 type LeaflogCi {
   """
-  The workspace, kept for the delegated rust checks (they take a
-  Workspace argument; @check members get it only through new).
+  The workspace, kept so @check members can hand the playwright module
+  a Workspace argument (checks take no arguments, so new binds it).
   """
   let ws: Workspace!
 
@@ -37,13 +27,12 @@ type LeaflogCi {
   }
 
   """
-  The whole workspace, with build output and browser artifacts
-  stripped: the one tree every check consumes — as this Workspace for
-  the upstream playwright module, or through source as a Directory.
+  The whole workspace, with build output and browser artifacts stripped:
+  the one tree every check consumes — pass it to the playwright module,
+  or take source for a plain Directory.
   """
   let src: Workspace! {
     self.ws
-      .withoutDirectory(".dagger/pipeline/target")
       .withoutDirectory("target")
       .withoutDirectory("e2e/node_modules")
       .withoutDirectory("e2e/playwright-report")
@@ -59,10 +48,14 @@ type LeaflogCi {
   }
 
   """
-  Rust toolchain with the pipeline binary built. Shared (cached) by
-  every binary check.
+  Rust toolchain the bespoke gates run on, digest-pinned to the
+  multi-arch manifest (trixie: the pinned wasm-bindgen prebuilts link
+  a newer glibc than bookworm ships). Cargo caches reuse the fleet rust
+  module's volumes so every consumer shares warm layers; the target
+  cache mounts outside /src so directory("/src") stays pure source,
+  exactly like the fleet module does.
   """
-  let ci: Container! {
+  let rustBase: Container! {
     container
       .from("rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f")
       .withExec(["apt-get", "update"])
@@ -70,35 +63,262 @@ type LeaflogCi {
         "apt-get", "install", "-y", "--no-install-recommends",
         "git", "curl", "unzip", "ca-certificates",
       ])
-      .withMountedCache("/usr/local/cargo/registry", cacheVolume("cargo-registry"))
-      .withMountedCache("/usr/local/cargo/git", cacheVolume("cargo-git"))
-      .withMountedCache("/src/.dagger/pipeline/target", cacheVolume("cargo-target"))
+      .withExec(["rustup", "target", "add", "wasm32-unknown-unknown"])
+      .withEnvVariable("CARGO_TERM_COLOR", "always")
+      .withEnvVariable("CARGO_NET_RETRY", "5")
+      .withMountedCache("/usr/local/cargo/registry", cacheVolume("rust-cargo-registry"))
+      .withMountedCache("/usr/local/cargo/git", cacheVolume("rust-cargo-git"))
+      .withMountedCache("/target", cacheVolume("rust-cargo-target"))
       .withDirectory("/src", source)
-      .withWorkdir("/src/.dagger/pipeline")
-      .withExec(["cargo", "build", "--release"])
+      .withWorkdir("/src")
+      .withEnvVariable("CARGO_TARGET_DIR", "/target")
   }
 
   """
-  Wasm-target clippy with -D warnings, via the pipeline binary (the
-  upstream module takes its target from workspace settings, so only
-  one triple per module entry — the wasm pass stays here).
+  debian-slim with the network tools the pinned installers need.
   """
-  clippyWasm: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci clippy-wasm 2>&1"])
-      .sync
-    null
+  let toolBase: Container! {
+    container
+      .from("debian:bookworm-slim")
+      .withExec([
+        "bash", "-c",
+        "apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*",
+      ])
   }
 
   """
-  Wasm-component test suite, via the pipeline binary (same reason as
-  clippyWasm: one target setting per module entry).
+  Downloads a pinned GitHub-release asset for the running engine's
+  architecture (selected at runtime with uname -m), verifies its
+  sha256, and installs the named archive member to dest. urlArm/urlAmd
+  are full asset URLs; the archive members are paths inside the tar.
+  """
+  pinnedTool(base: Container!, urlArm: String!, urlAmd: String!, shaArm: String!, shaAmd: String!, archiveBinaryArm: String!, archiveBinaryAmd: String!, dest: String!): Container! {
+    base.withExec(["bash", "-c", ```sh
+set -euxo pipefail
+case "$(uname -m)" in
+  aarch64) asset_url="${urlArm}"; want="${shaArm}"; bin="${archiveBinaryArm}" ;;
+  *) asset_url="${urlAmd}"; want="${shaAmd}"; bin="${archiveBinaryAmd}" ;;
+esac
+curl -sfL --retry 3 --retry-all-errors "$asset_url" -o /tmp/tool.asset
+echo "$want  /tmp/tool.asset" | sha256sum -c -
+mkdir -p /tmp/toolx
+tar -xzf /tmp/tool.asset -C /tmp/toolx
+install -m 0755 "/tmp/toolx/$bin" "${dest}"
+rm -rf /tmp/tool.asset /tmp/toolx
+```])
+  }
+
+  """
+  The rust toolchain with the pinned trunk release added — the
+  frontend build's base.
+  """
+  let trunkBase: Container! {
+    let installed = self.pinnedTool(
+      base: self.toolBase,
+      urlArm: "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-aarch64-unknown-linux-gnu.tar.gz",
+      urlAmd: "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz",
+      shaArm: "b1d8e60e454f7fc182d9a4d95d1506ffbae947d8ba90f8f6f02da93b60f980f9",
+      shaAmd: "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b",
+      archiveBinaryArm: "trunk",
+      archiveBinaryAmd: "trunk",
+      dest: "/usr/local/bin/trunk",
+    )
+    self.rustBase.withFile("/usr/local/bin/trunk", installed.file("/usr/local/bin/trunk"))
+  }
+
+  """
+  Rust toolchain with the pinned cocogitto release — changelog runs
+  and the conventional-commit guard. cog 7.0.0 has no arm musl asset,
+  so arm uses the gnu build; both archives nest the binary in a
+  triple-named directory.
+  """
+  let cogBase: Container! {
+    let installed = self.pinnedTool(
+      base: self.toolBase,
+      urlArm: "https://github.com/cocogitto/cocogitto/releases/download/7.0.0/cocogitto-7.0.0-aarch64-unknown-linux-gnu.tar.gz",
+      urlAmd: "https://github.com/cocogitto/cocogitto/releases/download/7.0.0/cocogitto-7.0.0-x86_64-unknown-linux-musl.tar.gz",
+      shaArm: "379949f50c4f8245ef9532913e83f351c048b55e40ebd52ed8a850642c07a753",
+      shaAmd: "e03938ff2c4c86d71c00c0f3284dbbe95c5ca76fe34a51f33e945c23010d59bb",
+      archiveBinaryArm: "aarch64-unknown-linux-gnu/cog",
+      archiveBinaryAmd: "x86_64-unknown-linux-musl/cog",
+      dest: "/usr/local/bin/cog",
+    )
+    self.rustBase.withFile("/usr/local/bin/cog", installed.file("/usr/local/bin/cog"))
+  }
+
+  """
+  Rust toolchain with pinned cosign — image signing and verification
+  for the release flow.
+  """
+  let cosignBase: Container! {
+    let installed = self.pinnedTool(
+      base: self.toolBase,
+      urlArm: "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64",
+      urlAmd: "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64",
+      shaArm: "bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334",
+      shaAmd: "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
+      archiveBinaryArm: "cosign-linux-arm64",
+      archiveBinaryAmd: "cosign-linux-amd64",
+      dest: "/usr/local/bin/cosign",
+    )
+    self.toolBase.withFile("/usr/local/bin/cosign", installed.file("/usr/local/bin/cosign"))
+  }
+
+  """
+  The identity cosign pins in signing certificates: this repo's image
+  workflow. The verify step checks identity@ref, where ref is the
+  GitHub ref the workflow ran for (GITHUB_REF on the runner).
+  """
+  let cosignIdentity: String! {
+    "https://github.com/PurpleBooth/leaflog/.github/workflows/image.yml"
+  }
+
+  """
+  ghcr.io, where release images publish.
+  """
+  let ghcr: String! {
+    "ghcr.io/purplebooth/leaflog"
+  }
+
+  """
+  Wasm-component browser test suite: pinned wasm-bindgen test runner
+  and Chrome-for-testing, the old pipeline's harness verbatim. Tools
+  cache inside the workspace at wasm-test-tools/ (also what keeps
+  re-download storms away on cold runners).
   """
   testWasm: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci test-wasm 2>&1"])
+    let withTools = rustBase.withExec(["bash", "-c", ```sh
+set -euxo pipefail
+# Headless Chrome's shared-library deps on trixie (playwright's
+# image used to bring these; this container carries its own).
+apt-get update
+apt-get install -y --no-install-recommends \
+  libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+  libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+  libgbm1 libasound2 libpango-1.0-0 libcairo2 libx11-6 libxcb1 \
+  libxext6 libxi6 libxtst6 libglib2.0-0 fonts-liberation
+rm -rf /var/lib/apt/lists/*
+mkdir -p wasm-test-tools/bin wasm-test-tools/driver
+case "$(uname -m)" in
+  aarch64)
+    bindgen_asset=wasm-bindgen-0.2.130-aarch64-unknown-linux-gnu.tar.gz
+    bindgen_sha=cc8dd8e90aa9111758168d30c63a14b7f0276997d9d60d3e160a1fb5e7d3b919
+    cft_base=https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux-arm64
+    chrome_asset=chrome-linux-arm64.zip
+    chrome_sha=f811b64a50cbc73f94fda7b3f3b3bf62be5d9409b3207e6ead9b61e6706afffe
+    chrome_dir=chrome-linux-arm64
+    driver_asset=chromedriver-linux-arm64.zip
+    driver_sha=cbb268390b87b79ad8543364bbf5cc851b1403a2ce76c2636dfc2fbe8e196b7d
+    driver_dir=chromedriver-linux-arm64
+    ;;
+  *)
+    bindgen_asset=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
+    bindgen_sha=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+    cft_base=https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux64
+    chrome_asset=chrome-linux64.zip
+    chrome_sha=dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
+    chrome_dir=chrome-linux64
+    driver_asset=chromedriver-linux64.zip
+    driver_sha=d20e70d69d68c5c983e2526452ed0779fd65dc4ade5d6741f1bb3d0d82754d3a
+    driver_dir=chromedriver-linux64
+    ;;
+esac
+curl -sfL --retry 3 --retry-all-errors \
+  "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.130/$bindgen_asset" \
+  -o /tmp/bindgen.asset
+echo "$bindgen_sha  /tmp/bindgen.asset" | sha256sum -c -
+tar -xzf /tmp/bindgen.asset -C wasm-test-tools/bin --strip-components=1
+curl -sfL --retry 3 --retry-all-errors "$cft_base/$chrome_asset" -o /tmp/chrome.zip
+echo "$chrome_sha  /tmp/chrome.zip" | sha256sum -c -
+unzip -q /tmp/chrome.zip -d wasm-test-tools
+# Quoted heredoc would bake "$chrome_dir" in literally; printf bakes
+# the resolved path while keeping "$@" for the wrapper's own args.
+printf '#!/bin/sh\nexec /src/wasm-test-tools/%s/chrome --no-sandbox --disable-dev-shm-usage --disable-gpu "$@"\n' "$chrome_dir" > wasm-test-tools/bin/google-chrome
+chmod +x wasm-test-tools/bin/google-chrome
+ln -sf "/src/wasm-test-tools/$chrome_dir/chrome" /usr/local/bin/google-chrome
+curl -sfL --retry 3 --retry-all-errors "$cft_base/$driver_asset" -o /tmp/driver.zip
+echo "$driver_sha  /tmp/driver.zip" | sha256sum -c -
+unzip -q /tmp/driver.zip -d wasm-test-tools/driver
+chmod +x "wasm-test-tools/driver/$driver_dir/chromedriver"
+rm -f /tmp/bindgen.asset /tmp/chrome.zip /tmp/driver.zip
+```])
+    # The tools land in arch-specific directories (chrome-linux64 vs
+    # chrome-linux-arm64), so the test run resolves them at runtime:
+    # PATH prepends both tool dirs on top of the image's default PATH
+    # (which carries /usr/local/cargo/bin — overwriting PATH wholesale
+    # here is what "command not found: cargo" looked like), and the
+    # chromedriver path is discovered rather than hardcoded.
+    withTools
+      .withExec([
+        "bash", "-c",
+        ```sh
+set -euxo pipefail
+driver="$(pwd)/$(ls wasm-test-tools/driver/chromedriver-*/chromedriver)"
+export PATH="/src/wasm-test-tools/bin:/src/wasm-test-tools/driver/$(basename "$(dirname "$driver")"):$PATH"
+# Absolute: cargo test launches the runner from the package directory
+# (crates/leaflog-frontend), so a relative CHROMEDRIVER would resolve
+# against the wrong cwd and the suite dies before printing a word.
+export CHROMEDRIVER="$driver"
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+cargo test -p leaflog-frontend --target wasm32-unknown-unknown
+```,
+      ])
       .sync
     null
+  }
+
+  """
+  Trunk frontend build + dist verification: ECharts bundle (with its
+  own npm audit gate), pinned daisyUI, trunk release build, then the
+  dist verifier.
+  """
+  frontend: Void @check {
+    self.frontendTree.sync
+    null
+  }
+
+  """
+  The full frontend asset pipeline as a container: charts built,
+  daisyUI in place, trunk dist built and verified. frontend checks
+  it; stackOut takes the dist from here.
+  """
+  let frontendTree: Container! {
+    let charts = container
+      .from("node:24-bookworm")
+      .withDirectory("/src", source)
+      .withWorkdir("/src/crates/leaflog-frontend/charts")
+      .withMountedCache("/src/crates/leaflog-frontend/charts/node_modules", cacheVolume("leaflog-echarts-node_modules"))
+      .withExec([
+        "bash", "-c",
+        "npm ci && npm audit --audit-level=moderate && node build.mjs && node verify.mjs",
+      ])
+    let withDaisy = trunkBase
+      .withDirectory("/src", charts.directory("/src"))
+      .withWorkdir("/src")
+      .withExec(["bash", "-c", ```sh
+set -euxo pipefail
+dir=crates/leaflog-frontend/tailwind
+mkdir -p "$dir"
+base="https://github.com/saadeghi/daisyui/releases/download/v5.7.50"
+curl -sfL --retry 3 --retry-all-errors -o "$dir/.daisyui.mjs.tmp" "$base/daisyui.mjs"
+curl -sfL --retry 3 --retry-all-errors -o "$dir/.daisyui-theme.mjs.tmp" "$base/daisyui-theme.mjs"
+echo "d69de07c7463bb1f41548e2688f88ee105cdadf9779fce5b3c47b3bfaa6be472  $dir/.daisyui.mjs.tmp" | sha256sum -c - >/dev/null
+echo "e48a35d8326d650181ca600560e8520cf6b44cf9242bbd9d45825607e641f251  $dir/.daisyui-theme.mjs.tmp" | sha256sum -c - >/dev/null
+mv "$dir/.daisyui.mjs.tmp" "$dir/daisyui.mjs"
+mv "$dir/.daisyui-theme.mjs.tmp" "$dir/daisyui-theme.mjs"
+echo "daisyUI v5.7.50 bundles ready (sha256 verified)"
+```])
+      .withExec([
+        "bash", "-c",
+        "cd crates/leaflog-frontend && trunk build --release",
+      ])
+    # The verifier is a node script; run it where node lives, over the
+    # freshly built dist, exactly like `node charts/verify.mjs dist`.
+    container
+      .from("node:24-bookworm")
+      .withDirectory("/src", withDaisy.directory("/src"))
+      .withWorkdir("/src/crates/leaflog-frontend")
+      .withExec(["node", "charts/verify.mjs", "dist"])
   }
 
   """
@@ -119,41 +339,18 @@ type LeaflogCi {
   }
 
   """
-  Trunk frontend build + dist verification.
+  Stack artifacts (binaries + frontend dist): debug builds of mock-ha
+  and the backend plus the trunk dist. Shared by e2eBase and start.
   """
-  frontend: Void @check {
-    ci
-      .withExec(["bash", "-c", "./target/release/leaflog-ci frontend 2>&1"])
-      .sync
-    null
-  }
-
-  """
-  SPDX SBOM for a pushed image reference — the scan half of the image
-  pipeline's SBOM attestation, run through github.com/dagger/alpine
-  (community-repo syft, resolved per branch; no third-party image tag
-  to rot). image.yml exports the result and hands it to the binary's
-  attest-arch subcommand, which attaches it as a cosign spdxjson
-  attestation.
-  """
-  syftScan(imageRef: String!): File! {
-    alpine(packages: ["syft"])
-      .container
-      .withExec(["syft", imageRef, "-o", "spdx-json=/sbom.spdx.json"])
-      .file("/sbom.spdx.json")
-  }
-
-  """
-  Stack artifacts (binaries + frontend dist) built by the pipeline
-  binary's e2e-stack subcommand. Shared by e2eBase and start.
-  """
-  stackOut: Directory! {
-    ci
+  let stackOut: Directory! {
+    let build = rustBase
+      .withDirectory("/src", frontendTree.directory("/src"))
       .withExec([
         "bash", "-c",
-        "mkdir -p /stackout && ./target/release/leaflog-ci e2e-stack 2>&1",
+        "cargo build -p mock-ha -p leaflog-backend --no-default-features 2>&1 && mkdir -p /stackout && cp /target/debug/mock-ha /target/debug/leaflog-backend /stackout/",
       ])
-      .directory("/stackout")
+      .withDirectory("/stackout/dist", frontendTree.directory("/src/crates/leaflog-frontend/dist"))
+    build.directory("/stackout")
   }
 
   """
@@ -178,8 +375,8 @@ type LeaflogCi {
   settings wiring silently resolves to the default image (verified:
   `dagger call -m playwright base-ctr` is null even with the table
   present), so the per-file PlaywrightTestFile.test instances boot a
-  browser image without the stack and die in their webServer. The suite
-  therefore runs here, where e2eBase is passed explicitly.
+  browser image without the stack and die in their webServer. The
+  suite therefore runs here, where e2eBase is passed explicitly.
   """
   e2e: Void @check {
     playwright(baseCtr: self.e2eBase)
@@ -209,5 +406,290 @@ type LeaflogCi {
       .withDefaultArgs(["bash", "-c", "/app/e2e/stack.sh"])
       .withExposedPort(8199)
       .asService()
+  }
+
+  """
+  PR validation: the changelogs, when the PR touches them, must be
+  regenerated output, the HA-facing one must keep sliceable version
+  headings, and every PR commit must be conventional. Port of
+  pr-check.yml; baseSha is github.event.pull_request.base.sha.
+  """
+  prCheck(baseSha: String!): Void {
+    let repo = self.cogBase
+      .withExec([
+        "bash", "-c",
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 && git config --global --add safe.directory /src",
+      ])
+    # Guard 1: a clean regeneration. Only inspected when the PR
+    # touches either file; any residue after regenerating is a hand
+    # edit — both files are generated at release time.
+    let guardOne = repo.withExec(["bash", "-c", ```sh
+set -euo pipefail
+git config --global --add safe.directory /src
+if git diff --name-only "${baseSha}...HEAD" -- CHANGELOG.md leaflog/CHANGELOG.md | grep -q .; then
+    root_commit="$(git rev-list --max-parents=0 HEAD | tail -1)"
+    latest_tag="$(git describe --tags --abbrev=0)"
+    body="$(mktemp)"
+    trap 'rm -f "$body"' EXIT
+    cog changelog "$root_commit..$latest_tag" > "$body"
+    {
+        printf '# Changelog\nAll notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.\n\n- - -\n'
+        cat "$body"
+        printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
+    } > CHANGELOG.md
+    {
+        printf '# Changelog\nAll notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.\n\n- - -\n'
+        sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+) - ([0-9]{4}-[0-9]{2}-[0-9]{2})$/## \1\n\n_Released \2._\n/' "$body"
+        printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
+    } > leaflog/CHANGELOG.md
+    if ! git diff --exit-code -- CHANGELOG.md leaflog/CHANGELOG.md; then
+        echo "::error::CHANGELOG.md or leaflog/CHANGELOG.md differs from regeneration output. Both files are generated at release time — never edit them."
+        exit 1
+    fi
+fi
+```]).sync
+    # Guard 2: HA's release-notes slicing. Home Assistant serves
+    # leaflog/CHANGELOG.md verbatim and slices on headings that are
+    # exactly "## <version>" (hassio update.py, async_release_notes);
+    # checked on every PR so a cocogitto template change cannot
+    # silently undo the heading rewrite above.
+    let guardTwo = repo.withExec(["bash", "-c", ```sh
+cat > /tmp/guard.py <<'PYEOF'
+import pathlib
+import re
+
+text = pathlib.Path("leaflog/CHANGELOG.md").read_text()
+config = pathlib.Path("leaflog/config.yaml").read_text()
+version = re.search(r'^version: "(.+)"$', config, re.M).group(1)
+
+headings = re.findall(r"^## (.+)$", text, re.M)
+bad = [h for h in headings if not re.fullmatch(r"\d+\.\d+\.\d+", h)]
+assert bad == [], f"non-bare version headings (Home Assistant cannot slice): {bad}"
+assert headings[0] == version, f"top heading {headings[0]!r} != config.yaml version {version!r}"
+
+i = headings.index(version)
+installed = headings[i + 1] if i + 1 < len(headings) else None
+if installed is not None:
+    pattern = re.compile(
+        rf"^#* {re.escape(version)}\n"
+        rf"(?:^(?!#* {re.escape(installed)}).*\n)*",
+        re.MULTILINE,
+    )
+    match = pattern.search(text)
+    assert match, "HA release-notes regex matched nothing"
+    assert f"## {installed}" not in match.group(0), "slice bled past the incoming version's section"
+
+print(f"changelog headings OK (top: ## {version})")
+PYEOF
+python3 /tmp/guard.py
+```]).sync
+    # Every commit the PR adds, checked by range: on a pull_request
+    # event HEAD is GitHub's merge commit, whose first parent is the
+    # base branch tip, so base..HEAD holds exactly the PR's commits
+    # plus that merge commit (ignored). cog takes a rev range; it has
+    # no branch flag.
+    let guardThree = repo.withExec([
+        "cog", "check", "--ignore-merge-commits", "${baseSha}..HEAD",
+    ]).sync
+    null
+  }
+
+  """
+  Regenerates both changelogs over range inside container — cog
+  changelog over conventional commits, the root template for
+  CHANGELOG.md and the HA heading rewrite for leaflog/CHANGELOG.md.
+  Leaves cocogitto's verbatim body at /release-body.md for the
+  caller. RANGE=root..v<version> in the release flow so a dispatch
+  re-run never picks up commits newer than the tag; default is
+  root..latest-tag.
+  """
+  changelogContainer(container: Container!, range: String!): Container! {
+    container.withExec(["bash", "-c", ```sh
+set -euo pipefail
+git config --global --add safe.directory /src
+root_commit="$(git rev-list --max-parents=0 HEAD | tail -1)"
+if [ -n "$RANGE" ]; then
+    range="$RANGE"
+else
+    latest_tag="$(git describe --tags --abbrev=0)"
+    range="$root_commit..$latest_tag"
+fi
+body="$(mktemp)"
+trap 'rm -f "$body"' EXIT
+cog changelog "$range" > "$body"
+{
+    printf '# Changelog\nAll notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.\n\n- - -\n'
+    cat "$body"
+    printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
+} > CHANGELOG.md
+{
+    printf '# Changelog\nAll notable changes to the Leaflog Home Assistant app. Version headings are exactly `## <version>` — Home Assistant slices release notes on them. Generated file; never edit by hand.\n\n- - -\n'
+    sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+) - ([0-9]{4}-[0-9]{2}-[0-9]{2})$/## \1\n\n_Released \2._\n/' "$body"
+    printf '\n- - -\n\nChangelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).'
+} > leaflog/CHANGELOG.md
+cp "$body" /release-body.md
+echo "CHANGELOG.md and leaflog/CHANGELOG.md regenerated for $range"
+```])
+  }
+
+  """
+  The release prep: changelog regen, version sync across the four
+  manifests, the release commit, the push to branch. Returns the
+  cocogitto changelog body for the workflow's `gh release create`.
+  The HTTP call stays in the workflow so a failed release page never
+  leaves the repo half-published without an obvious retry path —
+  re-running the workflow re-runs this, which is idempotent up to
+  the commit (already-committed bumps produce an empty diff and are
+  skipped). The CI gates are the workflow's needs:, not this call.
+  version is the bare version (1.2.3), not the tag.
+  """
+  releaseBump(version: String!, branch: String!, ghToken: Secret!): String! {
+    let repo = self.cogBase
+      .withExec([
+        "bash", "-c",
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends python3",
+      ])
+    let changed = self.changelogContainer(
+      container: repo,
+      range: "root..v${version}",
+    )
+    let bumped = changed
+      .withSecretVariable("GITHUB_TOKEN", ghToken)
+      .withEnvVariable("VERSION", version)
+      .withEnvVariable("GIT_NAME", "github-actions[bot]")
+      .withEnvVariable("GIT_EMAIL", "github-actions[bot]@users.noreply.github.com")
+      .withEnvVariable("BRANCH", branch)
+      .withExec(["bash", "-c", ```sh
+set -euxo pipefail
+git config --global --add safe.directory /src
+sed -i "s/^version: .*/version: \"$VERSION\"/" leaflog/config.yaml
+sed -i "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
+python3 - "$VERSION" <<'PY'
+import json, sys
+
+path = "custom_components/leaflog/manifest.json"
+with open(path) as handle:
+    manifest = json.load(handle)
+manifest["version"] = sys.argv[1]
+with open(path, "w") as handle:
+    json.dump(manifest, handle, indent=2)
+    handle.write("\n")
+PY
+cargo update --workspace
+git config user.name "$GIT_NAME"
+git config user.email "$GIT_EMAIL"
+git add leaflog/config.yaml Cargo.toml Cargo.lock custom_components/ CHANGELOG.md leaflog/CHANGELOG.md
+if ! git diff --cached --quiet; then
+    git commit -m "chore(release): bump version to $VERSION"
+    git push "https://x-access-token:$GITHUB_TOKEN@github.com/PurpleBooth/leaflog.git" "HEAD:refs/heads/$BRANCH"
+else
+    echo "release: version bump already committed — nothing to push"
+fi
+```])
+      .sync
+    changed.file("/release-body.md").contents
+  }
+
+  """
+  Just the changelog text for an existing tag — the recovery path
+  when only the Release page needs regenerating.
+  """
+  releaseNotes(tag: String!): String! {
+    let repo = self.cogBase
+      .withDirectory("/src", source)
+      .withWorkdir("/src")
+    let notes = repo.withExec(["bash", "-c", ```sh
+set -euo pipefail
+git config --global --add safe.directory /src
+root=$(git rev-list --max-parents=0 HEAD | tail -1)
+cog changelog --template default "$root..${tag}"
+```])
+    notes.stdout
+  }
+
+  """
+  Builds, publishes, scans, attests and signs the multi-arch image
+  for one architecture, and verifies the signature. arch is amd64 or
+  aarch64 (the GitHub runner arch the Dockerfile cross-builds via
+  TARGETARCH); ref is the GitHub ref the workflow runs for — the
+  cosign identity pins it. Returns the pushed ref. The syft SBOM is
+  generated in-pipeline (no runner file hop): the old export-then-
+  attest split collapses into this one call.
+  """
+  publishArch(arch: String!, tag: String!, ref: String!, oidcUrl: String!, oidcToken: Secret!, ghToken: Secret!): String! {
+    if (arch != "amd64" and arch != "aarch64") {
+      raise "arch must be amd64 or aarch64, got ${arch}"
+    }
+    let image = source.dockerBuild(
+      dockerfile: "leaflog/Dockerfile",
+      buildArgs: [
+        {{name: "TARGETARCH", value: arch}},
+        {{name: "BUILD_VERSION", value: tag}},
+      ],
+    )
+    let published = image
+      .withRegistryAuth("ghcr.io", "purplebooth", ghToken)
+      .publish("${ghcr}-${arch}:${tag}")
+    let trivyPlatform = if (arch == "aarch64") { "linux/arm64" } else { "linux/amd64" }
+    container
+      .from("aquasec/trivy:0.76.2")
+      .withFile("/src/.trivyignore", source.file(".trivyignore"))
+      .withEnvVariable("TRIVY_PLATFORM", trivyPlatform)
+      .withMountedCache("/var/lib/trivy", cacheVolume("leaflog-trivy-db"))
+      .withExec([
+        "trivy", "image",
+        "--scanners", "vuln",
+        "--severity", "HIGH,CRITICAL",
+        "--ignore-unfixed",
+        "--ignorefile", "/src/.trivyignore",
+        "--exit-code", "1",
+        published,
+      ])
+      .sync
+    let sbom = alpine(packages: ["syft"])
+      .container
+      .withExec(["syft", published, "-o", "spdx-json=/sbom.spdx.json"])
+      .file("/sbom.spdx.json")
+    let signer = cosignBase
+      .withSecretVariable("ACTIONS_ID_TOKEN_REQUEST_TOKEN", oidcToken)
+      .withEnvVariable("ACTIONS_ID_TOKEN_REQUEST_URL", oidcUrl)
+      .withSecretVariable("GITHUB_TOKEN", ghToken)
+      .withFile("/sbom.spdx.json", sbom)
+      .withExec(["bash", "-c", ```sh
+set -euxo pipefail
+mkdir -p /root/.docker
+printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$(printf 'purplebooth:%s' "$GITHUB_TOKEN" | base64 -w0)" > /root/.docker/config.json
+cosign attest --yes --type spdxjson --predicate /sbom.spdx.json "${published}"
+cosign sign --yes "${published}"
+cosign verify --certificate-identity "${cosignIdentity}@${ref}" --certificate-oidc-issuer https://token.actions.githubusercontent.com "${published}"
+```])
+    signer.sync
+    published
+  }
+
+  """
+  Merges the per-arch image manifests into the release tag, then
+  signs and verifies recursively (signatures cover both child
+  manifests). amdRef/armRef are the publishArch return values.
+  """
+  mergeIndex(amdRef: String!, armRef: String!, tag: String!, ref: String!, oidcUrl: String!, oidcToken: Secret!, ghToken: Secret!): String! {
+    let amd = container.from(amdRef)
+    let arm = container.from(armRef)
+    let published = amd
+      .withRegistryAuth("ghcr.io", "purplebooth", ghToken)
+      .publish("${ghcr}:${tag}", platformVariants: [arm])
+    let signer = cosignBase
+      .withSecretVariable("ACTIONS_ID_TOKEN_REQUEST_TOKEN", oidcToken)
+      .withEnvVariable("ACTIONS_ID_TOKEN_REQUEST_URL", oidcUrl)
+      .withSecretVariable("GITHUB_TOKEN", ghToken)
+      .withExec(["bash", "-c", ```sh
+set -euxo pipefail
+mkdir -p /root/.docker
+printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$(printf 'purplebooth:%s' "$GITHUB_TOKEN" | base64 -w0)" > /root/.docker/config.json
+cosign sign --yes --recursive "${published}"
+cosign verify --certificate-identity "${cosignIdentity}@${ref}" --certificate-oidc-issuer https://token.actions.githubusercontent.com "${published}"
+```])
+    signer.sync
+    published
   }
 }

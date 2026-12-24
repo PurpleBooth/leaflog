@@ -42,7 +42,9 @@ sidebar. Backend and frontend are both written in Rust.
 ```sh
 devbox shell   # enters the pinned toolchain environment
 just dev       # backend + mock Home Assistant + frontend, simulated ingress
-just ci        # the Dagger pipeline gates CI runs — same thing, locally
+dagger check   # the gates CI runs — fmt, clippy (native + wasm), tests,
+               # deps, secrets, commits, prose, frontend, E2E — same thing,
+               # locally
 dagger start   # the app in one container, forwarded to http://localhost:8199
 ```
 

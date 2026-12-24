@@ -1,15 +1,15 @@
 # Cutting a release
 
-The pipeline is tag-driven: pushing a `v*` tag runs the Release
-workflow (`.github/workflows/release.yml`). That workflow first runs
-the CI workflow, then the release step of the Dagger pipeline (the
-`leaflog-ci` binary in `.dagger/pipeline/`). The pipeline gates the tree,
+The flow is tag-driven: pushing a `v*` tag runs the Release workflow
+(`.github/workflows/release.yml`). That workflow first runs the CI
+workflow, then calls the leaflog-ci Dagger module's `release-bump`
+(`dagger call -m leaflog-ci release-bump`). The module gates the tree,
 regenerates both changelogs, syncs the version files, commits, pushes
-`main`, and leaves the release body at the repo root for the workflow
-to publish. The authoritative statements of that flow are the header
-comment on `release.yml`, the `release` step in `.dagger/pipeline/src/release.rs`,
-and the `changelog` recipe in the `justfile`. This page is the runbook
-form of the same facts.
+`main`, and prints the release body for the workflow to publish. The
+authoritative statements of that flow are the header comment on
+`release.yml` and the `release-bump` member of
+`.dagger/modules/leaflog-ci/main.dang`. This page is the runbook form
+of the same facts.
 
 ## Steps
 
@@ -22,21 +22,21 @@ form of the same facts.
 2. Tag that version commit: `git tag -a vX.Y.Z -m "Leaflog X.Y.Z"`.
    The tag is annotated and signed (`tag.gpgsign` is on).
 3. Push `main` and the tag. That push is the release; everything after
-   it is the pipeline working.
+   it is the workflow working.
 
-## What the pipeline owns
+## What the release owns
 
 **Both changelogs.** `CHANGELOG.md` and `leaflog/CHANGELOG.md` are
-generated output; never edit them by hand. The pipeline regenerates
-them wholesale (the same `just changelog` logic, in-container) and
+generated output; never edit them by hand. `release-bump` regenerates
+them wholesale (the same `cog generate` logic, in-container) and
 commits them itself as `chore(release): bump version to X.Y.Z`,
-pushing `main`. Do not run `just changelog` and commit the result
-before pushing the tag: the pipeline's own commit then fails to
+pushing `main`. Do not run `cog generate` and commit the result
+before pushing the tag: the release's own commit then fails to
 fast-forward and the release run fails. This exact failure shipped
 v0.5.1.
 
 **The GitHub Release.** Created by the workflow from the body the
-pipeline left behind (cocogitto changelog format).
+module printed (cocogitto changelog format).
 
 ## Recovery
 
@@ -66,6 +66,6 @@ GitHub Release notes alongside the changelog body.
 
 Home Assistant serves `leaflog/CHANGELOG.md` from the app directory
 and slices it on headings that must be exactly `## <version>`,
-matching `leaflog/config.yaml`. The pipeline's changelog step
-performs that rewrite (the `changelog` recipe runs the same code
-in-container); preserve it when touching either file.
+matching `leaflog/config.yaml`. The module's changelog step performs
+that rewrite (root template is left as cocogitto wrote it); preserve
+it when touching either file.

@@ -1,13 +1,14 @@
 # Thin trigger for the Dagger checks: the generic tool gates run in
-# the shared fleet modules (github.com/dagger/rust for fmt/clippy/
-# tests/cargo-deny, the cog module for conventional commits, the
-# gitleaks module for secret scans, the vale module for prose), and
-# the Leaflog-specific gates (wasm toolchain, trunk frontend, e2e
-# npm audit, browser suite) run in this repo's leaflog-ci module
-# (.dagger/modules/leaflog-ci) and pipeline binary
-# (.dagger/pipeline). The workflows own only the trigger shapes (when
-# each job runs) and the runner-side bits a container cannot do
-# (checkout depth, artifact upload, OIDC token permissions).
+# the shared fleet modules (github.com/dagger/rust for fmt/clippy
+# (native + wasm-target)/tests/cargo-deny, the cog module for
+# conventional commits, the gitleaks module for secret scans, the
+# vale module for prose), and the Leaflog-specific gates (wasm
+# browser tests, trunk frontend, e2e npm audit, browser suite, the
+# release and image flows) run in this repo's leaflog-ci module
+# (.dagger/modules/leaflog-ci). The workflows own only the trigger
+# shapes (when each job runs) and the runner-side bits a container
+# cannot do (checkout depth, artifact upload, OIDC token
+# permissions).
 #
 # Job names are kept identical to the pre-Dagger workflows so branch
 # protection required checks keep matching. `ci` runs the default
@@ -63,8 +64,10 @@ jobs:
         # lazily and never execute), so the check engine is the caller.
         run: dagger check Rust.clippy --progress plain
 
-      - name: Clippy (wasm)
-        run: dagger check LeaflogCi.clippyWasm --progress plain
+      - name: Clippy (wasm target)
+        # The collection runs one pass per configured target with the
+        # package and --all-targets scoping from dagger.toml settings.
+        run: dagger check RustTargetClippy.clippy --progress plain
 
       - name: cargo-deny
         run: dagger check Rust.deny --progress plain

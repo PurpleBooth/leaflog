@@ -16,6 +16,15 @@ source = ".dagger/modules/leaflog-ci"
 [modules.rust]
 source = "github.com/PurpleBooth/dagger/modules/rust@v0.8.0"
 
+[modules.rust.settings]
+# The wasm-target clippy pass the pipeline binary used to own
+# (clippy -p leaflog-frontend --target wasm32-unknown-unknown
+# --all-targets -D warnings): one fleet module entry now covers both
+# the native and the cross-target pass.
+clippyTargets = ["wasm32-unknown-unknown"]
+clippyTargetPackages = "leaflog-frontend"
+clippyTargetAllTargets = true
+
 [modules.cog]
 source = "github.com/PurpleBooth/dagger/modules/cog@v0.7.0"
 

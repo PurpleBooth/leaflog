@@ -3,11 +3,14 @@
 # Dev-loop recipes stay here — they need a host session (trunk watch,
 # podman) or a local checkout. Everything CI checks — fmt, clippy
 # (native + wasm), tests, WASM, frontend build, commits, secrets,
-# deps, prose, E2E — runs through the Dagger pipeline in .dagger/pipeline/src:
-# one Rust binary drives a Dagger engine where every tool is pinned
-# and checksum-verified (.dagger/pipeline/src/stack.rs) and every gate is a
-# container. The binary compiles on first use, then runs straight off
-# the cache.
+# deps, prose, E2E, the release and image flows — runs through Dagger:
+# the generic gates via the shared fleet modules wired in dagger.toml
+# (`dagger check Rust.fmt Rust.clippy Rust.targets Rust.test Rust.deny
+# Cog.check Gitleaks.scan Vale.md Vale.rustComments`) and the
+# Leaflog-specific ones via the leaflog-ci module in
+# .dagger/modules/leaflog-ci (`dagger check LeaflogCi.depsAudit
+# LeaflogCi.frontend LeaflogCi.testWasm LeaflogCi.e2e`, `dagger start`).
+# Every tool inside a gate is pinned and checksum-verified.
 
 port := "8099"
 mock_port := "8098"
@@ -18,86 +21,9 @@ static_dir := frontend_dir / "dist"
 # `just migrate status`, `just migrate apply`, dev-only `just migrate redo`.
 mod migrate
 
-# The Dagger pipeline binary, built on demand. Everything below the
-# CI banner is a one-line pass-through into it.
-pipeline := "cd .dagger/pipeline && cargo build --release --quiet && ./target/release/leaflog-ci"
-
 # Print the recipes (default target).
 default:
     @just --list
-
-# --- CI through the Dagger pipeline --------------------------------------
-
-# Everything CI checks: fmt, clippy (native + wasm), tests, WASM
-# build, frontend, commits, secrets, deps, prose, e2e. Each gate is a
-# container; the fast checks run first, like the old `just ci`.
-# Self-serializes on a host lock: two full gates at once OOM-killed
-# the 14 Gi dev host, so a second concurrent gate waits here.
-# Runs every gate as a container.
-ci:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v flock >/dev/null 2>&1; then
-        mkdir -p /tmp/leaflog-fs
-        exec flock /tmp/leaflog-fs/ci.lock bash -c '{{pipeline}} gate'
-    fi
-    exec bash -c '{{pipeline}} gate'
-
-# Frontend E2E: Playwright in its own container against the built
-# dist/, the real backend and the mock Supervisor as Dagger services.
-# No host ports, no host browser install — several gates can run
-# concurrently (CI agents, parallel agents). The report lands in
-# e2e/playwright-report (and screenshots in e2e/test-results) on
-# failure.
-# The frontend E2E suite, in its own container.
-e2e:
-    {{pipeline}} e2e
-
-# Check conventional commits over the full history (cocogitto, in
-# its own container). Merge commits are skipped: git's default
-# "Merge branch '…'" message is not conventional and carries no
-# changelog content.
-# Conventional-commit check over the full history.
-cog-check:
-    {{pipeline}} cog-check
-
-# Regenerate both changelogs from conventional commits (cocogitto,
-# in its own container) into the worktree — byte-identical to what a
-# release commits. Both files are generated output; never edit them
-# by hand. They range over the released tags only (root..latest tag),
-# so an Unreleased section never lands in a file.
-# Regenerate both changelogs into the worktree.
-changelog:
-    {{pipeline}} changelog
-
-# Scan full git history for committed secrets (gitleaks, in its own
-# container; a secret scan must never silently skip, so a missing
-# image pull fails the gate).
-# Full-history secret scan.
-gitleaks:
-    {{pipeline}} secrets
-
-# Prose gate (vale, in its own container): markdown and Rust
-# comments must not contain LLM-sounding vocabulary or wall-of-text
-# sentences. Changelogs, the licence and the locale catalogs are not
-# prose and are not linted.
-# Prose gate: markdown files and Rust comments.
-lint-prose:
-    {{pipeline}} prose
-
-# The PR guard, locally: changelog-generated check + HA-sliceable
-# changelog headings + conventional commits over BASE..HEAD (compare
-# `cog-check` for the full-history shape). A failure in CI leaves a
-# comment on the PR — the workflow wires that up, this recipe is the
-# local rehearsal.
-# The PR guard, locally.
-pr-check base_sha:
-    {{pipeline}} pr-check {{base_sha}}
-
-# Dependency hygiene: RustSec advisories + licence allowlist
-# (cargo-deny, in its own container). Config lives in deny.toml.
-deny:
-    {{pipeline}} deny
 
 # --- Development ---------------------------------------------------------
 
@@ -301,8 +227,9 @@ build-frontend: tailwind-daisyui build-echarts
     cd {{frontend_dir}} && trunk build --release && node charts/verify.mjs dist
 
 # Build the HA app image locally with Podman (native arch by
-# default; the Dockerfile only knows amd64 and aarch64). The pipeline
-# shape of this — scan, sign, verify, publish — is `just image-ci`.
+# default; the Dockerfile only knows amd64 and aarch64). The signed,
+# scanned, published CI shape of this is the leaflog-ci module's
+# publish-arch / merge-index (what the image workflow calls).
 host_arch := `uname -m`
 arch := if host_arch == "aarch64" { "aarch64" } else if host_arch == "x86_64" { "amd64" } else { error("unsupported architecture for a local image build: " + host_arch) }
 image arch=arch:
@@ -318,35 +245,3 @@ image arch=arch:
         -f leaflog/Dockerfile \
         -t "ghcr.io/purplebooth/leaflog-{{arch}}:dev" \
         .
-
-# Build, scan, sign, verify and push one arch image to GHCR; prints
-# the pushed digest. Needs GITHUB_TOKEN with packages:write (and
-# id-token for the keyless signing). The merge to a multi-arch index
-# is CI's merge job (`merge-index` here).
-# Build, scan, sign and push one arch image through the pipeline.
-image-ci arch tag="dev":
-    {{pipeline}} image {{arch}} {{tag}}
-
-# Create the multi-arch index from two pushed per-arch digests
-# (ARCH=DIGEST, comma-separated), sign and verify it; prints the
-# index digest.
-# Merge per-arch digests into the multi-arch index.
-merge-index digests tag="dev":
-    {{pipeline}} merge-index {{digests}} {{tag}}
-
-# --- Release -------------------------------------------------------------
-
-# Rehearse the release flow locally: full gate, changelog regen over
-# root..v<version>, version sync, commit and push to main. Needs
-# GITHUB_TOKEN in the environment. Releases are normally cut by
-# pushing a v* tag — CI runs this same pipeline and opens the GitHub
-# Release.
-# Rehearse the release flow locally.
-release version:
-    {{pipeline}} release {{version}}
-
-# Regenerate the release body for an existing tag (what the GitHub
-# Release shows), without pushing anything.
-# Print a release body for an existing tag.
-release-notes tag:
-    {{pipeline}} release-notes {{tag}}

@@ -4,10 +4,10 @@
 # Runs on every pull request; blocks merge on non-conventional commits
 # and hand-maintained changelogs.
 #
-# Thin trigger: the checks live in the Dagger pipeline
-# (.dagger/pipeline/src/audit.rs pr_check). This file owns the checkout depth
-# (full history: the pipeline packs .git and cog needs the PR's
-# commits) and the failure comment, which a container cannot post.
+# Thin trigger: the checks live in the repo's leaflog-ci Dagger
+# module (.dagger/modules/leaflog-ci pr-check). This file owns the checkout
+# depth (full history: cog needs the PR's commits) and the failure
+# comment, which a container cannot post.
 
 name: PR Check
 
@@ -37,9 +37,7 @@ jobs:
       # (ignored).
       - name: Check conventional commits and changelogs
         run: |
-          cargo build --release
-          ./target/release/leaflog-ci pr-check "${{ github.event.pull_request.base.sha }}"
-        working-directory: .dagger/pipeline
+          dagger call -m leaflog-ci pr-check --base-sha "${{ github.event.pull_request.base.sha }}" --progress plain
 
       - name: Comment on failure
         if: failure()

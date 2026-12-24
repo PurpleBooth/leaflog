@@ -1,19 +1,22 @@
 # Builds, scans, signs and publishes the multi-arch Leaflog app image
-# through the Dagger pipeline (.dagger/pipeline/src/image.rs).
+# through the repo's leaflog-ci Dagger module
+# (.dagger/modules/leaflog-ci publish-arch / merge-index).
 #
 # Per-arch native runners build each architecture (no cross/emulation),
 # pushing ghcr.io/purplebooth/leaflog-<arch>:<tag>; a merge job then
 # creates the multi-arch manifest ghcr.io/purplebooth/leaflog:<tag>.
-# Each pushed digest is scanned with Trivy, attested with an SBOM and
-# signed with cosign (keyless, Sigstore) inside the pipeline before the
-# merge; the merge job signs the final index too. Verification is
-# pinned to this workflow's identity, so a verifier only needs the
-# repository and the issuer.
+# Each pushed image is scanned with Trivy, attested with a syft SBOM
+# (generated in-pipeline — no runner file hop) and signed with cosign
+# (keyless, Sigstore) inside the module before the merge; the merge job
+# signs the final index recursively too. Verification is pinned to this
+# workflow's identity, so a verifier only needs the repository and the
+# issuer.
 #
 # Authentication uses only the built-in GITHUB_TOKEN — no custom
 # secrets (the repository is public; nothing secret may appear here).
 # The OIDC token for keyless cosign flows in through the automatic
-# ACTIONS_ID_TOKEN_REQUEST_* environment, which the pipeline reads.
+# ACTIONS_ID_TOKEN_REQUEST_* environment, which the module reads via
+# the workflow's --oidc-url / --oidc-token flags.
 
 name: Image
 
@@ -64,37 +67,35 @@ jobs:
             echo "tag=main" >> "$GITHUB_OUTPUT"
           fi
 
-      # Builds, scans, signs and verifies the arch image; prints the
-      # pushed digest. The SBOM comes from the leaflog-ci dang module
-      # (github.com/dagger/alpine, packages: [syft]) and is attached
-      # here as a cosign spdxjson attestation.
+      # Builds, scans (Trivy), SBOM-attests (syft, in-pipeline), signs
+      # and verifies the arch image; prints the pushed ref. GHCR's
+      # anonymous-pull 429s clear on their own, so the whole call is
+      # retried — every step inside is idempotent (re-push lands the
+      # same digest, re-sign adds a second signature).
       - name: Run the image pipeline
         id: image
         env:
-          DIGEST_FILE: /tmp/digests/${{ matrix.arch }}
-          # GHCR login + cosign OIDC exchanges inside the pipeline.
+          REF_FILE: /tmp/digests/${{ matrix.arch }}
+          # GHCR login + cosign OIDC exchanges inside the module.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cargo build --release
-          digest="$(./target/release/leaflog-ci image "${{ matrix.arch }}" "${{ steps.tag.outputs.tag }}")"
-          test -n "$digest"
-          ref="ghcr.io/purplebooth/leaflog-${{ matrix.arch }}@${digest}"
-          # syft pulls the target image from GHCR anonymously; the
-          # registry's 429 rate limit clears on its own — a scan is
-          # retried, a signature failure is not.
           for attempt in 1 2 3; do
-            if dagger call -m leaflog-ci --progress plain syft-scan \
-                 --image-ref "$ref" export --path /tmp/sbom.spdx.json; then
-              ./target/release/leaflog-ci attest-arch "$ref" /tmp/sbom.spdx.json
+            if ref="$(dagger call -m leaflog-ci --progress plain publish-arch \
+                 --arch "${{ matrix.arch }}" \
+                 --tag "${{ steps.tag.outputs.tag }}" \
+                 --ref "$GITHUB_REF" \
+                 --oidc-url "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+                 --oidc-token env:ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+                 --gh-token env:GITHUB_TOKEN)"; then
+              test -n "$ref"
               break
             fi
             [[ "$attempt" == 3 ]] && exit 1
             sleep 30
           done
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          mkdir -p "$(dirname "$DIGEST_FILE")"
-          echo "${digest}" > "$DIGEST_FILE"
-        working-directory: .dagger/pipeline
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          mkdir -p "$(dirname "$REF_FILE")"
+          echo "${ref}" > "$REF_FILE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -134,7 +135,7 @@ jobs:
       # Creates the multi-arch index from the pushed per-arch images
       # and signs it recursively (per-arch manifests included), then
       # verifies against this workflow's pinned identity, and prints
-      # the index digest. (SBOM attestations are attached per arch by
+      # the index ref. (SBOM attestations are attached per arch by
       # the build job.)
       - name: Run the merge pipeline
         id: merge
@@ -148,21 +149,25 @@ jobs:
           for arch_dir in /tmp/digests/digest-*; do
             arch="${arch_dir##*/digest-}"
             test -f "$arch_dir/$arch"
-            while read -r digest; do
-              args+=(--digest "${arch}=${digest}")
+            while read -r ref; do
+              args+=(--"${arch}-ref" "$ref")
             done < "$arch_dir/$arch"
           done
-          cargo build --release
-          digest="$(./target/release/leaflog-ci merge-index "${args[@]}" "${{ steps.tag.outputs.tag }}")"
+          digest="$(dagger call -m leaflog-ci --progress plain merge-index \
+            "${args[@]}" \
+            --tag "${{ steps.tag.outputs.tag }}" \
+            --ref "$GITHUB_REF" \
+            --oidc-url "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+            --oidc-token env:ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            --gh-token env:GITHUB_TOKEN)"
           test -n "$digest"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-        working-directory: .dagger/pipeline
 
       - name: Show how to verify
         run: |
-          echo "Signed ${IMAGE:-ghcr.io/purplebooth/leaflog}:${{ steps.tag.outputs.tag }} (${GITHUB_REF}) at ${{ steps.merge.outputs.digest }}."
+          echo "Signed ${{ steps.merge.outputs.digest }} (${GITHUB_REF})."
           echo "Verify with:"
           echo "  cosign verify \\"
           echo "    --certificate-identity 'https://github.com/PurpleBooth/leaflog/.github/workflows/image.yml@${GITHUB_REF}' \\"
           echo "    --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\"
-          echo "    'ghcr.io/purplebooth/leaflog@${{ steps.merge.outputs.digest }}'"
+          echo "    '${{ steps.merge.outputs.digest }}'"
