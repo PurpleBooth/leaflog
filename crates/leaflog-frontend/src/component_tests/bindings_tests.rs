@@ -374,10 +374,11 @@ async fn entity_bindings_pick_save_show_and_clear_a_reference_reading() {
     let pickers = reference_selects(&mount);
     assert_eq!(pickers.len(), 4, "a reference picker per charted role");
     assert!(pickers.iter().all(|s| s.value().is_empty()));
+    let text = mount.text();
     assert!(
-        mount.text().contains("Reference reading"),
+        text.contains("Reference reading"),
         "the picker family is labelled: {:?}",
-        mount.text().get(..300).unwrap_or(&mount.text())
+        text.get(..300).unwrap_or(&text)
     );
     let first = &pickers[0];
     let options = first.options();
