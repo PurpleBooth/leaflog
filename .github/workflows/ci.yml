@@ -103,8 +103,8 @@ jobs:
   # contain LLM-sounding vocabulary or wall-of-text sentences. `gate`
   # covers it too — this job exists so the check stays a separate,
   # greppable signal on PRs, as before.
-  prose:
-    name: vale (prose lint)
+  vale:
+    name: vale
     runs-on: ubuntu-24.04
     permissions:
       contents: read
