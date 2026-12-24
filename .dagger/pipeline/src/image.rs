@@ -147,6 +147,38 @@ async fn container_from_build(
 /// merged, not the mutable tag. The platform is explicit with the OCI
 /// name (`linux/arm64`, not aarch64): trivy matches the platform
 /// against the index strictly.
+/// Run one GHCR-touching exec with retries, and on final failure
+/// surface the exec's stdout/stderr — the dagger trace swallows a
+/// failed exec's output, so without this the cause is invisible
+/// (the same remedy `sign_and_verify` applies to cosign).
+async fn run_ghcr_step(
+    container: &dagger_sdk::Container,
+    args: Vec<String>,
+    label: &str,
+) -> eyre::Result<()> {
+    let mut last = None;
+    for attempt in 1..=3 {
+        let exec = container.with_exec(args.clone());
+        match exec.sync().await {
+            Ok(_) => return Ok(()),
+            Err(e) => {
+                if attempt < 3 {
+                    // 30s rides out a GHCR rate-limit window; curl's
+                    // own download retry already proved the pattern.
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                }
+                last = Some((e, exec));
+            }
+        }
+    }
+    let (e, exec) = last.expect("retry loop ran at least once");
+    let stdout = exec.stdout().await.unwrap_or_default();
+    let stderr = exec.stderr().await.unwrap_or_default();
+    eyre::bail!(
+        "{label} failed after retries: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+    )
+}
+
 async fn scan(client: &Query, image_ref: &str, arch: &str) -> eyre::Result<()> {
     let trivy_db = client.cache_volume("leaflog-trivy-db");
     let ignorefile = source(client).file(".trivyignore");
@@ -298,7 +330,10 @@ pub(crate) async fn merge_index(
         .await
         .wrap_err("crane auth login ghcr.io")?;
     // One OCI index from the per-arch manifests — the crane
-    // equivalent of `docker buildx imagetools create`.
+    // equivalent of `docker buildx imagetools create`. GHCR answers
+    // the pull/push with 429 bursts on shared runner IPs and crane
+    // has no --retry, so ride out a burst here: re-appending is
+    // idempotent (the index is content-addressed).
     let mut args: Vec<String> = vec![
         "index".into(),
         "append".into(),
@@ -306,12 +341,7 @@ pub(crate) async fn merge_index(
         image_tag.clone(),
     ];
     args.extend(refs.iter().cloned());
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    crane_auth
-        .with_exec(args)
-        .sync()
-        .await
-        .wrap_err("crane index append")?;
+    run_ghcr_step(&crane_auth, args, "crane index append").await?;
     let index_digest = crane_auth
         .with_exec(vec!["crane", "digest", &image_tag])
         .stdout()
