@@ -65,10 +65,6 @@ const COSIGN_VERSION: &str = "3.1.6";
 const COSIGN_SHA_AMD64: &str = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6";
 const COSIGN_SHA_ARM64: &str = "bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334";
 
-const CRANE_VERSION: &str = "0.22.1";
-const CRANE_SHA_AMD64: &str = "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0";
-const CRANE_SHA_ARM64: &str = "898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110";
-
 /// The image the Leaflog Dockerfile pins for its own vulnerability scan.
 pub(crate) const TRIVY_IMAGE: &str = "aquasec/trivy:0.76.2";
 pub(crate) const GHCR_IMAGE: &str = "ghcr.io/purplebooth/leaflog";
@@ -244,45 +240,6 @@ pub(crate) async fn with_raw_tool(
         .wrap_err_with(|| format!("installing {}", tool.name))?;
     let binary = installed.file(tool.dest);
     Ok(container.with_file(tool.dest, binary))
-}
-
-/// crane's archive nests the binary in `crane/linux_<goarch>/crane`;
-/// the generic installer cannot express that, so it gets its own.
-pub(crate) async fn with_crane(
-    container: dagger_sdk::Container,
-    client: &dagger_sdk::Query,
-) -> eyre::Result<dagger_sdk::Container> {
-    let base = tool_base(client);
-    let arch = asset_arch();
-    // The release names assets with Go's GOARCH-unaware form: x86_64,
-    // not amd64 (renamed around v0.20.1), and ships a flat tarball.
-    let asset_arch = if arch == "aarch64" { "arm64" } else { "x86_64" };
-    let script = format!(
-        "set -euxo pipefail
-         # curl's --retry covers transient failures (429 counts),
-         # doubling its backoff each attempt; --retry-max-time caps the
-         # whole thing at five minutes.
-         curl -fL --no-progress-meter --retry 5 --retry-max-time 300 \\
-           --retry-all-errors \\
-           \"https://github.com/google/go-containerregistry/releases/download/v{version}/go-containerregistry_Linux_{asset_arch}.tar.gz\" \\
-           -o /tmp/crane.tar.gz
-         echo \"{sha256}  /tmp/crane.tar.gz\" | sha256sum -c -
-         mkdir -p /tmp/cranex
-         tar -xzf /tmp/crane.tar.gz -C /tmp/cranex 2>/tmp/tar.err \\
-           || {{ echo \"tar rc=$?\"; cat /tmp/tar.err; ls -la /tmp; exit 1; }}
-         install -m 0755 /tmp/cranex/crane /usr/local/bin/crane
-         rm -rf /tmp/crane.tar.gz /tmp/cranex
-         crane version",
-        version = CRANE_VERSION,
-        sha256 = sha_of(arch, CRANE_SHA_AMD64, CRANE_SHA_ARM64),
-    );
-    let installed = base
-        .with_exec(vec!["bash", "-c", &script])
-        .sync()
-        .await
-        .wrap_err("installing crane")?;
-    let binary = installed.file("/usr/local/bin/crane");
-    Ok(container.with_file("/usr/local/bin/crane", binary))
 }
 
 // --- The tool set ---------------------------------------------------------

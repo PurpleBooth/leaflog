@@ -16,11 +16,9 @@
 //! (`syftScan`, via github.com/dagger/alpine) — image.yml exports it
 //! and calls `attest-arch` below to attach it.
 
-use eyre::WrapErr;
-
 use crate::stack::GHCR_IMAGE;
 use crate::{source, stack};
-use dagger_sdk::{BuildArg, DirectoryDockerBuildOptsBuilder, Query};
+use dagger_sdk::{BuildArg, ContainerPublishOpts, DirectoryDockerBuildOptsBuilder, Query};
 
 /// The identity cosign signs as and verifies against: the GitHub OIDC
 /// issuer, and this repository's image workflow file at the ref it
@@ -147,38 +145,6 @@ async fn container_from_build(
 /// merged, not the mutable tag. The platform is explicit with the OCI
 /// name (`linux/arm64`, not aarch64): trivy matches the platform
 /// against the index strictly.
-/// Run one GHCR-touching exec with retries, and on final failure
-/// surface the exec's stdout/stderr — the dagger trace swallows a
-/// failed exec's output, so without this the cause is invisible
-/// (the same remedy `sign_and_verify` applies to cosign).
-async fn run_ghcr_step(
-    container: &dagger_sdk::Container,
-    args: Vec<String>,
-    label: &str,
-) -> eyre::Result<()> {
-    let mut last = None;
-    for attempt in 1..=3 {
-        let exec = container.with_exec(args.clone());
-        match exec.sync().await {
-            Ok(_) => return Ok(()),
-            Err(e) => {
-                if attempt < 3 {
-                    // 30s rides out a GHCR rate-limit window; curl's
-                    // own download retry already proved the pattern.
-                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                }
-                last = Some((e, exec));
-            }
-        }
-    }
-    let (e, exec) = last.expect("retry loop ran at least once");
-    let stdout = exec.stdout().await.unwrap_or_default();
-    let stderr = exec.stderr().await.unwrap_or_default();
-    eyre::bail!(
-        "{label} failed after retries: {e}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
-    )
-}
-
 async fn scan(client: &Query, image_ref: &str, arch: &str) -> eyre::Result<()> {
     let trivy_db = client.cache_volume("leaflog-trivy-db");
     let ignorefile = source(client).file(".trivyignore");
@@ -316,43 +282,52 @@ pub(crate) async fn merge_index(
     }
     let image_tag = format!("{}:{tag}", crate::stack::GHCR_IMAGE);
 
-    let crane_base = stack::with_crane(stack::tool_base(client), client).await?;
-    let crane_auth = crane_base
-        .with_secret_variable("GHCR_TOKEN", gh_secret(client, "GITHUB_TOKEN")?)
-        .with_env_variable("GHCR_USER", gh_actor());
-    crane_auth
-        .with_exec(vec![
-            "bash",
-            "-c",
-            "echo \"$GHCR_TOKEN\" | crane auth login ghcr.io -u \"$GHCR_USER\" --password-stdin",
-        ])
-        .sync()
-        .await
-        .wrap_err("crane auth login ghcr.io")?;
-    // One OCI index from the per-arch manifests — the crane
-    // equivalent of `docker buildx imagetools create`. GHCR answers
-    // the pull/push with 429 bursts on shared runner IPs and crane
-    // has no --retry, so ride out a burst here: re-appending is
-    // idempotent (the index is content-addressed).
-    let mut args: Vec<String> = vec![
-        "crane".into(),
-        "index".into(),
-        "append".into(),
-        "--tag".into(),
-        image_tag.clone(),
-    ];
-    args.extend(refs.iter().cloned());
-    run_ghcr_step(&crane_auth, args, "crane index append").await?;
-    let index_digest = crane_auth
-        .with_exec(vec!["crane", "digest", &image_tag])
-        .stdout()
-        .await
-        .wrap_err("crane digest")?
-        .trim()
-        .to_string();
+    // Both halves are already pushed single-platform image
+    // manifests, so crane's index append can't stitch them (it only
+    // merges indexes). Let the engine do it instead: import each
+    // manifest and publish with platformVariants, which natively
+    // produces the OCI index — the same shape the build half uses.
+    let ghcr_secret = gh_secret(client, "GITHUB_TOKEN")?;
+    let base_ref = refs
+        .iter()
+        .find(|r| r.contains("-amd64@"))
+        .ok_or_else(|| eyre::eyre!("no amd64 ref in {refs:?}"))?
+        .clone();
+    let arm_ref = refs
+        .iter()
+        .find(|r| r.contains("-aarch64@"))
+        .ok_or_else(|| eyre::eyre!("no aarch64 ref in {refs:?}"))?
+        .clone();
+    let amd = client.container().from(base_ref).with_registry_auth(
+        crate::stack::GHCR_IMAGE,
+        gh_actor(),
+        ghcr_secret.clone(),
+    );
+    let arm = client.container().from(arm_ref).with_registry_auth(
+        crate::stack::GHCR_IMAGE,
+        gh_actor(),
+        ghcr_secret,
+    );
+    let arm_id = arm.id().await?;
+    let published = amd
+        .publish_opts(
+            image_tag.clone(),
+            ContainerPublishOpts {
+                forced_compression: None,
+                insecure_skip_tls_verify: None,
+                media_types: None,
+                platform_variants: Some(vec![arm_id]),
+                protocol: None,
+                registry_auth_provider: None,
+                registry_service: None,
+                source_date_epoch: None,
+            },
+        )
+        .await?;
+    let index_digest = published.rsplit('@').next().unwrap_or_default().to_string();
     eyre::ensure!(
         index_digest.starts_with("sha256:"),
-        "crane digest returned no digest: {index_digest}"
+        "publish returned no digest ref: {published}"
     );
 
     sign_and_verify(
