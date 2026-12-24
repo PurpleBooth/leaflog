@@ -14,7 +14,7 @@ module = "dang-sdk"
 source = ".dagger/modules/leaflog-ci"
 
 [modules.rust]
-source = "github.com/PurpleBooth/dagger/modules/rust@v0.8.1"
+source = "github.com/PurpleBooth/dagger/modules/rust@rust-v0.1.0"
 
 [modules.rust.settings]
 # The wasm-target clippy pass the pipeline binary used to own
@@ -28,13 +28,13 @@ clippyTargetPackages = ["leaflog-frontend"]
 clippyTargetAllTargets = true
 
 [modules.cog]
-source = "github.com/PurpleBooth/dagger/modules/cog@v0.7.0"
+source = "github.com/PurpleBooth/dagger/modules/cog@cog-v0.1.0"
 
 [modules.gitleaks]
-source = "github.com/PurpleBooth/dagger/modules/gitleaks@v0.7.0"
+source = "github.com/PurpleBooth/dagger/modules/gitleaks@gitleaks-v0.1.0"
 
 [modules.vale]
-source = "github.com/PurpleBooth/dagger/modules/vale@v0.7.0"
+source = "github.com/PurpleBooth/dagger/modules/vale@vale-v0.1.0"
 
 [sdks.dang.scopes.".dagger/modules/leaflog-ci"]
 is-module = true
