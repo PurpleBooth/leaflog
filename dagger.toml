@@ -33,6 +33,15 @@ source = "github.com/PurpleBooth/dagger/modules/cog@cog-v0.1.0"
 [modules.gitleaks]
 source = "github.com/PurpleBooth/dagger/modules/gitleaks@gitleaks-v0.1.0"
 
+# Shell script linting across the workspace plus every tangled workflow
+# step, checked the way the runner runs them. Generated devbox glue and
+# third-party e2e dependencies are not ours to lint.
+[modules.shellcheck]
+source = "github.com/PurpleBooth/dagger/modules/shellcheck@shellcheck-v0.2.0"
+
+[modules.shellcheck.settings]
+exclude = [".devbox/**", "e2e/node_modules/**", "wasm-test-tools/dl/**"]
+
 [modules.vale]
 source = "github.com/PurpleBooth/dagger/modules/vale@vale-v0.1.0"
 
