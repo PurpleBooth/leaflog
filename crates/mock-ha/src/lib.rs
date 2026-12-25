@@ -134,9 +134,31 @@ impl FakeRoom {
     }
 
     /// Nudge the fake sensors (called each tick).
+    ///
+    /// Every quantity sawtooths inside a corridor and restarts when it
+    /// crosses its bound — the humidity comment below predates the
+    /// others, and the reason applies to all of them: a clamped value
+    /// would freeze its live tile on one reading forever. The corridors
+    /// also keep an aging mock sane: without bounds a light-off room
+    /// cooled 0.1 °C per 2 s tick until long-lived stacks (local
+    /// iteration reuses one; multiple WS sessions tick it further)
+    /// read −60 °C, which empties the RH band window and fails the
+    /// strip's band-footnote, tooltip and live-tile assertions.
+    /// 22.0–24.5 °C stays inside the 18–29 °C threshold band and keeps
+    /// the RH window non-empty; 850–1100 ppm stays a plausible CO₂
+    /// reading. The initial values (24.3 °C, 58 %) sit inside both.
     fn tick(&mut self) {
-        let delta = if self.light_on { 0.2_f64 } else { -0.1_f64 };
-        self.temperature += delta;
+        self.temperature = if self.light_on {
+            if self.temperature >= 24.5 {
+                22.0
+            } else {
+                self.temperature + 0.2
+            }
+        } else if self.temperature <= 22.0 {
+            24.5
+        } else {
+            self.temperature - 0.1
+        };
         // The tent dries down to 35 %, then a humidifier kicks in
         // and the sawtooth restarts — a clamped floor would freeze
         // the live RH tile on one reading forever.
@@ -150,8 +172,17 @@ impl FakeRoom {
         } else {
             (self.soil_moisture - 0.8).max(15.0)
         };
-        let co2_delta = if self.light_on { -4.0_f64 } else { 2.0_f64 };
-        self.co2 += co2_delta;
+        self.co2 = if self.light_on {
+            if self.co2 <= 850.0 {
+                1100.0
+            } else {
+                self.co2 - 4.0
+            }
+        } else if self.co2 >= 1100.0 {
+            850.0
+        } else {
+            self.co2 + 2.0
+        };
     }
 
     /// The next diff event after a tick. Home Assistant only
