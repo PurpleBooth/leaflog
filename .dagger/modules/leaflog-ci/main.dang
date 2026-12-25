@@ -690,11 +690,13 @@ cosign verify --certificate-identity "${cosignIdentity}@${ref}" --certificate-oi
   """
   Merges the per-arch image manifests into the release tag, then
   signs and verifies recursively (signatures cover both child
-  manifests). amdRef/armRef are the publishArch return values.
+  manifests). amdRef/aarch64Ref are the publishArch return values;
+  the workflow builds the flags from its digest-<arch> artifacts, so
+  the parameter names mirror the arch strings it emits.
   """
-  mergeIndex(amdRef: String!, armRef: String!, tag: String!, ref: String!, oidcUrl: String!, oidcToken: Secret!, ghToken: Secret!): String! {
+  mergeIndex(amdRef: String!, aarch64Ref: String!, tag: String!, ref: String!, oidcUrl: String!, oidcToken: Secret!, ghToken: Secret!): String! {
     let amd = container.from(amdRef)
-    let arm = container.from(armRef)
+    let arm = container.from(aarch64Ref)
     let published = amd
       .withRegistryAuth("ghcr.io", "purplebooth", ghToken)
       .publish("${ghcr}:${tag}", platformVariants: [arm])
