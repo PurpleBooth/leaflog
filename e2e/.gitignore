@@ -2,3 +2,6 @@ node_modules/
 test-results/
 playwright-report/
 blob-report/
+# playwright-bdd's generated spec files (npx bddgen; also generated
+# inside the dagger e2e container)
+.features-gen/

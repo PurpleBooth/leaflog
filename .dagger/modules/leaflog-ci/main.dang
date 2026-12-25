@@ -377,11 +377,21 @@ echo "daisyUI v5.7.50 bundles ready (sha256 verified)"
   present), so the per-file PlaywrightTestFile.test instances boot a
   browser image without the stack and die in their webServer. The
   suite therefore runs here, where e2eBase is passed explicitly.
+
+  The Gherkin layer (playwright-bdd) compiles features/*.feature into
+  generated specs (.features-gen/) at test time — nothing on disk for
+  the module's static file discovery to read, so the whole-project
+  run is used (the project-level test function runs the suite whole
+  even with zero discovered files; the collection-level one would run
+  nothing and pass vacuously). setup runs bddgen after install, before
+  the tests.
   """
   e2e: Void @check {
-    playwright(baseCtr: self.e2eBase)
+    playwright(
+      baseCtr: self.e2eBase,
+      setup: ["npx bddgen", "npx tsc --noEmit"],
+    )
       .project(path: "e2e", ws: self.src)
-      .tests(ws: self.src)
       .test(ws: self.src)
     null
   }

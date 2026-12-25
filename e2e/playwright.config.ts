@@ -12,17 +12,29 @@
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
+import { defineBddConfig } from 'playwright-bdd';
 
 const port = process.env.LEAFLOG_E2E_PORT ?? '8199';
 const baseURL =
   process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
 const configDir = fileURLToPath(new URL('.', import.meta.url));
 
+// Gherkin suite: features/ holds the BDD files; bddgen compiles them
+// to .features-gen before a run (npm test runs bddgen first — see the
+// "test" script). The old src/*.spec.ts files are gone; the suite is
+// features-only now.
+const bddConfig = defineBddConfig({
+  featuresRoot: 'features',
+  steps: ['src/steps/**/*.ts'],
+  outputDir: '.features-gen',
+});
+
 export default defineConfig({
-  testDir: './src',
+  testDir: bddConfig,
   // One shared backend and database: tests must not race each other.
   // Numeric file-name prefixes give a deliberate order (01 onboarding
-  // runs on the fresh DB and dismisses the wizard for the rest).
+  // opts out of the auto-dismiss fixture and exercises the fresh-DB
+  // wizard — see state.ts).
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
@@ -43,6 +55,11 @@ export default defineConfig({
     stderr: 'pipe',
     timeout: 90_000,
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
   outputDir: 'test-results',
 });
