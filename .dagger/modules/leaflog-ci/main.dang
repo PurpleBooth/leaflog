@@ -92,7 +92,7 @@ type LeaflogCi {
   sha256, and installs the named archive member to dest. urlArm/urlAmd
   are full asset URLs; the archive members are paths inside the tar.
   """
-  pinnedTool(base: Container!, urlArm: String!, urlAmd: String!, shaArm: String!, shaAmd: String!, archiveBinaryArm: String!, archiveBinaryAmd: String!, dest: String!): Container! {
+  pinnedTool(base: Container!, urlArm: String!, urlAmd: String!, shaArm: String!, shaAmd: String!, archiveBinaryArm: String!, archiveBinaryAmd: String!, dest: String!, raw: Boolean!): Container! {
     base.withExec(["bash", "-c", ```sh
 set -euxo pipefail
 case "$(uname -m)" in
@@ -101,10 +101,17 @@ case "$(uname -m)" in
 esac
 curl -sfL --retry 3 --retry-all-errors "$asset_url" -o /tmp/tool.asset
 echo "$want  /tmp/tool.asset" | sha256sum -c -
-mkdir -p /tmp/toolx
-tar -xzf /tmp/tool.asset -C /tmp/toolx
-install -m 0755 "/tmp/toolx/$bin" "${dest}"
-rm -rf /tmp/tool.asset /tmp/toolx
+if ${raw}; then
+  # Some releases ship a raw binary instead of a tarball — cosign
+  # v3.1.6 does — so install the verified asset as-is.
+  install -m 0755 /tmp/tool.asset "${dest}"
+else
+  mkdir -p /tmp/toolx
+  tar -xzf /tmp/tool.asset -C /tmp/toolx
+  install -m 0755 "/tmp/toolx/$bin" "${dest}"
+  rm -rf /tmp/toolx
+fi
+rm -rf /tmp/tool.asset
 ```])
   }
 
@@ -122,6 +129,7 @@ rm -rf /tmp/tool.asset /tmp/toolx
       archiveBinaryArm: "trunk",
       archiveBinaryAmd: "trunk",
       dest: "/usr/local/bin/trunk",
+      raw: false,
     )
     self.rustBase.withFile("/usr/local/bin/trunk", installed.file("/usr/local/bin/trunk"))
   }
@@ -142,6 +150,7 @@ rm -rf /tmp/tool.asset /tmp/toolx
       archiveBinaryArm: "aarch64-unknown-linux-gnu/cog",
       archiveBinaryAmd: "x86_64-unknown-linux-musl/cog",
       dest: "/usr/local/bin/cog",
+      raw: false,
     )
     self.rustBase.withFile("/usr/local/bin/cog", installed.file("/usr/local/bin/cog"))
   }
@@ -160,6 +169,7 @@ rm -rf /tmp/tool.asset /tmp/toolx
       archiveBinaryArm: "cosign-linux-arm64",
       archiveBinaryAmd: "cosign-linux-amd64",
       dest: "/usr/local/bin/cosign",
+      raw: true,
     )
     self.toolBase.withFile("/usr/local/bin/cosign", installed.file("/usr/local/bin/cosign"))
   }
