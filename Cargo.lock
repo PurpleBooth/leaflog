@@ -2605,6 +2605,7 @@ dependencies = [
  "axum",
  "futures-util",
  "jiff",
+ "leaflog-core",
  "serde",
  "serde_json",
  "tokio",

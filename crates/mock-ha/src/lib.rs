@@ -700,4 +700,94 @@ mod tests {
         tent.tick();
         assert_eq!(tent.humidity, 44.6);
     }
+
+    /// A mock left running for hours must stay sane: every sensor
+    /// sawtooths inside a corridor that keeps the backend's derived
+    /// values renderable — temperature inside the default alert
+    /// thresholds, every phase's RH window non-empty, CO₂ plausible —
+    /// and every tile keeps moving. Regression for the unbounded
+    /// light-off cooling that read −60 °C on long-lived dev stacks and
+    /// emptied the RH window under the e2e suite.
+    #[test]
+    fn long_run_stays_inside_sane_corridors_and_keeps_moving() {
+        use leaflog_core::env::{
+            DEFAULT_LEAF_OFFSET_C, TempThresholds, rh_window, rh_window_is_empty, vpd_band,
+        };
+
+        for light_on in [false, true] {
+            let mut room = FakeRoom::new();
+            room.light_on = light_on;
+            let thresholds = TempThresholds::default();
+            let mut seen = (
+                std::collections::HashSet::<String>::new(),
+                std::collections::HashSet::<String>::new(),
+                std::collections::HashSet::<String>::new(),
+                std::collections::HashSet::<String>::new(),
+            );
+            for tick in 0..10_000 {
+                room.tick();
+                assert!(
+                    thresholds.floor_c <= room.temperature
+                        && room.temperature <= thresholds.ceiling_c,
+                    "tick {tick} (light {light_on}): temperature {} leaves the \
+                     default alert band {}–{} °C",
+                    room.temperature,
+                    thresholds.floor_c,
+                    thresholds.ceiling_c,
+                );
+                for phase in [
+                    leaflog_core::Phase::Germination,
+                    leaflog_core::Phase::Seedling,
+                    leaflog_core::Phase::Vegetative,
+                    leaflog_core::Phase::Flower,
+                    leaflog_core::Phase::Drying,
+                    leaflog_core::Phase::Curing,
+                ] {
+                    let window =
+                        rh_window(room.temperature, DEFAULT_LEAF_OFFSET_C, vpd_band(phase));
+                    assert!(
+                        !rh_window_is_empty(window),
+                        "tick {tick} (light {light_on}, phase {phase:?}): the RH \
+                         window {window:?} is empty — the strip loses its band footnote"
+                    );
+                }
+                // Restart checks fire after a drifted value crosses
+                // its bound, so accumulated float error or step size
+                // can overshoot by up to one tick's step (humidity
+                // dries 0.3/tick past 35; CO₂ decays 4/tick past 850
+                // with the light on). The bounds here are the corridor
+                // minus one step, not the mechanism's exact edges.
+                assert!(
+                    (34.0..=58.0).contains(&room.humidity),
+                    "tick {tick}: humidity {} leaves its corridor",
+                    room.humidity
+                );
+                assert!(
+                    (15.0..=31.0).contains(&room.soil_moisture),
+                    "tick {tick}: soil moisture {} leaves its corridor",
+                    room.soil_moisture
+                );
+                assert!(
+                    (845.0..=1100.0).contains(&room.co2),
+                    "tick {tick}: CO₂ {} leaves its corridor",
+                    room.co2
+                );
+                seen.0.insert(format!("{:.1}", room.temperature));
+                seen.1.insert(format!("{:.0}", room.humidity));
+                seen.2.insert(format!("{:.0}", room.soil_moisture));
+                seen.3.insert(format!("{:.0}", room.co2));
+            }
+            for (sensor, values) in [
+                ("temperature", &seen.0),
+                ("humidity", &seen.1),
+                ("soil moisture", &seen.2),
+                ("CO₂", &seen.3),
+            ] {
+                assert!(
+                    values.len() > 1,
+                    "{sensor} never changed over 10 000 ticks — the live tile freezes"
+                );
+            }
+        }
+    }
 }
