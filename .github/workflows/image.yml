@@ -85,8 +85,8 @@ jobs:
                  --tag "${{ steps.tag.outputs.tag }}" \
                  --ref "$GITHUB_REF" \
                  --oidc-url "$ACTIONS_ID_TOKEN_REQUEST_URL" \
-                 --oidc-token env:ACTIONS_ID_TOKEN_REQUEST_TOKEN \
-                 --gh-token env:GITHUB_TOKEN)"; then
+                 --oidc-token env://ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+                 --gh-token env://GITHUB_TOKEN)"; then
               test -n "$ref"
               break
             fi
@@ -158,8 +158,8 @@ jobs:
             --tag "${{ steps.tag.outputs.tag }}" \
             --ref "$GITHUB_REF" \
             --oidc-url "$ACTIONS_ID_TOKEN_REQUEST_URL" \
-            --oidc-token env:ACTIONS_ID_TOKEN_REQUEST_TOKEN \
-            --gh-token env:GITHUB_TOKEN)"
+            --oidc-token env://ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            --gh-token env://GITHUB_TOKEN)"
           test -n "$digest"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
